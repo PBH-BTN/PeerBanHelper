@@ -11,6 +11,8 @@ import com.ghostchu.peerbanhelper.util.SharedObject;
 import com.ghostchu.peerbanhelper.util.WebUtil;
 import com.ghostchu.peerbanhelper.util.json.JsonUtil;
 import com.ghostchu.peerbanhelper.web.exception.*;
+import com.ghostchu.peerbanhelper.web.openapi.DocumentedRoutes;
+import com.ghostchu.peerbanhelper.web.openapi.OpenApiDocument;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
 import com.ghostchu.simplereloadlib.ReloadResult;
 import com.ghostchu.simplereloadlib.Reloadable;
@@ -65,6 +67,7 @@ public final class JavalinWebContainer implements Reloadable {
     private static final String[] blockUserAgent = new String[]{"censys", "shodan", "zoomeye", "threatbook", "fofa", "zmap", "nmap", "archive"};
     @Getter
     private volatile boolean started;
+    private volatile boolean apiReady;
     private boolean webuiAnalyticsEnabled;
     private final AtomicReference<Handler> spaHandler = new AtomicReference<>(new EarlyStartupHandler());
     private final JsonMapper gsonMapper = new JsonMapper() {
@@ -85,6 +88,7 @@ public final class JavalinWebContainer implements Reloadable {
     }
 
     public void setupJavalin() {
+        apiReady = false;
         this.javalin = Javalin.create(c -> {
             c.http.compressionStrategy = CompressionStrategy.GZIP;
             c.startup.showJavalinBanner = false;
@@ -116,6 +120,7 @@ public final class JavalinWebContainer implements Reloadable {
                 });
             }
         });
+        routes().get("/openapi.json", this::handleOpenApi, Role.USER_READ);
         this.javalin.unsafe.routes.exception(IPAddressBannedException.class, (e, ctx) -> {
                     ctx.status(HttpStatus.TOO_MANY_REQUESTS);
                     ctx.json(new StdResp(false, tl(reqLocale(ctx), Lang.WEBAPI_AUTH_BANNED_TOO_FREQ), null));
@@ -231,6 +236,7 @@ public final class JavalinWebContainer implements Reloadable {
 
     public void setSpaHandlerToReady() {
         this.spaHandler.set(this::handleSpaRequest);
+        apiReady = true;
     }
 
 
@@ -327,6 +333,18 @@ public final class JavalinWebContainer implements Reloadable {
 
     public RoutesConfig routes() {
         return this.javalin.unsafe.routes;
+    }
+
+    public DocumentedRoutes documentedRoutes() {
+        return new DocumentedRoutes(routes());
+    }
+
+    private void handleOpenApi(Context context) {
+        if (!apiReady) {
+            context.status(HttpStatus.SERVICE_UNAVAILABLE);
+            return;
+        }
+        context.json(OpenApiDocument.generate(javalin.unsafe.internalRouter.allHttpHandlers()));
     }
 
     public String reqLocale(Context context) {

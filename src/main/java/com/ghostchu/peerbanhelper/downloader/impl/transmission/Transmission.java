@@ -11,6 +11,7 @@ import com.ghostchu.peerbanhelper.text.TranslationComponent;
 import com.ghostchu.peerbanhelper.util.HTTPUtil;
 import com.ghostchu.peerbanhelper.util.json.JsonUtil;
 import com.ghostchu.peerbanhelper.util.traversal.NatAddressProvider;
+import com.ghostchu.peerbanhelper.web.openapi.ApiField;
 import com.ghostchu.peerbanhelper.wrapper.BanMetadata;
 import com.google.gson.JsonObject;
 import com.vdurmont.semver4j.Semver;
@@ -367,14 +368,23 @@ public final class Transmission extends AbstractDownloader {
     @NoArgsConstructor
     @Data
     public static class Config {
+        @ApiField(value = "Display name used to identify the downloader in PeerBanHelper", nullable = true)
         private String name;
+        @ApiField(value = "Downloader type. Use transmission in any letter case", required = true)
         private String type;
+        @ApiField(value = "Base URL of the Transmission server, before the RPC path", nullable = true)
         private String endpoint;
+        @ApiField(value = "Username for the downloader Web UI or RPC service", nullable = true)
         private String username;
+        @ApiField(value = "Password for the downloader Web UI or RPC service", nullable = true)
         private String password;
+        @ApiField("Verify TLS certificates for HTTPS connections")
         private boolean verifySsl;
+        @ApiField(value = "RPC path appended to the endpoint, typically /transmission/rpc", nullable = true)
         private String rpcUrl;
+        @ApiField("Exclude private torrents from monitoring")
         private boolean ignorePrivate;
+        @ApiField("Pause PeerBanHelper monitoring for this downloader")
         private boolean paused;
 
         public static Transmission.Config readFromYaml(ConfigurationSection section, String alternativeName) {
