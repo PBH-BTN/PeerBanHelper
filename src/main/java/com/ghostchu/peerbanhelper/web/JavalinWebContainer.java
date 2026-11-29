@@ -13,6 +13,7 @@ import com.ghostchu.peerbanhelper.util.json.JsonUtil;
 import com.ghostchu.peerbanhelper.web.exception.*;
 import com.ghostchu.peerbanhelper.web.openapi.DocumentedRoutes;
 import com.ghostchu.peerbanhelper.web.openapi.OpenApiDocument;
+import com.ghostchu.peerbanhelper.web.openapi.OpenApiHtml;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
 import com.ghostchu.simplereloadlib.ReloadResult;
 import com.ghostchu.simplereloadlib.Reloadable;
@@ -120,7 +121,8 @@ public final class JavalinWebContainer implements Reloadable {
                 });
             }
         });
-        routes().get("/openapi.json", this::handleOpenApi, Role.USER_READ);
+        routes().get("/openapi.json", ctx -> handleOpenApi(ctx, false), Role.USER_READ);
+        routes().get("/openapi.html", ctx -> handleOpenApi(ctx, true), Role.USER_READ);
         this.javalin.unsafe.routes.exception(IPAddressBannedException.class, (e, ctx) -> {
                     ctx.status(HttpStatus.TOO_MANY_REQUESTS);
                     ctx.json(new StdResp(false, tl(reqLocale(ctx), Lang.WEBAPI_AUTH_BANNED_TOO_FREQ), null));
@@ -339,12 +341,18 @@ public final class JavalinWebContainer implements Reloadable {
         return new DocumentedRoutes(routes());
     }
 
-    private void handleOpenApi(Context context) {
+    private void handleOpenApi(Context context, boolean html) {
         if (!apiReady) {
             context.status(HttpStatus.SERVICE_UNAVAILABLE);
             return;
         }
-        context.json(OpenApiDocument.generate(javalin.unsafe.internalRouter.allHttpHandlers()));
+        var document = OpenApiDocument.generate(javalin.unsafe.internalRouter.allHttpHandlers());
+        if (html) {
+            context.header("Cache-Control", "no-store");
+            context.html(OpenApiHtml.render(document));
+        } else {
+            context.json(document);
+        }
     }
 
     public String reqLocale(Context context) {
