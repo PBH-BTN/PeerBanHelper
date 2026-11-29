@@ -38,6 +38,7 @@ import static com.ghostchu.peerbanhelper.text.TextManager.tlUI;
 
 public final class Transmission extends AbstractDownloader {
     private static final Logger log = org.slf4j.LoggerFactory.getLogger(Transmission.class);
+    private static final String DEFAULT_RPC_URL = "/transmission/rpc";
     private final TrClient client;
     private final String blocklistUrl;
     private final Config config;
@@ -45,6 +46,9 @@ public final class Transmission extends AbstractDownloader {
     public Transmission(String id, String blocklistUrl, Config config, AlertManager alertManager, HTTPUtil httpUtil, NatAddressProvider natAddressProvider) {
         super(id, alertManager, natAddressProvider);
         this.config = config;
+        if (config.getRpcUrl() == null) {
+            config.setRpcUrl(DEFAULT_RPC_URL);
+        }
         this.client = new TrClient(httpUtil, config.getEndpoint() + config.getRpcUrl(), config.getUsername(), config.getPassword(), config.isVerifySsl());
         this.blocklistUrl = blocklistUrl;
     }
@@ -380,7 +384,7 @@ public final class Transmission extends AbstractDownloader {
         private String password;
         @ApiField("Verify TLS certificates for HTTPS connections")
         private boolean verifySsl;
-        @ApiField(value = "RPC path appended to the endpoint, typically /transmission/rpc", nullable = true)
+        @ApiField("RPC path appended to the endpoint. Defaults to /transmission/rpc")
         private String rpcUrl;
         @ApiField("Exclude private torrents from monitoring")
         private boolean ignorePrivate;
@@ -397,7 +401,7 @@ public final class Transmission extends AbstractDownloader {
             }
             config.setUsername(section.getString("username", ""));
             config.setPassword(section.getString("password", ""));
-            config.setRpcUrl(section.getString("rpc-url", "/transmission/rpc"));
+            config.setRpcUrl(section.getString("rpc-url", DEFAULT_RPC_URL));
             config.setVerifySsl(section.getBoolean("verify-ssl", true));
             config.setIgnorePrivate(section.getBoolean("ignore-private", false));
             config.setPaused(section.getBoolean("paused", false));
