@@ -7,7 +7,6 @@ import com.ghostchu.peerbanhelper.util.ipdb.IPGeoData;
 import com.ghostchu.peerbanhelper.util.json.JsonUtil;
 import com.ghostchu.peerbanhelper.wrapper.PeerWrapper;
 import com.ghostchu.peerbanhelper.wrapper.StructuredData;
-import kotlin.TuplesKt;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 
@@ -26,10 +25,10 @@ public final class PopulatedPeerDTO {
 
     public record CheckResultDTO(String moduleContext, PeerAction action, long duration,
                                  TranslationComponent rule, TranslationComponent reason,
-                                 String structuredData) {
+                                 StructuredData<String, Object> structuredData) {
         public CheckResultDTO(CheckResult result) {
             this(result.moduleContext().getName(), result.action(), result.duration(),
-                    result.rule(), result.reason(), JsonUtil.getGson().toJson(result)); // 传递字符串，而不是 JSON 对象
+                    result.rule(), result.reason(), result.structuredData());
         }
     }
 }

@@ -10,6 +10,7 @@ import com.ghostchu.peerbanhelper.module.CheckResult;
 import com.ghostchu.peerbanhelper.module.PeerAction;
 import com.ghostchu.peerbanhelper.text.Lang;
 import com.ghostchu.peerbanhelper.text.TranslationComponent;
+import com.ghostchu.peerbanhelper.util.InfoHashUtil;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
@@ -146,13 +147,12 @@ public final class MultiDialingBlocker extends AbstractRuleFeatureModule impleme
             return handshaking();
         }
         StructuredData<String, Object> structuredData = StructuredData.create();
-        String torrentName = torrent.getName();
-        String torrentId = torrent.getId();
+        String torrentId = InfoHashUtil.getHashedIdentifier(torrent.getId());
         IPAddress peerAddress = peer.getPeerAddress().getAddress();
         String peerIpStr = peerAddress.toString();
         IPAddress peerSubnet = peerAddress.isIPv4() ? peerAddress.toPrefixBlock(subnetMaskLength) : peerAddress.toPrefixBlock(subnetMaskV6Length);
 
-        structuredData.add("torrentName", torrentName)
+        structuredData
                 .add("torrentId", torrentId)
                 .add("peerIp", peerIpStr)
                 .add("peerSubnet", peerSubnet.toString());
