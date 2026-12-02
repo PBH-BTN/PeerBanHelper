@@ -145,18 +145,29 @@ public final class MultiDialingBlocker extends AbstractRuleFeatureModule impleme
         if (isHandShaking(peer)) {
             return handshaking();
         }
+        StructuredData<String, Object> structuredData = StructuredData.create();
         String torrentName = torrent.getName();
         String torrentId = torrent.getId();
         IPAddress peerAddress = peer.getPeerAddress().getAddress();
         String peerIpStr = peerAddress.toString();
         IPAddress peerSubnet = peerAddress.isIPv4() ? peerAddress.toPrefixBlock(subnetMaskLength) : peerAddress.toPrefixBlock(subnetMaskV6Length);
+
+        structuredData.add("torrentName", torrentName)
+                .add("torrentId", torrentId)
+                .add("peerIp", peerIpStr)
+                .add("peerSubnet", peerSubnet.toString());
+
         try {
             long currentTimestamp = System.currentTimeMillis();
-
             String torrentIpStr = torrentId + '@' + peerIpStr;
+            String torrentSubnetStr = torrentId + '@' + peerSubnet;
+
+            structuredData.add("torrentIpStr", torrentIpStr)
+                    .add("torrentSubnetStr", torrentSubnetStr)
+                    .add("currentTimestamp", currentTimestamp);
+
             cache.put(torrentIpStr, currentTimestamp);
 
-            String torrentSubnetStr = torrentId + '@' + peerSubnet;
             Cache<String, Long> subnetPeers = subnetCounter.get(torrentSubnetStr, this::genPeerGroup);
             subnetPeers.put(peerIpStr, currentTimestamp);
             int tolerateNum = Integer.MAX_VALUE;
@@ -166,13 +177,15 @@ public final class MultiDialingBlocker extends AbstractRuleFeatureModule impleme
             if (peerSubnet.isIPv6()) {
                 tolerateNum = tolerateNumV6;
             }
+            structuredData.add("subnetPeersSize", subnetPeers.size())
+                    .add("tolerateNum", tolerateNum);
             if (subnetPeers.size() > tolerateNum) {
                 // 落库
                 huntingList.put(torrentSubnetStr, currentTimestamp);
                 // 返回当前IP即可，其他IP会在下一周期被封禁
                 return new CheckResult(getClass(), PeerAction.BAN, banDuration, new TranslationComponent(Lang.MDB_MULTI_DIALING_DETECTED),
                         new TranslationComponent(Lang.MODULE_MDB_MULTI_DIALING_DETECTED, peerSubnet.toString(), peerIpStr),
-                        StructuredData.create().add("subnetPeersSize", subnetPeers.size())
+                        structuredData.add("subnetPeersSize", subnetPeers.size())
                                 .add("subnet", torrentSubnetStr));
             }
 
@@ -186,7 +199,7 @@ public final class MultiDialingBlocker extends AbstractRuleFeatureModule impleme
                             huntingList.put(torrentSubnetStr, currentTimestamp);
                             return new CheckResult(getClass(), PeerAction.BAN, banDuration, new TranslationComponent(Lang.MDB_MULTI_HUNTING),
                                     new TranslationComponent(Lang.MODULE_MDB_MULTI_DIALING_HUNTING_TRIGGERED, peerSubnet.toString(), peerIpStr),
-                                    StructuredData.create().add("subnetPeersSize", subnetPeers.size())
+                                    structuredData.add("subnetPeersSize", subnetPeers.size())
                                             .add("subnet", torrentSubnetStr));
                         } else {
                             huntingList.invalidate(torrentSubnetStr);
@@ -201,7 +214,7 @@ public final class MultiDialingBlocker extends AbstractRuleFeatureModule impleme
             Sentry.captureException(e);
         }
 
-        return pass();
+        return pass(structuredData.add("endReason", "Check passed"));
     }
 
     // 是否已从数据库恢复追猎名单，持久化用的，目前没用
