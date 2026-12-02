@@ -67,15 +67,16 @@ public final class AntiVampire extends AbstractRuleFeatureModule implements Relo
 
     @Override
     public @NotNull CheckResult shouldBanPeer(@NotNull Torrent torrent, @NotNull Peer peer, @NotNull Downloader downloader, @NotNull PipelineTask<?> task) {
+        StructuredData<String,Object> structuredData = StructuredData.create();
         if (xunleiPreset) {
             task.setComment(false, "Determine if Peer is Xunlei then returns the operation.");
-            CheckResult checkResult = checkXunleiPreset(torrent, peer, downloader);
+            CheckResult checkResult = checkXunleiPreset(torrent, peer, downloader, structuredData);
             if (checkResult != null) return checkResult;
         }
-        return pass();
+        return pass(structuredData);
     }
 
-    private CheckResult checkXunleiPreset(@NotNull Torrent torrent, @NotNull Peer peer, @NotNull Downloader downloader) {
+    private CheckResult checkXunleiPreset(@NotNull Torrent torrent, @NotNull Peer peer, @NotNull Downloader downloader, StructuredData<String, Object> structuredData) {
         boolean isXunlei = false;
         boolean isXunlei0019 = false;
         if (peer.getPeerId() != null) {
@@ -96,6 +97,13 @@ public final class AntiVampire extends AbstractRuleFeatureModule implements Relo
                 }
             }
         }
+
+        structuredData.add("isXunlei", isXunlei)
+                .add("isXunlei0019", isXunlei0019)
+                .add("peerId", peer.getPeerId())
+                .add("clientName", peer.getClientName())
+                .add("torrentSeeding", torrent.isSeeding());
+
         if (!isXunlei) {
             return null; // 不是迅雷客户端的直接过
         }
