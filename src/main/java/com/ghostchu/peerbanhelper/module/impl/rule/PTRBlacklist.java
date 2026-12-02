@@ -128,7 +128,7 @@ public final class PTRBlacklist extends AbstractRuleFeatureModule implements Rel
                             StructuredData.create().add("rule", matchResult.rule().metadata()));
                 }
             }
-            return pass();
+            return pass(StructuredData.create().add("endReason", "No matching rules found").add("ptr", ptr.orElse(null)));
         }, true);
     }
 
