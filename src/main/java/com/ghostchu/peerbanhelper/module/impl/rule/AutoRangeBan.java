@@ -133,7 +133,7 @@ public final class AutoRangeBan extends AbstractRuleFeatureModule implements Rel
                 bannedCidr = bannedAddr.toPrefixBlock(ipv6Prefix);
             }
             structuredData.add("addressType", addressType);
-            structuredData.add("bannedCidr", bannedCidr);
+            structuredData.add("bannedCidr", bannedCidr.toCompressedString());
             if (bannedCidr.contains(finalPeerAddress)) {
                 structuredData.add("relatedBannedAddress", bannedAddr.toCompressedString());
                 reference.set(new CheckResult(getClass(), PeerAction.BAN, banDuration, new TranslationComponent(addressType), new TranslationComponent(Lang.ARB_BANNED, finalPeerAddress.toString(),

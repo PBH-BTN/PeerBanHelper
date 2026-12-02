@@ -223,7 +223,7 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
         // 处理 IPV6
         IPAddress peerPrefix;
         IPAddress peerIp = peer.getPeerAddress().getAddress();
-        structuredData.add("peerIp", peerIp);
+        structuredData.add("peerIp", peerIp.toCompressedString());
         if (peerIp.isIPv4()) {
             peerPrefix = peerIp.toPrefixBlock(ipv4PrefixLength);
         } else {
