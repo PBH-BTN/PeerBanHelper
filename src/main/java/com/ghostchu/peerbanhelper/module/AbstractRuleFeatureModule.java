@@ -41,7 +41,7 @@ public abstract class AbstractRuleFeatureModule extends AbstractFeatureModule im
     }
 
     @NotNull
-    public CheckResult pass(TranslationComponent reason, @NotNull StructuredData<String, Object> structuredData) {
+    public CheckResult pass(@NotNull StructuredData<String, Object> structuredData) {
         return new CheckResult(
                 this.getClass(),
                 PeerAction.NO_ACTION, 0,

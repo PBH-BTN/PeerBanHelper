@@ -262,10 +262,10 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
             structuredData.add("computedCompletedSize", computedCompletedSize);
             // 过滤
             if (torrentSize <= 0) {
-                return pass(new TranslationComponent("Torrent too small (main module)"), structuredData);
+                return pass(structuredData);
             }
             if (!isUploadingToPeer(peer)) {
-                return pass(new TranslationComponent("Not uploading to peer (main module)"), structuredData);
+                return pass(structuredData);
             }
             structuredData
                     .add("torrentSize", torrentSize)
@@ -300,7 +300,7 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
             }
             // 如果客户端报告自己进度更多，则跳过检查
             if (computedProgress <= clientReportedProgress) {
-                return pass(new TranslationComponent("Client reported more progress (main module)"), structuredData);
+                return pass(structuredData);
             }
             // 计算进度差异
             // isUploadingToPeer 是为了确认下载器再给对方上传数据，因为对方使用 “超级做种” 时汇报的进度可能并不准确
@@ -322,7 +322,7 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
             }
 
             //return new CheckResult(getClass(), PeerAction.NO_ACTION, "N/A", String.format(Lang.MODULE_PCB_PEER_BAN_INCORRECT_PROGRESS, percent(clientProgress), percent(actualProgress), percent(difference)));
-            return pass(new TranslationComponent("Check passed (main module)"), structuredData);
+            return pass(structuredData);
         } finally {
             // 无论如何都写入缓存，同步更改
             addressEntity.setLastReportUploaded(peer.getUploaded());
