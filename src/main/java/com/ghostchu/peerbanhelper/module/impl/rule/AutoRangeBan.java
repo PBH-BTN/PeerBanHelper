@@ -98,15 +98,17 @@ public final class AutoRangeBan extends AbstractRuleFeatureModule implements Rel
     @Override
     public @NotNull CheckResult shouldBanPeer(@NotNull Torrent torrent, @NotNull Peer peer, @NotNull Downloader downloader, @NotNull PipelineTask<?> task) {
         if (isHandShaking(peer)) {
-            return pass();
+            return handshaking();
         }
+        StructuredData<String, Object> structuredData = StructuredData.create();
         if (banList.contains(peer.getPeerAddress())) {
-            return pass();
+            return pass(structuredData.add("endReason", "Peer is already banned"));
         }
         IPAddress peerAddress = peer.getPeerAddress().getAddress().withoutPrefixLength();
         if (peerAddress.isIPv4Convertible()) {
             peerAddress = peerAddress.toIPv4();
         }
+        structuredData.add("peerAddress", peerAddress.toCompressedString());
         AtomicReference<CheckResult> reference = new AtomicReference<>(null);
         IPAddress finalPeerAddress = peerAddress;
         task.setComment(false, "Iterating banList for related ban entries.");
@@ -130,14 +132,17 @@ public final class AutoRangeBan extends AbstractRuleFeatureModule implements Rel
                 addressType = "IPv6/" + ipv6Prefix;
                 bannedCidr = bannedAddr.toPrefixBlock(ipv6Prefix);
             }
+            structuredData.add("addressType", addressType);
+            structuredData.add("bannedCidr", bannedCidr);
             if (bannedCidr.contains(finalPeerAddress)) {
+                structuredData.add("relatedBannedAddress", bannedAddr.toCompressedString());
                 reference.set(new CheckResult(getClass(), PeerAction.BAN, banDuration, new TranslationComponent(addressType), new TranslationComponent(Lang.ARB_BANNED, finalPeerAddress.toString(),
                         bannedAddr.toString(), bannedCidr.toString(), addressType),
-                        StructuredData.create().add("relatedBannedAddress", bannedAddr.toCompressedString())));
+                        structuredData));
             }
         });
         var result = reference.get();
-        return Objects.requireNonNullElseGet(result, this::pass);
+        return Objects.requireNonNullElseGet(result, () -> this.pass(structuredData));
     }
 
 
