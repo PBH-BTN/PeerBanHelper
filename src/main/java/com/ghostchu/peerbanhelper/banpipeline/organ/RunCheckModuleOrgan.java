@@ -62,7 +62,7 @@ public class RunCheckModuleOrgan extends BanOrgan<FetchedPeersBatch, CheckResult
                     newSpawned.addAndGet(1);
                     wrapper.setComment(false, prefix + "Checking possible BadConfig...)");
                     var badConfigCheck = checkIfPossibleBadConfig(downloader, torrent, peer);
-                    if (badConfigCheck != null) {
+                    if (badConfigCheck != null) { // 如果配置有问题，不要继续检查，避免封禁更多 peers
                         outlet.accept(new CheckResultBatch(downloader, torrent, peer, badConfigCheck));
                         return;
                     }

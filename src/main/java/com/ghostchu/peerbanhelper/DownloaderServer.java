@@ -2,6 +2,7 @@ package com.ghostchu.peerbanhelper;
 
 import com.ghostchu.peerbanhelper.bittorrent.peer.Peer;
 import com.ghostchu.peerbanhelper.bittorrent.torrent.Torrent;
+import com.ghostchu.peerbanhelper.downloader.Downloader;
 import com.ghostchu.peerbanhelper.wrapper.BanMetadata;
 import com.ghostchu.peerbanhelper.wrapper.PeerAddress;
 import com.ghostchu.peerbanhelper.wrapper.PeerMetadata;
@@ -13,8 +14,6 @@ import java.util.Map;
 
 public interface DownloaderServer {
 
-    @NotNull Map<PeerAddress, List<PeerMetadata>> getPeerSnapshot();
-
     void scheduleBanPeerNoAssign(@NotNull BanMetadata banMetadata, @NotNull Torrent torrent, @NotNull Peer peer);
 
     void scheduleBanPeerNoAssign(@NotNull PeerAddress addr);
@@ -23,7 +22,7 @@ public interface DownloaderServer {
 
     void scheduleUnBanPeer(@NotNull IPAddress peer);
 
-    Map<PeerAddress, List<PeerMetadata>> getLivePeersSnapshot();
+    Map<Downloader, List<DownloaderServerImpl.BanDetail>> getLivePeersSnapshot();
 
     @NotNull BanList getBanList();
 

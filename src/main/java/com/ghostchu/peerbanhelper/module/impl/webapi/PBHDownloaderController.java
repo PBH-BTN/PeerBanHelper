@@ -1,12 +1,14 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
 import com.ghostchu.peerbanhelper.DownloaderServer;
+import com.ghostchu.peerbanhelper.DownloaderServerImpl.BanDetail;
 import com.ghostchu.peerbanhelper.ExternalSwitch;
 import com.ghostchu.peerbanhelper.Main;
 import com.ghostchu.peerbanhelper.downloader.Downloader;
 import com.ghostchu.peerbanhelper.downloader.DownloaderLastStatus;
 import com.ghostchu.peerbanhelper.downloader.DownloaderManagerImpl;
 import com.ghostchu.peerbanhelper.module.AbstractFeatureModule;
+import com.ghostchu.peerbanhelper.module.CheckResults;
 import com.ghostchu.peerbanhelper.module.impl.webapi.dto.DownloaderStatusDTO;
 import com.ghostchu.peerbanhelper.module.impl.webapi.dto.DownloaderWrapperDTO;
 import com.ghostchu.peerbanhelper.module.impl.webapi.dto.PopulatedPeerDTO;
@@ -21,7 +23,7 @@ import com.ghostchu.peerbanhelper.util.lab.Laboratory;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
-import com.ghostchu.peerbanhelper.wrapper.PeerMetadata;
+import com.ghostchu.peerbanhelper.wrapper.PeerWrapper;
 import com.ghostchu.peerbanhelper.wrapper.TorrentWrapper;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -37,9 +39,7 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
-import java.util.Collection;
-import java.util.List;
-import java.util.Optional;
+import java.util.*;
 
 import static com.ghostchu.peerbanhelper.text.TextManager.tl;
 
@@ -232,29 +232,27 @@ public final class PBHDownloaderController extends AbstractFeatureModule {
             ctx.json(new StdResp(false, tl(locale(ctx), Lang.DOWNLOADER_API_DOWNLOADER_NOT_EXISTS), null));
             return;
         }
-        Downloader downloader = selected.get();
         boolean ptr = Main.getMainConfig().getBoolean("lookup.dns-reverse-lookup");
-        List<PopulatedPeerDTO> peerWrappers = downloaderServer.getLivePeersSnapshot().values()
-                .stream()
-                .flatMap(Collection::parallelStream)
-                .filter(p -> p.getDownloader().id().equals(downloader.getId()))
-                .filter(p -> p.getTorrent().getId().equals(torrentId))
-                .sorted((o1, o2) -> Long.compare(o2.getPeer().getUploadSpeed(), o1.getPeer().getUploadSpeed()))
-                .map(dat -> populatePeerDTO(dat, ptr))
-                .toList();
+
+        List<PopulatedPeerDTO> peerWrappers = new ArrayList<>();
+        for (BanDetail detail : getLivePeerDetails(downloaderId)) {
+            if (torrentId.equals(detail.torrent().getId())) {
+                peerWrappers.add(populatePeerDTO(new PeerWrapper(detail.peer()), ptr, detail.results()));
+            }
+        }
         ctx.json(new StdResp(true, null, peerWrappers));
     }
 
-    private PopulatedPeerDTO populatePeerDTO(PeerMetadata p, boolean resolvePTR) {
-        PopulatedPeerDTO dto = new PopulatedPeerDTO(p.getPeer(), null, null);
-        IPDBManager.IPDBResponse response = iPDBManager.queryIPDB(p.getPeer().toPeerAddress().getAddress().toInetAddress());
+    private PopulatedPeerDTO populatePeerDTO(PeerWrapper p, boolean resolvePTR, CheckResults structuredData) {
+        PopulatedPeerDTO dto = new PopulatedPeerDTO(p, null, null, structuredData);
+        IPDBManager.IPDBResponse response = iPDBManager.queryIPDB(p.getAddress().getAddress().toInetAddress());
         IPGeoData geoData = response.geoData().get();
         if (geoData != null) {
             dto.setGeo(geoData);
         }
         if (dto.getPtrRecord() == null && resolvePTR) {
             //if (laboratory.isExperimentActivated(Experiments.DNSJAVA.getExperiment())) {
-            dto.setPtrRecord(dnsLookup.ptr(IPAddressUtil.getIPAddress(p.getPeer().getAddress().getIp()).toReverseDNSLookupString()).join().orElse(null));
+            dto.setPtrRecord(dnsLookup.ptr(IPAddressUtil.getIPAddress(p.getAddress().getIp()).toReverseDNSLookupString()).join().orElse(null));
 //            } else {
 //                try {
 //                    dto.setPtrRecord(InetAddress.getByName(p.getPeer().getAddress().getIp()).getCanonicalHostName());
@@ -276,12 +274,8 @@ public final class PBHDownloaderController extends AbstractFeatureModule {
             ctx.json(new StdResp(false, tl(locale(ctx), Lang.DOWNLOADER_API_DOWNLOADER_NOT_EXISTS), null));
             return;
         }
-        Downloader downloader = selected.get();
-        List<TorrentWrapper> torrentWrappers = downloaderServer.getLivePeersSnapshot()
-                .values().stream()
-                .flatMap(Collection::stream)
-                .filter(p -> p.getDownloader().id().equals(downloader.getId()))
-                .map(PeerMetadata::getTorrent)
+        List<TorrentWrapper> torrentWrappers = getLivePeerDetails(downloaderId).stream()
+                .map(detail -> new TorrentWrapper(detail.torrent()))
                 .distinct()
                 .sorted((o1, o2) -> {
                     var compare = Long.compare(o2.getRtUploadSpeed(), o1.getRtUploadSpeed());
@@ -307,17 +301,11 @@ public final class PBHDownloaderController extends AbstractFeatureModule {
         }
         Downloader downloader = selected.get();
         DownloaderLastStatus lastStatus = downloader.getLastStatus();
-        long activeTorrents = downloaderServer.getLivePeersSnapshot().values()
-                .stream()
-                .flatMap(Collection::stream)
-                .filter(p -> p.getDownloader().id().equals(downloader.getId()))
-                .map(p -> p.getTorrent().getHash())
+        var details = getLivePeerDetails(downloaderId);
+        long activeTorrents = details.stream()
+                .map(detail -> detail.torrent().getHash())
                 .distinct().count();
-        long activePeers = downloaderServer.getLivePeersSnapshot().values()
-                .stream()
-                .flatMap(Collection::stream)
-                .filter(p -> p.getDownloader().id().equals(downloader.getId()))
-                .count();
+        long activePeers = details.size();
 
         JsonObject config = downloader.saveDownloaderJson();
         if (ExternalSwitch.parseBoolean("pbh.demoMode")) {
@@ -332,6 +320,15 @@ public final class PBHDownloaderController extends AbstractFeatureModule {
             }
         }
         ctx.json(new StdResp(true, null, new DownloaderStatusDTO(lastStatus, tl(locale, downloader.getLastStatusMessage() == null ? new TranslationComponent(Lang.STATUS_TEXT_UNKNOWN) : downloader.getLastStatusMessage()), activeTorrents, activePeers, config, downloader.isPaused())));
+    }
+
+    private List<BanDetail> getLivePeerDetails(String downloaderId) {
+        for (var entry : downloaderServer.getLivePeersSnapshot().entrySet()) {
+            if (downloaderId.equals(entry.getKey().getId())) {
+                return entry.getValue();
+            }
+        }
+        return List.of();
     }
 
     private void handleDownloaderList(@NotNull Context ctx) {

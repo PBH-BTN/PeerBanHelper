@@ -3,13 +3,13 @@ package com.ghostchu.peerbanhelper.banpipeline;
 import com.ghostchu.peerbanhelper.DownloaderServer;
 import com.ghostchu.peerbanhelper.DownloaderServerImpl;
 import com.ghostchu.peerbanhelper.alert.AlertManager;
-import com.ghostchu.peerbanhelper.banpipeline.data.CheckResultBatch;
+import com.ghostchu.peerbanhelper.banpipeline.data.CheckResultsBatch;
 import com.ghostchu.peerbanhelper.banpipeline.organ.*;
 import com.ghostchu.peerbanhelper.bittorrent.peer.Peer;
 import com.ghostchu.peerbanhelper.bittorrent.torrent.Torrent;
 import com.ghostchu.peerbanhelper.downloader.Downloader;
 import com.ghostchu.peerbanhelper.downloader.DownloaderManager;
-import com.ghostchu.peerbanhelper.module.CheckResult;
+import com.ghostchu.peerbanhelper.module.CheckResults;
 import com.ghostchu.peerbanhelper.module.ModuleManager;
 import com.ghostchu.peerbanhelper.text.Lang;
 import com.ghostchu.peerbanhelper.util.Pair;
@@ -108,21 +108,11 @@ public class DigestionSession implements AutoCloseable {
                 60, TimeUnit.SECONDS
         );
         organs.add(peersFetchOrgan);
-        // 内存快照更新器
-        UpdateSnapshotOrgan updateSnapshotOrgan = new UpdateSnapshotOrgan(
-                scheduleEnergy,
-                digestEnergyCompute,
-                peersFetchOrgan,
-                null,
-                60, TimeUnit.SECONDS,
-                (DownloaderServerImpl) downloaderServer
-        );
-        organs.add(updateSnapshotOrgan);
         // 观察者回调器
         RunMonitorModuleOrgan runMonitorModuleOrgan = new RunMonitorModuleOrgan(
                 scheduleEnergy,
                 digestEnergyCompute,
-                updateSnapshotOrgan,
+                peersFetchOrgan,
                 null,
                 60, TimeUnit.SECONDS,
                 moduleManager
@@ -140,26 +130,44 @@ public class DigestionSession implements AutoCloseable {
                 (DownloaderServerImpl) downloaderServer
         );
         organs.add(runCheckModuleOrgan);
+        var aggregator = new CheckResultAggregatorOrgan(
+                scheduleEnergy,
+                digestEnergyCompute,
+                runCheckModuleOrgan,
+                null,
+                60, TimeUnit.SECONDS
+        );
+        organs.add(aggregator);
+        // 在线 Peer 快照包含每个 Peer 的完整规则结果
+        var updateSnapshotOrgan = new UpdateSnapshotOrgan(
+                scheduleEnergy,
+                digestEnergyCompute,
+                aggregator,
+                null,
+                60, TimeUnit.SECONDS,
+                (DownloaderServerImpl) downloaderServer
+        );
+        organs.add(updateSnapshotOrgan);
         // 等待数据并完成数据转换操作
         banWaveWatchDog.feed();
-        var returns = convertBanDetails(extractFromLastOrgan(runCheckModuleOrgan, banWaveWatchDog));
-        // 调用 Tail Organ 的 endSession 方法，其调用会随着链式递归调用到 Head Organ 的 endSession 方法，完成会话结束通知
-        runCheckModuleOrgan.endSession();
-        return returns;
+        try {
+            return convertBanDetails(extractFromLastOrgan(updateSnapshotOrgan, banWaveWatchDog));
+        } finally {
+            updateSnapshotOrgan.endSession();
+        }
     }
 
     /**
-     * 这是为了从 Organ outlet 输出的 CheckResultBatch 拼合成能够处理的形式
-     * 需要用嵌套 Map，因为需要比对已存在的 Peer 的其它 CheckResult 结果的优先级
+     * 收集每个 Peer 的完整判定结果，供封禁详情转换和统计使用。
      *
      * @param lastOrgan 最后输出的 Organ
      * @return 中间产物
      */
-    private Map<Downloader, Map<Torrent, Map<Peer, CheckResult>>> extractFromLastOrgan(BanOrgan<?, CheckResultBatch> lastOrgan, WatchDog banWaveWatchDog) {
+    private Map<Downloader, Map<Torrent, Map<Peer, CheckResults>>> extractFromLastOrgan(BanOrgan<?, CheckResultsBatch> lastOrgan, WatchDog banWaveWatchDog) {
         boolean warningTriggered = false;
-        Map<Downloader, Map<Torrent, Map<Peer, CheckResult>>> handled = new HashMap<>();
+        Map<Downloader, Map<Torrent, Map<Peer, CheckResults>>> handled = new HashMap<>();
         try {
-            CheckResultBatch lastRetrieve;
+            CheckResultsBatch lastRetrieve;
             do {
                 lastRetrieve = lastOrgan.outlet.poll(10, TimeUnit.MILLISECONDS);
                 if (lastRetrieve == null) {
@@ -193,22 +201,9 @@ public class DigestionSession implements AutoCloseable {
                     }
                     continue;
                 }
-                var torrentMap = handled.getOrDefault(lastRetrieve.downloader(), Collections.synchronizedMap(new HashMap<>()));
-                var peersMap = torrentMap.getOrDefault(lastRetrieve.torrent(), Collections.synchronizedMap(new HashMap<>()));
-                var lastPeer = peersMap.getOrDefault(lastRetrieve.peer(), lastRetrieve.checkResult());
-                // 现在检查状态，SKIP > BAN > NO_ACTION
-                if (lastPeer.action().ordinal() > lastRetrieve.checkResult().action().ordinal()) { // 如果状态等级更高，则忽略避免覆写
-                    continue;
-                }
-                if (lastPeer.action().ordinal() == lastRetrieve.checkResult().action().ordinal() &&
-                        lastPeer.duration() > lastRetrieve.checkResult().duration()) { // 如果状态等级相同，则避免 banDuration 变短
-                    continue;
-                }
-                // 其他情况允许覆盖
-                // 检查结束
-                peersMap.put(lastRetrieve.peer(), lastRetrieve.checkResult());
-                torrentMap.put(lastRetrieve.torrent(), peersMap);
-                handled.put(lastRetrieve.downloader(), torrentMap);
+                handled.computeIfAbsent(lastRetrieve.downloader(), ignored -> new HashMap<>())
+                        .computeIfAbsent(lastRetrieve.torrent(), ignored -> new HashMap<>())
+                        .put(lastRetrieve.peer(), lastRetrieve.checkResult());
             } while (lastOrgan.getStatus() != OrganLifeCycleStatus.DONE);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -223,7 +218,7 @@ public class DigestionSession implements AutoCloseable {
      * @param handled 上级处理的数据
      * @return 转换后的 BanDetails 集合
      */
-    public Pair<Map<Downloader, List<DownloaderServerImpl.BanDetail>>, ProcessingStatistics> convertBanDetails(Map<Downloader, Map<Torrent, Map<Peer, CheckResult>>> handled) {
+    public Pair<Map<Downloader, List<DownloaderServerImpl.BanDetail>>, ProcessingStatistics> convertBanDetails(Map<Downloader, Map<Torrent, Map<Peer, CheckResults>>> handled) {
         // 下面这段代码只能写一次，因为再读就读不懂了
         // 总之是数据转换，以一种最节省 Heap 的方式进行
         // 实在看不懂就找 AI 问问吧
@@ -249,9 +244,9 @@ public class DigestionSession implements AutoCloseable {
                     var l4 = l4It.next();
                     var peer = l4.getKey();
                     peers++;
-                    var checkResult = l4.getValue();
+                    var checkResults = l4.getValue();
                     banDetailSection.add(new DownloaderServerImpl.BanDetail(
-                            torrent, peer, checkResult, checkResult.duration()
+                            torrent, peer, checkResults
                     ));
                     l4It.remove();
                 }

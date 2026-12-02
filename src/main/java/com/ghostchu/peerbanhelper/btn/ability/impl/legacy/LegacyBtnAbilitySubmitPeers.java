@@ -101,7 +101,7 @@ public final class LegacyBtnAbilitySubmitPeers extends AbstractBtnAbility {
 
     private List<LegacyBtnPeer> generatePing() {
         List<LegacyBtnPeer> btnPeers = new ArrayList<>();
-        btnNetwork.getServer().getLivePeersSnapshot().forEach((pa, pm) -> pm.forEach(meta -> btnPeers.add(LegacyBtnPeer.from(meta.getTorrent(), meta.getPeer()))));
+        btnNetwork.getServer().getLivePeersSnapshot().forEach((pa, pm) -> pm.forEach(detail -> btnPeers.add(LegacyBtnPeer.from(detail.torrent(), detail.peer()))));
         return btnPeers;
     }
 

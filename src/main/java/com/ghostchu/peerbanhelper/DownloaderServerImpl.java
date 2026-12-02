@@ -17,6 +17,7 @@ import com.ghostchu.peerbanhelper.event.banwave.PeerUnbanEvent;
 import com.ghostchu.peerbanhelper.exchange.ExchangeMap;
 import com.ghostchu.peerbanhelper.metric.BasicMetrics;
 import com.ghostchu.peerbanhelper.module.CheckResult;
+import com.ghostchu.peerbanhelper.module.CheckResults;
 import com.ghostchu.peerbanhelper.module.ModuleManagerImpl;
 import com.ghostchu.peerbanhelper.module.PeerAction;
 import com.ghostchu.peerbanhelper.text.Lang;
@@ -67,7 +68,7 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
     private final ModuleManagerImpl moduleManager;
     @Getter
     private long banDuration;
-    private Map<PeerAddress, List<PeerMetadata>> LIVE_PEERS = Collections.synchronizedMap(new HashMap<>());
+    private volatile Map<Downloader, List<BanDetail>> LIVE_PEERS = Collections.synchronizedMap(new HashMap<>());
     @Getter
     private boolean hideFinishLogs;
     private static final long BANLIST_SAVE_INTERVAL = 60 * 60 * 1000;
@@ -311,22 +312,21 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
         }
     }
 
-    public void updateLivePeers(Map<Downloader, Map<Torrent, List<Peer>>> peers) {
-        Map<PeerAddress, List<PeerMetadata>> livePeers = new HashMap<>();
-        peers.forEach((downloader, tasks) ->
-                tasks.forEach((torrent, peer) ->
-                        peer.forEach(p -> {
-                                    PeerAddress address = p.getPeerAddress();
-                                    List<PeerMetadata> data = livePeers.getOrDefault(address, new ArrayList<>());
-                                    PeerMetadata metadata = new PeerMetadata(
-                                            downloaderManager.getDownloadInfo(downloader),
-                                            torrent, p);
-                                    data.add(metadata);
-                                    livePeers.put(address, data);
-                                }
-                        )));
-        LIVE_PEERS = Map.copyOf(livePeers);
-        Main.getEventBus().post(new LivePeersUpdatedEvent(LIVE_PEERS));
+    public void updateLivePeers(Map<Downloader, List<BanDetail>> peers) {
+        Map<Downloader, List<BanDetail>> snapshot = new HashMap<>();
+        Map<PeerAddress, List<PeerMetadata>> peersByAddress = new HashMap<>();
+        peers.forEach((downloader, details) -> {
+            var snapshotDetails = List.copyOf(details);
+            snapshot.put(downloader, snapshotDetails);
+            var downloaderInfo = downloaderManager.getDownloadInfo(downloader);
+            for (var detail : snapshotDetails) {
+                var peer = detail.peer();
+                peersByAddress.computeIfAbsent(peer.getPeerAddress(), ignored -> new ArrayList<>())
+                        .add(new PeerMetadata(downloaderInfo, detail.torrent(), peer));
+            }
+        });
+        LIVE_PEERS = Map.copyOf(snapshot);
+        Main.getEventBus().post(new LivePeersUpdatedEvent(Map.copyOf(peersByAddress)));
     }
 
 
@@ -379,11 +379,6 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
         return metadata;
     }
 
-    @Override
-    public @NotNull Map<PeerAddress, List<PeerMetadata>> getPeerSnapshot() {
-        return LIVE_PEERS;
-    }
-
     /**
      * 以指定元数据封禁一个特定的对等体
      *
@@ -421,12 +416,11 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
                 downloader,
                 new BanDetail(torrent,
                         peer,
-                        new CheckResult(getClass(), PeerAction.BAN, banDuration,
+                        CheckResults.of(new CheckResult(getClass(), PeerAction.BAN, banDuration,
                                 new TranslationComponent(Lang.PEER_BAN_USER_OPERATE_TITLE),
                                 new TranslationComponent(Lang.PEER_BAN_USER_OPERATE_DESCRIPTION),
                                 StructuredData.create().add("type", "manually"))
-                        , banDuration)
-        )));
+                        )))));
     }
 
     @Override
@@ -442,11 +436,11 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
                 downloaderManager.getDownloaders().getFirst(),
                 new BanDetail(torrent,
                         peer,
-                        new CheckResult(getClass(), PeerAction.BAN, banDuration,
+                        CheckResults.of(new CheckResult(getClass(), PeerAction.BAN, yearPlus100,
                                 new TranslationComponent(Lang.PEER_BAN_USER_OPERATE_TITLE),
                                 new TranslationComponent(Lang.PEER_BAN_USER_OPERATE_DESCRIPTION, addr),
-                                StructuredData.create().add("type", "manually").add("ip", addr))
-                        , yearPlus100)
+                                StructuredData.create().add("type", "manually").add("ip", addr)))
+                )
         )));
     }
 
@@ -493,7 +487,7 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
     }
 
     @Override
-    public Map<PeerAddress, List<PeerMetadata>> getLivePeersSnapshot() {
+    public Map<Downloader, List<BanDetail>> getLivePeersSnapshot() {
         return LIVE_PEERS;
     }
 
@@ -547,9 +541,16 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
     public record BanDetail(
             Torrent torrent,
             Peer peer,
-            CheckResult result,
-            long banDuration
+            CheckResults results
     ) {
+
+        public CheckResult result() {
+            return results.worstest();
+        }
+
+        public long banDuration() {
+            return result().duration();
+        }
     }
 
     public record ScheduledPeerBanning(
