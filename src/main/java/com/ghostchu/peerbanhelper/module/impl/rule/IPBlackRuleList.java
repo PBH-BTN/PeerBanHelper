@@ -134,7 +134,7 @@ public final class IPBlackRuleList extends AbstractRuleFeatureModule implements 
         ipBanMatchers.forEach(rule -> results.add(new IPBanResultDTO(rule.getRuleName(), rule.match(ip))));
         for (IPBanResultDTO ipBanResultDTO : results) {
             try {
-                if (ipBanResultDTO == null) return pass();
+                if (ipBanResultDTO == null) return pass(StructuredData.create().add("endReason", "No matching rules found"));
                 boolean match = ipBanResultDTO.matchResult().result() == MatchResultEnum.TRUE;
                 if (match) {
                     return new CheckResult(getClass(),
@@ -150,10 +150,10 @@ public final class IPBlackRuleList extends AbstractRuleFeatureModule implements 
                 }
             } catch (Exception e) {
                 log.error(tlUI(Lang.IP_BAN_RULE_MATCH_ERROR), e);
-                return pass();
+                return pass(StructuredData.create().add("endReason", "Check failed due to an exception: " + e.getMessage()));
             }
         }
-        return pass();
+        return pass(StructuredData.create().add("endReason", "No matching rules found"));
     }
 
     /**

@@ -320,17 +320,17 @@ public final class IPBlackList extends AbstractRuleFeatureModule implements Relo
             } catch (Exception e) {
                 log.error(tlUI(Lang.MODULE_IBL_EXCEPTION_GEOIP), e);
             }
-            return pass();
+            return pass( StructuredData.create().add("endReason", "Check passed"));
         }, true);
     }
 
     private CheckResult checkIPDB(InetAddress addr) {
         if (regions.isEmpty() && asns.isEmpty()) {
-            return pass();
+            return pass(StructuredData.create().add("endReason", "No ASN or region rules configured"));
         }
         var geoData = iPDBManager.queryIPDB(addr).geoData().get();
         if (geoData == null) {
-            return pass();
+            return pass(StructuredData.create().add("endReason", "No geo data found for IP: " + addr.getHostAddress()));
         }
         if (!asns.isEmpty() && geoData.getAs() != null) {
             Long asn = geoData.getAs().getNumber();
@@ -375,7 +375,7 @@ public final class IPBlackList extends AbstractRuleFeatureModule implements Relo
                 }
             }
         }
-        return pass();
+        return pass(StructuredData.create().add("endReason", "No matching rules found"));
     }
 
     public record UserIPTestResult(
