@@ -243,8 +243,9 @@ public final class PBHDownloaderController extends AbstractFeatureModule {
         ctx.json(new StdResp(true, null, peerWrappers));
     }
 
-    private PopulatedPeerDTO populatePeerDTO(PeerWrapper p, boolean resolvePTR, CheckResults structuredData) {
-        PopulatedPeerDTO dto = new PopulatedPeerDTO(p, null, null, structuredData);
+    private PopulatedPeerDTO populatePeerDTO(PeerWrapper p, boolean resolvePTR, CheckResults checkResults) {
+        PopulatedPeerDTO dto = new PopulatedPeerDTO(p, null, null,
+                checkResults.stream().map(PopulatedPeerDTO.CheckResultDTO::new).toList());
         IPDBManager.IPDBResponse response = iPDBManager.queryIPDB(p.getAddress().getAddress().toInetAddress());
         IPGeoData geoData = response.geoData().get();
         if (geoData != null) {
