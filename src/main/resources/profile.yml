@@ -184,6 +184,25 @@ module:
     # The longer time can lead cheaters temp records be invalid and remove from LRU cache, then PBH can detect it; but it can also affect the normal peers speed and experience
     # 时间单位（Time Unit）: 毫秒（ms）
     fast-pcb-test-block-duration: 15000
+    # 封禁异常冷启动 Peer
+    # 此功能设计为在大型种子上冷启动 Peer 的专用检测，能够在较大种子体积的任务上比进度差异检测提供更快的检测速度而无需上传大量流量
+    # Block abnormal cold start clients
+    # This feature is designed for cold-starting dedicated detection of Peers on large torrents,
+    # and can provide faster detection speed than progress difference detection on tasks with larger seed volumes without
+    # uploading a large amount of traffic.
+    block-abnormal-cold-start-client: true
+    # 封禁异常冷启动 Peer 的种子大小最小限制（单位：字节）
+    # Minimum torrent file size (in bytes) for block abnormal cold start clients.
+    block-abnormal-cold-start-torrent-size-limit: 21474836480 # 20GiB
+    # 在传输此百分比进度的数据后，将开始检测，检测时将计算百分比和绝对大小，以较大的一者为准作为检测七点
+    # After transfer the data at least this percentage, the detection will begin
+    block-abnormal-cold-start-detection-progress: 0.0006
+    # 在传输此百分比进度的数据后，将开始检测，检测时将计算百分比和绝对大小，以较大的一者为准作为检测七点
+    # After transfer the data at least this percentage, the detection will begin
+    block-abnormal-cold-start-detection-size: 1073741824
+    # 检测时，Peer 必须报告自己至少持有下面的数据块
+    # Peer must report there have data at least this percentage
+    block-abnormal-cold-start-minimum-progress: 0.0003
   # IP 地址/端口 封禁
   # IP address/port blacklist
   ip-address-blocker:

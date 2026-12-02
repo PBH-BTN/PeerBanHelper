@@ -95,6 +95,11 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
     private BackgroundTaskManager backgroundTaskManager;
     @Autowired
     private BanList banList;
+    private boolean blockAbnormalColdStart;
+    private long blockAbnormalColdStartTorrentSizeLimit;
+    private double blockAbnormalColdStartDetectionProgress;
+    private long blockAbnormalColdStartDetectionSize;
+    private double blockAbnormalColdStartMinimumProgress;
 
 
     @Override
@@ -199,6 +204,12 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
         this.maxWaitDuration = getConfig().getLong("max-wait-duration");
         this.fastPcbTestPercentage = getConfig().getDouble("fast-pcb-test-percentage");
         this.fastPcbTestBlockingDuration = getConfig().getLong("fast-pcb-test-block-duration");
+
+        this.blockAbnormalColdStart = getConfig().getBoolean("block-abnormal-cold-start");
+        this.blockAbnormalColdStartTorrentSizeLimit = getConfig().getLong("block-abnormal-cold-start-torrent-size-limit");
+        this.blockAbnormalColdStartDetectionProgress = getConfig().getDouble("block-abnormal-cold-start-detection-progress");
+        this.blockAbnormalColdStartDetectionSize = getConfig().getLong("block-abnormal-cold-start-detection-size");
+        this.blockAbnormalColdStartMinimumProgress = getConfig().getDouble("block-abnormal-cold-start-minimum-progress");
         getCache().invalidateAll();
     }
 
@@ -292,6 +303,13 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
                 CheckResult result = progressRewind(peer, structuredData, rangeEntity, addressEntity, clientReportedProgress, computedProgress, torrentSize);
                 if (result != null) return result;
             }
+            // 检查异常冷启动
+            {
+                task.setComment(false, "Run abnormalColdStartTest for " + prefix);
+                CheckResult result = abnormalColdStart(peer, structuredData, rangeEntity, addressEntity, clientReportedProgress, computedProgress, torrentSize);
+                if (result != null) return result;
+            }
+
             //return new CheckResult(getClass(), PeerAction.NO_ACTION, "N/A", String.format(Lang.MODULE_PCB_PEER_BAN_INCORRECT_PROGRESS, percent(clientProgress), percent(actualProgress), percent(difference)));
             return pass();
         } finally {
@@ -307,6 +325,41 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
             rangeEntity.setLastTorrentCompletedSize(Math.max(torrent.getCompletedSize(), rangeEntity.getLastTorrentCompletedSize()));
             rangeEntity.setLastTimeSeen(OffsetDateTime.now());
         }
+    }
+
+    private CheckResult abnormalColdStart(@NotNull Peer peer, StructuredData<String, Object> structuredData, PCBRangeEntity rangeEntity, PCBAddressEntity addressEntity, double clientReportedProgress, double computedProgress, long torrentSize) {
+        structuredData.add("blockAbnormalColdStart", blockAbnormalColdStart);
+        structuredData.add("blockAbnormalColdStartTorrentSizeLimit", blockAbnormalColdStart);
+        structuredData.add("blockAbnormalColdStartDetectionProgress", blockAbnormalColdStartDetectionProgress);
+        structuredData.add("blockAbnormalColdStartDetectionSize", blockAbnormalColdStartDetectionSize);
+        long calcDetectionSize = blockAbnormalColdStartDetectionProgress > 0 ? (long) (torrentSize * blockAbnormalColdStartDetectionProgress) : blockAbnormalColdStartDetectionSize;
+        structuredData.add("calcDetectionSize", calcDetectionSize);
+        long actualDetectionSize = Math.max(calcDetectionSize, blockAbnormalColdStartDetectionSize);
+        structuredData.add("actualDetectionSize", actualDetectionSize);
+        if (computedProgress < actualDetectionSize) {
+            return null; // 还没有达到检测阈值
+        }
+        if (computedProgress >= actualDetectionSize) {
+            return null; // 已经超过检测阈值，Peer 达到了汇报的要求
+        }
+        // 上传了足够量数据，但是没达到汇报要求
+        if (!isBanDelayWindowScheduled(rangeEntity, addressEntity)) {
+            scheduleBanDelayWindow(rangeEntity, addressEntity);
+            return null;
+        }
+        if (isBanDelayWindowExpired(rangeEntity, addressEntity)) {
+            rangeEntity.setProgressDifferenceCounter(rangeEntity.getProgressDifferenceCounter() + 1);
+            addressEntity.setProgressDifferenceCounter(addressEntity.getProgressDifferenceCounter() + 1);
+            resetBanDelayWindow(rangeEntity, addressEntity);
+            return new CheckResult(getClass(), PeerAction.BAN, banDuration, new TranslationComponent(Lang.MODULE_PCB_RULE_PEER_ABNORMAL_COLD_START),
+                    new TranslationComponent(Lang.MODULE_PCB_PEER_ABNORMAL_COLD_START,
+                            percent(clientReportedProgress),
+                            percent(computedProgress),
+                            actualDetectionSize,
+                            percent(torrentSize > 0 ? ((double) actualDetectionSize / torrentSize) : 0d)),
+                    structuredData.add("type", "deSyncDifference"));
+        }
+        return null;
     }
 
     private @Nullable CheckResult differenceTest(PCBRangeEntity rangeEntity, PCBAddressEntity addressEntity, double clientReportedProgress, double computedProgress, StructuredData<String, Object> structuredData, long torrentSize, Peer peer) {
@@ -546,6 +599,18 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
 
     private String percent(double d) {
         return MsgUtil.getPercentageFormatter().format(d);
+    }
+
+    public boolean isBlockAbnormalColdStart() {
+        return blockAbnormalColdStart;
+    }
+
+    public long getBlockAbnormalColdStartTorrentSizeLimit() {
+        return blockAbnormalColdStartTorrentSizeLimit;
+    }
+
+    public double getBlockAbnormalColdStartDetectionProgress() {
+        return blockAbnormalColdStartDetectionProgress;
     }
 
 
