@@ -99,7 +99,7 @@ public final class PeerIdBlacklist extends AbstractRuleFeatureModule implements 
             return new CheckResult(getClass(), PeerAction.BAN, banDuration, matchResult.rule().matcherName(), new TranslationComponent(Lang.MODULE_CNB_MATCH_CLIENT_NAME, matchResult.comment()),
                     StructuredData.create().add("rule", matchResult.rule().metadata()));
         }
-        return pass();
+        return pass(StructuredData.create().add("endReason", "Check passed"));
         //}, true);
 
     }
