@@ -17,6 +17,7 @@ public abstract class AbstractRuleFeatureModule extends AbstractFeatureModule im
     public static final CheckResult TEAPOT_CHECK_RESULT = new CheckResult(AbstractRuleFeatureModule.class, PeerAction.NO_ACTION, 0, N_A, new TranslationComponent("I'm a teapot"), StructuredData.create().add("status", "teapot"));
     public static final CheckResult OK_CHECK_RESULT = new CheckResult(AbstractRuleFeatureModule.class, PeerAction.NO_ACTION, 0, N_A, new TranslationComponent("Check passed"), StructuredData.create().add("status", "pass"));
     public static final CheckResult HANDSHAKING_CHECK_RESULT = new CheckResult(AbstractRuleFeatureModule.class, PeerAction.NO_ACTION, 0, N_A, new TranslationComponent("Peer handshaking"), StructuredData.create().add("status", "handshaking"));  @Getter
+    @Autowired
     private ModuleMatchCache cache;
 
     public boolean isHandShaking(Peer peer) {
