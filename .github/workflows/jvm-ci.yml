@@ -23,7 +23,7 @@ jobs:
     secrets: inherit
   Embedded_GUI:
     if: inputs.verify_embedded_gui
-    needs: Build_Installers
+    needs: Build_Portable
     uses: ./.github/workflows/webview.yml
     with:
       packaged: true

@@ -108,6 +108,17 @@ jobs:
           Xwayland "$DISPLAY" -noreset -geometry 1280x800 > "$RUNNER_TEMP/xwayland.log" 2>&1 &
           for i in {1..50}; do [[ -S /tmp/.X11-unix/X88 ]] && break; sleep .1; done
           dbus-run-session -- java -Dawt.robot.screenshotMethod=x11 --enable-native-access=ALL-UNNAMED --add-opens=java.desktop/java.awt=ALL-UNNAMED --add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED -cp build/webview-test WebViewSmoke
+      - uses: actions/download-artifact@v8
+        if: runner.os == 'Windows' && (inputs.packaged || inputs.artifact_run_id)
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.artifact_run_id || github.run_id }}
+          pattern: PeerBanHelper_Windows_*_Portable_nojava.zip
+          skip-decompress: true
+          path: build/portable
+      - name: Start the portable GUI with the runner's native JDK
+        if: runner.os == 'Windows' && (inputs.packaged || inputs.artifact_run_id)
+        run: python test/webview/installed_gui.py build/portable
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
