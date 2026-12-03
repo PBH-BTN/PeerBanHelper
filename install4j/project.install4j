@@ -13,7 +13,7 @@
     <variables>
       <variable name="jarPath" value="../build/libs/PeerBanHelper.jar" />
       <variable name="librariesPath" value="../build/libraries" />
-      <variable name="startupFlagPlatform" value="-XX:-UseBASE64Intrinsics -XX:+UseCompactObjectHeaders -XX:SoftMaxHeapSize=386M -Djdk.attach.allowAttachSelf=true -XX:MaxRAMPercentage=85.0 -XX:+UseG1GC -XX:G1PeriodicGCInterval=60000 -XX:MaxHeapFreeRatio=15 -XX:MinHeapFreeRatio=5 -Xss512k -XX:+UseStringDeduplication -XX:-ShrinkHeapInSteps -Dfile.encoding=UTF-8 -Dpbh.usePlatformConfigLocation=true -Dpbh.release=install4j" overrideWindows="true" valueWindows="-Dsun.net.useExclusiveBind=false -XX:OnError=&quot;scripts\win-error-handler.bat %p&quot; ${compiler:startupFlagPlatform}" overrideMacos="true" valueMacos="-XX:OnError=&quot;scripts/macos-error-handler.sh %p&quot; ${compiler:startupFlagPlatform}" overrideUnix="true" valueUnix="-XX:OnError=&quot;scripts/linux-error-handler.sh %p&quot; ${compiler:startupFlagPlatform}" />
+      <variable name="startupFlagPlatform" value="-XX:-UseBASE64Intrinsics -XX:+UseCompactObjectHeaders -XX:SoftMaxHeapSize=386M -Djdk.attach.allowAttachSelf=true -XX:MaxRAMPercentage=85.0 -XX:+UseG1GC -XX:G1PeriodicGCInterval=60000 -XX:MaxHeapFreeRatio=15 -XX:MinHeapFreeRatio=5 -Xss512k -XX:+UseStringDeduplication -XX:-ShrinkHeapInSteps -Dfile.encoding=UTF-8 -Dpbh.usePlatformConfigLocation=true -Dpbh.release=install4j" overrideWindows="true" valueWindows="--enable-native-access=ALL-UNNAMED --add-opens=java.desktop/java.awt=ALL-UNNAMED --add-opens=java.desktop/sun.awt.windows=ALL-UNNAMED -Dsun.net.useExclusiveBind=false -XX:OnError=&quot;scripts\win-error-handler.bat %p&quot; ${compiler:startupFlagPlatform}" overrideMacos="true" valueMacos="--enable-native-access=ALL-UNNAMED --add-opens=java.desktop/java.awt=ALL-UNNAMED --add-opens=java.desktop/sun.lwawt=ALL-UNNAMED --add-opens=java.desktop/sun.lwawt.macosx=ALL-UNNAMED -XX:OnError=&quot;scripts/macos-error-handler.sh %p&quot; ${compiler:startupFlagPlatform}" overrideUnix="true" valueUnix="--enable-native-access=ALL-UNNAMED --add-opens=java.desktop/java.awt=ALL-UNNAMED --add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED -XX:OnError=&quot;scripts/linux-error-handler.sh %p&quot; ${compiler:startupFlagPlatform}" />
       <variable name="startupFlagPlatformNoGUI" value="-XX:-UseBASE64Intrinsics -XX:+UseCompactObjectHeaders -XX:SoftMaxHeapSize=386M -Djdk.attach.allowAttachSelf=true -XX:MaxRAMPercentage=85.0 -XX:+UseG1GC -XX:G1PeriodicGCInterval=60000 -XX:MaxHeapFreeRatio=15 -XX:MinHeapFreeRatio=5 -Xss512k -XX:+UseStringDeduplication -XX:-ShrinkHeapInSteps -Dfile.encoding=UTF-8 -Dpbh.usePlatformConfigLocation=true -Dpbh.release=install4j" overrideWindows="true" valueWindows="-Dsun.net.useExclusiveBind=false -XX:OnError=&quot;scripts\win-error-handler.bat %p&quot; ${compiler:startupFlagPlatformNoGUI}" overrideMacos="true" valueMacos="-XX:OnError=&quot;scripts/macos-error-handler.sh %p&quot; ${compiler:startupFlagPlatformNoGUI}" overrideUnix="true" valueUnix="-XX:OnError=&quot;scripts/linux-error-handler.sh %p&quot; ${compiler:startupFlagPlatformNoGUI}" />
       <variable name="jvmOptionsFile" value="${LOCALAPPDATA}\PeerBanHelper\java.vmoptions" overrideWindows="true" valueWindows="${LOCALAPPDATA}\PeerBanHelper\java.vmoptions" overrideMacos="true" valueMacos="${user.home}/Library/Application Support/PeerBanHelper" overrideUnix="true" valueUnix="${user.home}/.config/PeerBanHelper" />
       <variable name="publisherName" value="PBH-BTN Community" />
@@ -24,21 +24,18 @@
     <filesets>
       <fileset name="disable-checking-updates" id="263" />
       <fileset name="platform-natives-windows-x86_64" id="306" />
-      <fileset name="platform-natives-macos-aarch64" id="308" />
-      <fileset name="platform-natives-macos-x86_64" id="320" />
+      <fileset name="platform-natives-windows-aarch64" id="308" />
     </filesets>
     <roots>
       <root id="264" fileset="263" />
       <root id="307" fileset="306" />
       <root id="309" fileset="308" />
-      <root id="321" fileset="320" />
     </roots>
     <mountPoints>
       <mountPoint id="24" />
       <mountPoint id="265" root="264" />
       <mountPoint id="312" root="307" />
       <mountPoint id="313" root="309" />
-      <mountPoint id="325" root="321" />
     </mountPoints>
     <entries>
       <dirEntry mountPoint="24" file="${compiler:librariesPath}" entryMode="subdir" subDirectory="libraries" />
@@ -47,8 +44,7 @@
       <variableEntry mountPoint="24" name="jarPath" />
       <fileEntry mountPoint="265" file="./disable-checking-updates.txt" />
       <dirEntry mountPoint="312" file="../platform-natives/windows-x86_64/libraries" entryMode="subdir" subDirectory="libraries" />
-      <dirEntry mountPoint="313" file="../platform-natives/macos-aarch64/libraries" entryMode="subdir" subDirectory="libraries" />
-      <dirEntry mountPoint="325" file="../platform-natives/macos-x86_64/libraries" entryMode="subdir" subDirectory="libraries" />
+      <dirEntry mountPoint="313" file="../platform-natives/windows-aarch64/libraries" entryMode="subdir" subDirectory="libraries" />
     </entries>
     <components>
       <component name="${i18n:components.peerbanhelper}" id="245" customizedId="peerbanhelper" changeable="false">
@@ -71,14 +67,9 @@
           <entry filesetId="306" />
         </include>
       </component>
-      <component name="${i18n:components.macos.aarch64.native}" id="326" changeable="false" hidden="true">
+      <component name="Windows ARM64 WebView2" id="326" changeable="false" hidden="true">
         <include>
           <entry filesetId="308" />
-        </include>
-      </component>
-      <component name="${i18n:components.macos.x86_64.native}" id="327" changeable="false" hidden="true">
-        <include>
-          <entry filesetId="320" />
         </include>
       </component>
     </components>
@@ -2231,35 +2222,28 @@ return true;</property>
     <windows name="Windows x64" id="38" mediaFileName="${compiler:sys.shortName}_${compiler:sys.platform}_${compiler:sys.version}" architecture="64">
       <excludedComponents>
         <component id="326" />
-        <component id="327" />
       </excludedComponents>
     </windows>
     <windows name="Windows x64 NoJava" id="109" mediaFileName="${compiler:sys.shortName}_${compiler:sys.platform}_${compiler:sys.version}_nojava" architecture="64">
       <excludedComponents>
         <component id="326" />
-        <component id="327" />
       </excludedComponents>
       <jreBundle jreBundleSource="none" />
     </windows>
     <windows name="Windows arm64" id="141" mediaFileName="${compiler:sys.shortName}_${compiler:sys.platform}_${compiler:sys.version}" architecture="arm64">
       <exclude>
         <entry filesetId="306" />
-        <entry filesetId="308" />
-        <entry filesetId="320" />
       </exclude>
     </windows>
     <windows name="Windows arm64 NoJava" id="112" mediaFileName="${compiler:sys.shortName}_${compiler:sys.platform}_${compiler:sys.version}_nojava" architecture="arm64">
       <exclude>
         <entry filesetId="306" />
-        <entry filesetId="308" />
-        <entry filesetId="320" />
       </exclude>
       <jreBundle jreBundleSource="none" />
     </windows>
     <windows name="Windows x64 (Win7 Compatible)" id="344" mediaFileName="${compiler:sys.shortName}_${compiler:sys.platform}_win7_${compiler:sys.version}" architecture="64">
       <excludedComponents>
         <component id="326" />
-        <component id="327" />
       </excludedComponents>
       <jreBundle jdkProviderId="Liberica" release="25/25.0.3+11" overrideJdkRelease="true" />
     </windows>
@@ -2268,7 +2252,7 @@ return true;</property>
         <entry location="redistributable" />
         <entry location="scripts" />
         <entry filesetId="306" />
-        <entry filesetId="320" />
+        <entry filesetId="308" />
       </exclude>
     </macosFolder>
     <macosFolder name="macOS Folder NoJava" id="120" mediaFileName="${compiler:sys.shortName}_macos_nojava_${compiler:sys.version}">
@@ -2276,7 +2260,7 @@ return true;</property>
         <entry location="redistributable" />
         <entry location="scripts" />
         <entry filesetId="306" />
-        <entry filesetId="320" />
+        <entry filesetId="308" />
       </exclude>
       <jreBundle jreBundleSource="none" />
     </macosFolder>
@@ -2294,7 +2278,6 @@ return true;</property>
         <entry location="scripts" />
         <entry filesetId="306" />
         <entry filesetId="308" />
-        <entry filesetId="320" />
       </exclude>
     </linuxRPM>
     <unixInstaller name="x64 Linux Installer" id="103" mediaFileName="${compiler:sys.shortName}_${compiler:sys.jreBundleArch}_${compiler:sys.version}" require64BitVm="true">
@@ -2303,7 +2286,6 @@ return true;</property>
         <entry location="scripts" />
         <entry filesetId="306" />
         <entry filesetId="308" />
-        <entry filesetId="320" />
       </exclude>
     </unixInstaller>
     <unixInstaller name="aarch64 Linux Installer" id="127" mediaFileName="${compiler:sys.shortName}_${compiler:sys.jreBundleArch}_${compiler:sys.version}" require64BitVm="true">
@@ -2312,7 +2294,6 @@ return true;</property>
         <entry location="scripts" />
         <entry filesetId="306" />
         <entry filesetId="308" />
-        <entry filesetId="320" />
       </exclude>
       <jreBundle platform="linux-aarch64" />
     </unixInstaller>

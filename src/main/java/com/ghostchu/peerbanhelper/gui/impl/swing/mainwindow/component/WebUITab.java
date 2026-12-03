@@ -4,7 +4,7 @@ import com.ghostchu.peerbanhelper.Main;
 import com.ghostchu.peerbanhelper.event.gui.PBHLookAndFeelNeedReloadEvent;
 import com.ghostchu.peerbanhelper.gui.PBHGuiBridge;
 import com.ghostchu.peerbanhelper.gui.impl.swing.mainwindow.SwingMainWindow;
-import com.ghostchu.peerbanhelper.gui.impl.swing.mainwindow.component.swtembed.SwtBrowserCanvas;
+import com.ghostchu.peerbanhelper.gui.webview.NativeWebViewCanvas;
 import com.ghostchu.peerbanhelper.text.Lang;
 import com.ghostchu.peerbanhelper.util.SharedObject;
 import com.google.common.eventbus.Subscribe;
@@ -17,7 +17,7 @@ import static com.ghostchu.peerbanhelper.text.TextManager.tlUI;
 public class WebUITab implements WindowTab {
     private final SwingMainWindow parent;
     private final JPanel webuiPanel;
-    private SwtBrowserCanvas webBrowser;
+    private NativeWebViewCanvas webBrowser;
     private PBHGuiBridge bridge;
 
     public WebUITab(SwingMainWindow parent) {
@@ -30,8 +30,7 @@ public class WebUITab implements WindowTab {
     @Subscribe
     public void onLAFReload(PBHLookAndFeelNeedReloadEvent event) {
         runOnEdt(() -> {
-            unregisterBrowser();
-            ensureBrowser();
+            if (webBrowser != null) webBrowser.setDarkMode(event.isDarkMode());
         });
     }
 
@@ -48,7 +47,7 @@ public class WebUITab implements WindowTab {
     private void ensureBrowser() {
         if (parent.isVisible() && (webBrowser == null || webBrowser.isTerminated())) {
             unregisterBrowser();
-            webBrowser = new SwtBrowserCanvas(parent.getSwingGUI().isDarkMode(), getBrowserUrl());
+            webBrowser = NativeWebViewCanvas.create(parent.getSwingGUI().isDarkMode(), getBrowserUrl());
             webuiPanel.add(webBrowser, BorderLayout.CENTER);
             webuiPanel.revalidate();
             webuiPanel.repaint();

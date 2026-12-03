@@ -1,0 +1,152 @@
+import com.ghostchu.peerbanhelper.gui.webview.NativeWebViewCanvas;
+import com.sun.net.httpserver.HttpServer;
+
+import javax.swing.*;
+import java.awt.*;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+
+// Run on a graphical desktop. Each assertion observes a real browser or an AWT input event.
+public class WebViewSmoke {
+    static final String PAGE = """
+            <!doctype html><meta charset=utf-8><style>input{width:95%;height:160px}</style><input id=field>
+            <script>
+            const theme=matchMedia('(prefers-color-scheme: dark)');
+            const id=Math.random();
+            let seq=0;
+            function report() {
+              fetch('/state?'+[location.pathname,id,++seq,theme.matches,innerWidth,field.value].join(',')).catch(()=>{});
+            }
+            theme.addEventListener('change',report);field.addEventListener('input',report);
+            addEventListener('resize',report);addEventListener('load',report);
+            </script>
+            """;
+    record State(String path, String id, int sequence, boolean dark, int width, String value) {}
+    static volatile State state;
+    static JFrame frame;
+    static JTabbedPane tabs;
+    static JPanel webPanel;
+    static NativeWebViewCanvas web;
+    static JTextField other;
+    static String url;
+    static Robot robot;
+
+    static void await(String step, BooleanSupplier predicate) throws Exception {
+        long end = System.nanoTime() + Duration.ofSeconds(35).toNanos();
+        while (!predicate.getAsBoolean()) {
+            if (System.nanoTime() > end) throw new AssertionError(step + " timed out, last page state " + state);
+            Thread.sleep(100);
+        }
+        System.out.println("PASS " + step);
+    }
+
+    static void mount(boolean dark, String path) {
+        web = NativeWebViewCanvas.create(dark, url + path);
+        webPanel.add(web);
+        webPanel.revalidate();
+    }
+
+    static void click(Component component, int y) throws Exception {
+        Point[] point = new Point[1];
+        SwingUtilities.invokeAndWait(() -> point[0] = component.getLocationOnScreen());
+        robot.mouseMove(point[0].x + 50, point[0].y + y);
+        robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+        robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+    }
+
+    public static void main(String[] args) throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", request -> {
+            try (request) {
+                if (request.getRequestURI().getPath().equals("/state")) {
+                    String[] v = request.getRequestURI().getQuery().split(",", -1);
+                    State next = new State(v[0], v[1], Integer.parseInt(v[2]), Boolean.parseBoolean(v[3]), Integer.parseInt(v[4]), v[5]);
+                    if (state == null || !state.id.equals(next.id) || next.sequence > state.sequence) state = next;
+                    request.sendResponseHeaders(204, -1);
+                } else {
+                    byte[] body = PAGE.getBytes(StandardCharsets.UTF_8);
+                    request.getResponseHeaders().set("Content-Type", "text/html; charset=utf-8");
+                    request.getResponseHeaders().set("Cache-Control", "no-store");
+                    request.sendResponseHeaders(200, body.length);
+                    request.getResponseBody().write(body);
+                }
+            }
+        });
+        server.start();
+        url = "http://127.0.0.1:" + server.getAddress().getPort();
+        int exit = 1;
+        try {
+            robot = new Robot();
+            robot.setAutoDelay(80);
+            SwingUtilities.invokeAndWait(() -> {
+                if (!NativeWebViewCanvas.available()) throw new AssertionError("GUI backend unavailable");
+                frame = new JFrame("PeerBanHelper WebView acceptance");
+                tabs = new JTabbedPane();
+                other = new JTextField();
+                webPanel = new JPanel(new BorderLayout());
+                tabs.addTab("WebUI", webPanel);
+                tabs.addTab("Logs", other);
+                frame.add(tabs);
+                frame.setSize(680, 440);
+                frame.setLocation(70, 70);
+                frame.setVisible(true);
+                mount(false, "/startup");
+                web.setUrl(url + "/ready");
+            });
+            await("navigate after service startup", () -> state != null && state.path.equals("/ready") && !state.dark && state.width > 100);
+            String id = state.id;
+            click(webPanel, 50);
+            robot.keyPress(KeyEvent.VK_A);
+            robot.keyRelease(KeyEvent.VK_A);
+            await("keyboard input", () -> state.value.equals("a"));
+            if (args.length > 0 && args[0].equals("desktop-theme")) {
+                System.out.println("READY for desktop theme change");
+            } else SwingUtilities.invokeAndWait(() -> web.setDarkMode(true));
+            await("dark theme preserves input and document", () -> state.dark && state.value.equals("a") && state.id.equals(id));
+            SwingUtilities.invokeAndWait(() -> web.setDarkMode(false));
+            await("light theme", () -> !state.dark && state.id.equals(id));
+            int width = state.width;
+            SwingUtilities.invokeAndWait(() -> frame.setSize(830, 540));
+            await("resize", () -> state.width > width + 50);
+            SwingUtilities.invokeAndWait(() -> tabs.setSelectedIndex(1));
+            click(other, Math.max(5, other.getHeight()/2));
+            robot.keyPress(KeyEvent.VK_B);
+            robot.keyRelease(KeyEvent.VK_B);
+            await("hidden web view releases mouse and keyboard", () -> other.getText().equals("b"));
+            SwingUtilities.invokeAndWait(() -> tabs.setSelectedIndex(0));
+            click(webPanel, 50);
+            robot.keyPress(KeyEvent.VK_C);
+            robot.keyRelease(KeyEvent.VK_C);
+            await("restore selected tab", () -> state.id.equals(id) && state.value.contains("c"));
+            SwingUtilities.invokeAndWait(() -> {
+                frame.setVisible(false);
+                webPanel.remove(web);
+                frame.setVisible(true);
+                mount(true, "/restored");
+            });
+            await("tray lifecycle", () -> state.path.equals("/restored") && state.dark && !state.id.equals(id));
+            SwingUtilities.invokeAndWait(() -> {
+                webPanel.remove(web);
+                mount(false, "/cancelled");
+                webPanel.remove(web);
+                mount(false, "/final");
+            });
+            await("remove while initializing", () -> state.path.equals("/final") && !state.dark);
+            System.out.println("PASS " + System.getProperty("os.name") + " " + System.getProperty("os.arch") + " " + Runtime.version());
+            exit = 0;
+        } catch (Throwable failure) {
+            failure.printStackTrace();
+        } finally {
+            SwingUtilities.invokeAndWait(() -> { if (frame != null) frame.dispose(); });
+            server.stop(0);
+            TimeUnit.MILLISECONDS.sleep(500);
+            System.exit(exit);
+        }
+    }
+}
+

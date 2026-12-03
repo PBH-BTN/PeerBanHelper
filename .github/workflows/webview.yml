@@ -1,0 +1,40 @@
+name: Embedded WebView
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'src/main/java/com/ghostchu/peerbanhelper/gui/webview/**'
+      - 'test/webview/**'
+      - '.github/workflows/webview.yml'
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2025, windows-11-arm, macos-15-intel, macos-15, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 xvfb xauth dbus-x11
+      - name: Exercise the embedded browser
+        shell: bash
+        run: |
+          mkdir -p build/webview-test
+          javac -d build/webview-test src/main/java/com/ghostchu/peerbanhelper/gui/webview/*.java test/webview/WebViewSmoke.java
+          options=(--enable-native-access=ALL-UNNAMED --add-opens=java.desktop/java.awt=ALL-UNNAMED)
+          run=()
+          case "${RUNNER_OS}" in
+            Windows) options+=(--add-opens=java.desktop/sun.awt.windows=ALL-UNNAMED) ;;
+            macOS) options+=(--add-opens=java.desktop/sun.lwawt=ALL-UNNAMED --add-opens=java.desktop/sun.lwawt.macosx=ALL-UNNAMED) ;;
+            Linux) options+=(--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED); run=(dbus-run-session -- xvfb-run -a) ;;
+          esac
+          "${run[@]}" java "${options[@]}" -cp build/webview-test WebViewSmoke
+

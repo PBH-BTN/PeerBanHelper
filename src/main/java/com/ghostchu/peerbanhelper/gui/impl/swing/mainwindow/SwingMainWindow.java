@@ -6,7 +6,7 @@ import com.ghostchu.peerbanhelper.event.program.webserver.WebServerStartedEvent;
 import com.ghostchu.peerbanhelper.gui.PBHGuiBridge;
 import com.ghostchu.peerbanhelper.gui.impl.swing.SwingGuiImpl;
 import com.ghostchu.peerbanhelper.gui.impl.swing.mainwindow.component.*;
-import com.ghostchu.peerbanhelper.util.MiscUtil;
+import com.ghostchu.peerbanhelper.gui.webview.NativeWebViewCanvas;
 import com.ghostchu.peerbanhelper.util.SystemInfoProviderWrapper;
 import com.google.common.eventbus.Subscribe;
 import io.sentry.Sentry;
@@ -83,12 +83,11 @@ public final class SwingMainWindow extends JFrame {
 
     private void registerTabs() {
         tabs.add(new LogsTab(this));
-        if (MiscUtil.isClassAvailable("org.eclipse.swt.SWT")
-                && ExternalSwitch.parseBoolean("pbh.swingui.webuiTab", true)) {
+        if (ExternalSwitch.parseBoolean("pbh.swingui.webuiTab", true) && NativeWebViewCanvas.available()) {
 
-            try { // SWT possible be null here on unsupported platform
+            try {
                 boolean isWindows = System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("windows");
-                if (isWindows) { // SWT 检测到不支持的系统直接就把 JVM 轰飞了，需要先检测系统版本
+                if (isWindows) {
                     var buildNumber = SystemInfoProviderWrapper.find()
                             .map(provider -> provider.getOperatingSystem().getVersionInfo().getBuildNumber())
                             .orElse(null);
@@ -99,11 +98,11 @@ public final class SwingMainWindow extends JFrame {
                     tabs.add(new WebUITab(this));
                 }
             } catch (Exception e) {
-                log.error("Unable to create WebUITab or PerfProfilerTab", e);
+                log.error("Unable to create WebUITab", e);
                 Sentry.captureException(e);
             }
         } else {
-            log.debug("SWT is not available, WebUITab and PerfProfilerTab will not be created.");
+            log.debug("Embedded WebUI is disabled or unavailable.");
         }
         tabs.forEach(WindowTab::onWindowShow);
     }

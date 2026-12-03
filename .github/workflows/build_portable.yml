@@ -29,8 +29,10 @@ jobs:
           cp install4j/icon.ico pkg/portable/PeerBanHelper/
           (cd pkg/portable && zip -r raw/PeerBanHelper_${{ env.PBH_VERSION }}.zip PeerBanHelper)
           cp -r platform-natives/windows-x86_64/libraries pkg/portable/PeerBanHelper/
+          cp -r platform-natives/windows-aarch64/libraries pkg/portable/PeerBanHelper/
           mv pkg/portable/*.bat pkg/portable/PeerBanHelper/
           (cd pkg/portable && zip -r nojava/PeerBanHelper_Windows_${{ env.PBH_VERSION }}_Portable_nojava.zip PeerBanHelper)
+          rm -r pkg/portable/PeerBanHelper/libraries/webview2/arm64
           mkdir -p jre
           mv jbr-dist/windows-amd64-*.tar.gz jre/jre.tar.gz
           (cd jre && tar -zxvf jre.tar.gz && rm jre.tar.gz)
