@@ -60,10 +60,12 @@ persist:
   # 您是否想要持久化保存封禁列表？如果不持久化，重启 PBH 将重置封禁列表。
   # Do you want persist the banlist? If you disable it, PBH will reset the banlist when you restarting it.
   banlist: true
-  # SQLite 启动时检查是否需要 VACUUM 的最短间隔（天）。设为 0 或负数可禁用检查。
-  # 至少 64 MiB 且占数据库 25% 的空间可回收时才执行。执行前要求磁盘可用空间至少为数据库大小的两倍。
-  # Minimum time in days between SQLite VACUUM checks at startup. Set to 0 or less to disable these checks.
-  # VACUUM requires at least 64 MiB and 25% reclaimable space, and free disk space of twice the database size.
+  # 数据库维护操作间隔时间，单位：天
+  # 定时维护数据库将可以提升性能，并释放未使用的空间；过于频繁的维护可能会导致嵌入式设备的闪存磨损
+  # 此操作仅在 PeerBanHelper 启动时才会检查是否需要执行
+  # Database maintenance interval, time unit: days
+  # Regular maintenance will improve performance and release unused space; too frequent maintenance may cause flash wear on embedded devices
+  # This operation only check and execute when PeerBanHelper starting
   vacuum-interval-days: 60
 # BitTorrent Threat Network 威胁防护网络（测试版）
 # BitTorrent Threat Network (BETA)

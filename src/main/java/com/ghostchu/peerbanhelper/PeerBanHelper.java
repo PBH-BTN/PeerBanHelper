@@ -4,7 +4,6 @@ import com.ghostchu.peerbanhelper.alert.AlertLevel;
 import com.ghostchu.peerbanhelper.alert.AlertManager;
 import com.ghostchu.peerbanhelper.btn.BtnNetwork;
 import com.ghostchu.peerbanhelper.databasent.DatabaseDriver;
-import com.ghostchu.peerbanhelper.databasent.driver.sqlite.SQLiteDatabaseDriver;
 import com.ghostchu.peerbanhelper.downloader.DownloaderManager;
 import com.ghostchu.peerbanhelper.event.program.PBHServerStartedEvent;
 import com.ghostchu.peerbanhelper.event.program.webserver.WebServerStartedEvent;
@@ -23,8 +22,6 @@ import com.ghostchu.peerbanhelper.text.TranslationComponent;
 import com.ghostchu.peerbanhelper.util.CommonUtil;
 import com.ghostchu.peerbanhelper.util.HTTPUtil;
 import com.ghostchu.peerbanhelper.util.ipdb.IPDBManager;
-import com.ghostchu.peerbanhelper.util.lab.Experiments;
-import com.ghostchu.peerbanhelper.util.lab.Laboratory;
 import com.ghostchu.peerbanhelper.util.umami.UmamiHelper;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.simplereloadlib.ReloadResult;
@@ -72,8 +69,6 @@ public class PeerBanHelper implements Reloadable {
     private UmamiHelper telemetry;
     @Autowired
     private DatabaseDriver databaseDriver;
-    @Autowired
-    private Laboratory laboratory;
     @Autowired(required = false)
     private BtnNetwork btnNetwork;
     @Getter
@@ -98,12 +93,6 @@ public class PeerBanHelper implements Reloadable {
 
 
     public void start() {
-        if (databaseDriver instanceof SQLiteDatabaseDriver sqlite) {
-            int vacuumInterval = laboratory.isExperimentActivated(Experiments.SQLITE_VACUUM.getExperiment())
-                    && ExternalSwitch.parse("pbh.database.disableSQLiteVacuum") == null
-                    ? Main.getMainConfig().getInt("persist.vacuum-interval-days", 60) : 0;
-            sqlite.startMaintenance(vacuumInterval);
-        }
         loadPlatformFeatures();
         checkKnownCrashes();
         postCompatibilityCheck();

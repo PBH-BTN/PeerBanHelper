@@ -314,7 +314,7 @@ FREE_LICENSE_DESCRIPTION: "Local generated renewable free license, for personal 
 DOWNLOADER_QB_DISABLE_SAME_IP_MULTI_CONNECTION_FAILED: "Failed to disable the advanced setting “Allow multiple connections from the same IP address” for {} ({}): {} - {}! This feature must be disabled; otherwise it will cause false positives in PCB bans."
 DOWNLOADER_PAUSED: "Downloader paused"
 LAB_EXPERIMENT_SQLITE_VACUUM_TITLE: "SQLite VACUUM Optimization"
-LAB_EXPERIMENT_SQLITE_VACUUM_DESCRIPTION: "At startup, PeerBanHelper checks reclaimable SQLite space at the interval set by `persist.vacuum-interval-days` (60 days by default). VACUUM runs when at least 64 MiB and 25% of the database can be reclaimed and there is enough free disk space."
+LAB_EXPERIMENT_SQLITE_VACUUM_DESCRIPTION: "PeerBanHelper will check the SQLite data file for vacuuming (VACUUM) when starting up, and will perform a vacuum operation every 60 days by default (you can modify `persist.vacuum-interval-days` to change the vacuum interval). The vacuum operation will optimize the database file, reduce the file size, and improve query performance at the same time."
 MODULE_PTR_MATCH_PTR_RULE: "Match PTR rule: {}"
 MATCH_CONDITION_PORT_MATCH: "Port Match"
 MATCH_CONDITION_BOOLEAN: "Boolean"

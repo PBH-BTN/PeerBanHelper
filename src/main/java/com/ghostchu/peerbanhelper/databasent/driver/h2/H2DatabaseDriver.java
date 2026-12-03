@@ -11,8 +11,11 @@ import org.stone.beecp.BeeDataSourceConfig;
 import javax.sql.DataSource;
 import java.io.File;
 import java.io.IOException;
+import java.sql.Connection;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class H2DatabaseDriver extends AbstractDatabaseDriver {
+    private final AtomicBoolean requestCompactOnShutdown = new AtomicBoolean(false);
     private final BeeDataSource dataSource;
 
     public H2DatabaseDriver(@NotNull ConfigurationSection section) throws IOException {
@@ -27,9 +30,7 @@ public class H2DatabaseDriver extends AbstractDatabaseDriver {
         File dbFile = new File(persistDir, "peerbanhelper-nt");
         String dbPath = dbFile.getAbsolutePath();
 
-        // Explicitly reset the persistent -1 used by existing databases. The last physical
-        // connection now closes the store, including when the setup wizard owns the only pool.
-        config.setJdbcUrl("jdbc:p6spy:h2:" + dbPath + ";MODE=MySQL;DB_CLOSE_ON_EXIT=FALSE;DB_CLOSE_DELAY=0;LOCK_TIMEOUT=60000;RETENTION_TIME=5000;MAX_LOG_SIZE=8");
+        config.setJdbcUrl("jdbc:p6spy:h2:" + dbPath + ";MODE=MySQL;DB_CLOSE_ON_EXIT=FALSE;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=60000;RETENTION_TIME=5000;MAX_LOG_SIZE=8");
         //config.setDriverClassName("org.h2.Driver");
         config.setDriverClassName("com.p6spy.engine.spy.P6SpyDriver");
         config.setMaxActive(10);
@@ -56,5 +57,16 @@ public class H2DatabaseDriver extends AbstractDatabaseDriver {
     @Override
     public @NotNull DataSource createDataSource() {
         return dataSource;
+    }
+
+    @Override
+    public void close() throws Exception {
+        try (Connection connection = getDataSource().getConnection()) {
+            if (requestCompactOnShutdown.get()) {
+                connection.createStatement().execute("SHUTDOWN COMPACT");
+                return;
+            }
+        }
+        super.close();
     }
 }
