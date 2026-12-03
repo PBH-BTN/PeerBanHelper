@@ -274,6 +274,7 @@ final class WindowsWebView extends NativeWebViewCanvas {
                         host, NIL, 0, 0, bounds.get(JAVA_INT, 8), bounds.get(JAVA_INT, 12), 0x14);
                 hr(controller, 6, types(ADDRESS, RECT), controller, bounds);
                 hr(controller, 23, types(ADDRESS), controller);
+                if (!target.visible() && applied != null && applied.visible()) returnFocusToSwing();
                 hr(controller, 4, types(ADDRESS, JAVA_INT), controller, target.visible() ? 1 : 0);
             }
             if (profile.address() != 0 && (applied == null || applied.dark() != target.dark()))
@@ -284,6 +285,13 @@ final class WindowsWebView extends NativeWebViewCanvas {
             if (reason >= 0 && target.visible()) hr(controller, 12, types(ADDRESS, JAVA_INT), controller, reason);
         }
         applied = target;
+    }
+
+    private void returnFocusToSwing() {
+        var root = (MemorySegment) Win.api("GetAncestor", PTR, types(ADDRESS, JAVA_INT), parent, 2);
+        var foreground = (MemorySegment) Win.api("GetForegroundWindow", PTR, types());
+        if (root.address() != 0 && foreground.address() == root.address())
+            Win.api("SetFocus", PTR, types(ADDRESS), root);
     }
 
     private void closeBrowser() {

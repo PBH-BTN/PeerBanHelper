@@ -156,6 +156,14 @@ public class WebViewSmoke {
             exit = 0;
         } catch (Throwable failure) {
             failure.printStackTrace();
+            if (frame != null && frame.isShowing()) {
+                System.out.println("WebUI " + webPanel.getLocationOnScreen() + " " + webPanel.getSize()
+                        + ", display " + Toolkit.getDefaultToolkit().getScreenSize()
+                        + ", log input [" + other.getText() + "]");
+                var file = new java.io.File("build/webview-test/failed-window.png");
+                file.getParentFile().mkdirs();
+                javax.imageio.ImageIO.write(robot.createScreenCapture(frame.getBounds()), "png", file);
+            }
         } finally {
             SwingUtilities.invokeAndWait(() -> { if (frame != null) frame.dispose(); });
             server.stop(0);

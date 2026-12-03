@@ -37,3 +37,8 @@ jobs:
             Linux) options+=(--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED); run=(dbus-run-session -- xvfb-run -a) ;;
           esac
           "${run[@]}" java "${options[@]}" -cp build/webview-test WebViewSmoke
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: webview-failure-${{ matrix.runner }}
+          path: build/webview-test/failed-window.png
