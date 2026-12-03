@@ -15,9 +15,8 @@ final class LinuxWebView extends NativeWebViewCanvas {
     static boolean availableOnDisplay() {
         if (!Toolkit.getDefaultToolkit().getClass().getName().equals("sun.awt.X11.XToolkit")) return false;
         try {
-            boolean present = Gtk.library.find("gtk_plug_new").isPresent();
-            if (present) System.setProperty("sun.awt.xembedserver", "true");
-            return present;
+            var display = (MemorySegment) Gtk.invoke("gdk_display_get_default", PTR, types());
+            return Gtk.library.find("gtk_plug_new").isPresent() && (display.address() == 0 || Gtk.isX11(display));
         } catch (LinkageError e) {
             return false;
         }
@@ -28,6 +27,11 @@ final class LinuxWebView extends NativeWebViewCanvas {
                 .or(SymbolLookup.libraryLookup("libwebkit2gtk-4.1.so.0", Arena.global()))
                 .or(SymbolLookup.libraryLookup("libglib-2.0.so.0", Arena.global()))
                 .or(SymbolLookup.libraryLookup("libgobject-2.0.so.0", Arena.global()));
+        static boolean isX11(MemorySegment display) {
+            long type = (long) invoke("gdk_x11_display_get_type", JAVA_LONG, types());
+            return (int) invoke("g_type_check_instance_is_a", JAVA_INT, types(ADDRESS, JAVA_LONG), display, type) != 0;
+        }
+
         static Object invoke(String name, MemoryLayout result, MemoryLayout[] args, Object... values) {
             return call(symbol(library, name), result, args, values);
         }
@@ -67,8 +71,7 @@ final class LinuxWebView extends NativeWebViewCanvas {
                 if ((int) Gtk.invoke("gtk_init_check", JAVA_INT, types(ADDRESS, ADDRESS), NIL, NIL) == 0)
                     throw new IllegalStateException("GTK could not open the X11 display");
                 MemorySegment display = (MemorySegment) Gtk.invoke("gdk_display_get_default", PTR, types());
-                long x11 = (long) Gtk.invoke("gdk_x11_display_get_type", JAVA_LONG, types());
-                if ((int) Gtk.invoke("g_type_check_instance_is_a", JAVA_INT, types(ADDRESS, JAVA_LONG), display, x11) == 0)
+                if (!Gtk.isX11(display))
                     throw new IllegalStateException("GTK is using a non-X11 display");
             } catch (Throwable e) {
                 initializationError = e;
@@ -85,6 +88,17 @@ final class LinuxWebView extends NativeWebViewCanvas {
     private final AtomicBoolean updateQueued = new AtomicBoolean();
 
     LinuxWebView(boolean dark, String url) { super(dark, url); }
+
+    @Override public void addNotify() {
+        // XToolkit reads this setting inside createCanvas. Restore it before another Swing component is realized.
+        String old = System.setProperty("sun.awt.xembedserver", "true");
+        try {
+            super.addNotify();
+        } finally {
+            if (old == null) System.clearProperty("sun.awt.xembedserver");
+            else System.setProperty("sun.awt.xembedserver", old);
+        }
+    }
 
     @Override void start() {
         long xid = (long) peerMethod(peer(this), "sun.awt.X11.XBaseWindow", "getWindow");

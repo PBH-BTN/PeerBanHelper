@@ -34,6 +34,19 @@ final class WindowsWebView extends NativeWebViewCanvas {
         }
     }
 
+    static boolean availableOnSystem() {
+        if (!java.nio.file.Files.isRegularFile(loader())) return false;
+        try (Arena temp = Arena.ofConfined()) {
+            var out = temp.allocate(ADDRESS);
+            int result = (int) Win.api("GetAvailableCoreWebView2BrowserVersionString", JAVA_INT, types(ADDRESS, ADDRESS), NIL, out);
+            if (result < 0) return false;
+            Win.api("CoTaskMemFree", null, types(ADDRESS), out.get(PTR, 0));
+            return true;
+        } catch (LinkageError e) {
+            return false;
+        }
+    }
+
     private static final class Win {
         static final SymbolLookup libs = SymbolLookup.libraryLookup("user32", Arena.global())
                 .or(SymbolLookup.libraryLookup("kernel32", Arena.global()))
@@ -126,7 +139,14 @@ final class WindowsWebView extends NativeWebViewCanvas {
                     int status = (int) Win.api("GetMessageW", JAVA_INT, types(ADDRESS, ADDRESS, JAVA_INT, JAVA_INT), message, NIL, 0, 0);
                     if (status <= 0) break;
                     if (message.get(JAVA_INT, 8) == WAKE) {
-                        if (!removed && !closing) apply();
+                        if (!removed && !closing) {
+                            try {
+                                apply();
+                            } catch (RuntimeException e) {
+                                closing = true;
+                                if (!removed) LOG.log(System.Logger.Level.WARNING, "Unable to update WebView2", e);
+                            }
+                        }
                     } else {
                         Win.api("TranslateMessage", JAVA_INT, types(ADDRESS), message);
                         Win.api("DispatchMessageW", JAVA_LONG, types(ADDRESS), message);

@@ -83,26 +83,20 @@ public final class SwingMainWindow extends JFrame {
 
     private void registerTabs() {
         tabs.add(new LogsTab(this));
-        if (ExternalSwitch.parseBoolean("pbh.swingui.webuiTab", true) && NativeWebViewCanvas.available()) {
-
+        if (ExternalSwitch.parseBoolean("pbh.swingui.webuiTab", true)) {
             try {
-                boolean isWindows = System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("windows");
-                if (isWindows) {
-                    var buildNumber = SystemInfoProviderWrapper.find()
-                            .map(provider -> provider.getOperatingSystem().getVersionInfo().getBuildNumber())
-                            .orElse(null);
-                    if (buildNumber != null && Long.parseLong(buildNumber) > 14393) {
-                        tabs.add(new WebUITab(this));
-                    }
-                } else {
+                boolean isWindows = System.getProperty("os.name").toLowerCase(Locale.ROOT).startsWith("windows");
+                boolean supported = !isWindows || SystemInfoProviderWrapper.find()
+                        .map(provider -> provider.getOperatingSystem().getVersionInfo().getBuildNumber())
+                        .map(build -> Long.parseLong(build) > 14393)
+                        .orElse(false);
+                if (supported && NativeWebViewCanvas.available()) {
                     tabs.add(new WebUITab(this));
                 }
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 log.error("Unable to create WebUITab", e);
                 Sentry.captureException(e);
             }
-        } else {
-            log.debug("Embedded WebUI is disabled or unavailable.");
         }
         tabs.forEach(WindowTab::onWindowShow);
     }

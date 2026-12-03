@@ -14,19 +14,19 @@ import java.util.function.BooleanSupplier;
 // Run on a graphical desktop. Each assertion observes a real browser or an AWT input event.
 public class WebViewSmoke {
     static final String PAGE = """
-            <!doctype html><meta charset=utf-8><style>input{width:95%;height:160px;background:#70b78c}</style><input id=field>
+            <!doctype html><meta charset=utf-8><style>input{width:95%;height:160px;background:#70b78c}</style><input id=field><input id=next>
             <script>
             const theme=matchMedia('(prefers-color-scheme: dark)');
             const id=Math.random();
             let seq=0;
             function report() {
-              fetch('/state?'+[location.pathname,id,++seq,theme.matches,innerWidth,field.value].join(',')).catch(()=>{});
+              fetch('/state?'+[location.pathname,id,++seq,theme.matches,innerWidth,field.value,next.value].join(',')).catch(()=>{});
             }
-            theme.addEventListener('change',report);field.addEventListener('input',report);
+            theme.addEventListener('change',report);document.addEventListener('input',report);
             addEventListener('resize',report);addEventListener('load',report);
             </script>
             """;
-    record State(String path, String id, int sequence, boolean dark, int width, String value) {}
+    record State(String path, String id, int sequence, boolean dark, int width, String value, String second) {}
     static volatile State state;
     static JFrame frame;
     static JTabbedPane tabs;
@@ -77,7 +77,7 @@ public class WebViewSmoke {
             try (request) {
                 if (request.getRequestURI().getPath().equals("/state")) {
                     String[] v = request.getRequestURI().getQuery().split(",", -1);
-                    State next = new State(v[0], v[1], Integer.parseInt(v[2]), Boolean.parseBoolean(v[3]), Integer.parseInt(v[4]), v[5]);
+                    State next = new State(v[0], v[1], Integer.parseInt(v[2]), Boolean.parseBoolean(v[3]), Integer.parseInt(v[4]), v[5], v[6]);
                     if (state == null || !state.id.equals(next.id) || next.sequence > state.sequence) state = next;
                     request.sendResponseHeaders(204, -1);
                 } else {
@@ -118,9 +118,12 @@ public class WebViewSmoke {
             robot.keyPress(KeyEvent.VK_A);
             robot.keyRelease(KeyEvent.VK_A);
             await("keyboard input", () -> state.value.equals("a"));
-            if (args.length > 0 && args[0].equals("desktop-theme")) {
-                System.out.println("READY for desktop theme change");
-            } else SwingUtilities.invokeAndWait(() -> web.setDarkMode(true));
+            robot.keyPress(KeyEvent.VK_TAB);
+            robot.keyRelease(KeyEvent.VK_TAB);
+            robot.keyPress(KeyEvent.VK_D);
+            robot.keyRelease(KeyEvent.VK_D);
+            await("Tab and keyboard input in second field", () -> state.second.equals("d"));
+            SwingUtilities.invokeAndWait(() -> web.setDarkMode(true));
             await("dark theme preserves input and document", () -> state.dark && state.value.equals("a") && state.id.equals(id));
             SwingUtilities.invokeAndWait(() -> web.setDarkMode(false));
             await("light theme", () -> !state.dark && state.id.equals(id));
@@ -131,7 +134,6 @@ public class WebViewSmoke {
             click(other, Math.max(5, other.getHeight()/2));
             robot.keyPress(KeyEvent.VK_B);
             robot.keyRelease(KeyEvent.VK_B);
-            System.out.println("Swing focus after clicking log tab: " + KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner());
             await("hidden web view releases mouse and keyboard", () -> other.getText().equals("b"));
             SwingUtilities.invokeAndWait(() -> tabs.setSelectedIndex(0));
             click(webPanel, 50);

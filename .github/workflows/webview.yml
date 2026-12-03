@@ -18,9 +18,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [windows-2025, windows-11-arm, macos-15-intel, macos-15, ubuntu-24.04, ubuntu-24.04-arm]
+        include:
+          - { runner: windows-2025, media: 'PeerBanHelper_windows-x64_[0-9]*[0-9].exe' }
+          - { runner: windows-11-arm, media: 'PeerBanHelper_windows-arm64_[0-9]*[0-9].exe' }
+          - { runner: macos-15-intel, media: 'PeerBanHelper_macos_macos-amd64_*.dmg' }
+          - { runner: macos-15, media: 'PeerBanHelper_macos_macos-aarch64_*.dmg' }
+          - { runner: ubuntu-24.04, media: 'PeerBanHelper_linux-amd64_*.sh' }
+          - { runner: ubuntu-24.04-arm, media: 'PeerBanHelper_linux-aarch64_*.sh' }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 12
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -28,7 +34,7 @@ jobs:
           distribution: ${{ matrix.runner == 'windows-11-arm' && 'microsoft' || 'temurin' }}
           java-version: '25'
       - if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 xvfb xauth dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk weston xwayland
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 libglib2.0-bin xvfb xauth dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk weston xwayland
       - name: Dismiss first-login setup on the disposable Windows ARM runner
         if: matrix.runner == 'windows-11-arm'
         shell: pwsh
@@ -43,6 +49,11 @@ jobs:
         with:
           name: gradle-dist
           path: build/release
+      - uses: actions/download-artifact@v8
+        if: inputs.packaged
+        with:
+          pattern: ${{ matrix.media }}
+          path: build/media
       - name: Exercise the embedded browser
         shell: bash
         run: |
@@ -73,6 +84,7 @@ jobs:
               printf '[preferred]\ndefault=gtk\n' > ~/.config/xdg-desktop-portal/portals.conf
             fi
             PBH_TEST_SYSTEM_THEME=1 "${run[@]}" java "${options[@]}" -Xmx768m -cp "$cp${sep}build/webview-app-test" PackagedWebUiSmoke
+            "${run[@]}" python test/webview/installed_gui.py build/media
           fi
       - name: Exercise the XWayland embed
         if: runner.os == 'Linux'

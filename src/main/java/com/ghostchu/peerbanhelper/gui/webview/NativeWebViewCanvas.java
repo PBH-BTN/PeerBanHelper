@@ -15,7 +15,6 @@ import java.awt.event.FocusEvent;
 import java.awt.event.HierarchyBoundsAdapter;
 import java.awt.event.HierarchyEvent;
 import java.lang.reflect.Field;
-import java.nio.file.Files;
 import java.util.Locale;
 
 public abstract class NativeWebViewCanvas extends Canvas {
@@ -32,9 +31,10 @@ public abstract class NativeWebViewCanvas extends Canvas {
     }
 
     public static boolean available() {
+        if (java.awt.GraphicsEnvironment.isHeadless()) return false;
         String arch = System.getProperty("os.arch");
         if (!arch.equals("amd64") && !arch.equals("x86_64") && !arch.equals("aarch64") && !arch.equals("arm64")) return false;
-        if (platform().startsWith("windows")) return Files.isRegularFile(WindowsWebView.loader());
+        if (platform().startsWith("windows")) return WindowsWebView.availableOnSystem();
         if (platform().startsWith("mac")) return true;
         return platform().equals("linux") && LinuxWebView.availableOnDisplay();
     }
