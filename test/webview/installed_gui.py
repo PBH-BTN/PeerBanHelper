@@ -18,16 +18,22 @@ def installed(media, target):
         mount = target / "mount"
         mount.mkdir()
         subprocess.run(["hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, media], check=True)
+        dest = target / "installation"
         try:
-            source, = [path for path in mount.glob("*.app") if "silent" not in path.name.lower()]
-            app = target / "Applications" / source.name
-            app.parent.mkdir()
-            subprocess.run(["ditto", source, app], check=True)
+            installer, = mount.glob("* Installer.app")
+            with (installer / "Contents/Info.plist").open("rb") as stream:
+                stub = installer / "Contents/MacOS" / plistlib.load(stream)["CFBundleExecutable"]
+            subprocess.run([stub, "-q", "-dir", dest], check=True, timeout=240)
         finally:
             subprocess.run(["hdiutil", "detach", "-force", mount], check=True)
+        apps = list(dest.rglob("*.app"))
+        candidates = [app for app in apps if app.name in ("PeerBanHelper-GUI.app", "PeerBanHelper.app")]
+        if len(candidates) != 1:
+            raise AssertionError(f"Expected the installed PBH GUI among {[str(app.relative_to(dest)) for app in apps]}")
+        app, = candidates
         with (app / "Contents/Info.plist").open("rb") as stream:
             name = plistlib.load(stream)["CFBundleExecutable"]
-        yield app / "Contents/MacOS" / name, app
+        yield app / "Contents/MacOS" / name, dest
     else:
         dest = target / "installation"
         install = [str(media)] if os.name == "nt" else ["sh", str(media)]
