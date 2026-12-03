@@ -314,7 +314,7 @@ FREE_LICENSE_DESCRIPTION: "本地生成的循环免费许可证，仅用于个�
 DOWNLOADER_QB_DISABLE_SAME_IP_MULTI_CONNECTION_FAILED: "禁用 {} ({}) 的高级设置 “允许来自同一 IP 地址的多个连接” 失败：{} - {}！此功能必须关闭，否则将导致 PCB 封禁误判。"
 DOWNLOADER_PAUSED: "下载器已暂停"
 LAB_EXPERIMENT_SQLITE_VACUUM_TITLE: "SQLite VACUUM 数据库优化"
-LAB_EXPERIMENT_SQLITE_VACUUM_DESCRIPTION: "PeerBanHelper 将在启动时检查 SQLite 数据文件是否需要真空（VACUUM），默认每 60 天进行一次真空操作（可修改 `persist.vacuum-interval-days` 来改变真空间隔时间）。真空操作将优化数据库文件并减少文件大小，并同时提高查询性能。"
+LAB_EXPERIMENT_SQLITE_VACUUM_DESCRIPTION: "启动时按 `persist.vacuum-interval-days` 检查 SQLite 可回收空间，默认间隔 60 天。可回收空间至少为 64 MiB 且占数据库的 25%，并有足够磁盘空间时，才执行 VACUUM。"
 MODULE_PTR_MATCH_PTR_RULE: "匹配 PTR 规则: {}"
 MATCH_CONDITION_PORT_MATCH: "端口匹配"
 MATCH_CONDITION_BOOLEAN: "布尔值"
