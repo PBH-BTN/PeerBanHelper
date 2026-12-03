@@ -1,6 +1,6 @@
 # 用 Java 25 FFM 替换 Swing WebUI 的 SWT 浏览器
 
-目标是在 Windows、macOS 和 Linux 的 x86-64、AArch64 原生 JVM 上，在 PeerBanHelper 主窗口内打开现有 WebUI。保留静默登录、键盘输入、窗口缩放、托盘隐藏与恢复，系统切换亮暗时原地更新页面。发行包移除 SWT，继续使用平台浏览器引擎。本文是实施计划，六个组合均待实机验收。
+目标是在 Windows、macOS 和 Linux 的 x86-64、AArch64 原生 JVM 上，在 PeerBanHelper 主窗口内打开现有 WebUI。保留静默登录、键盘输入、窗口缩放、托盘隐藏与恢复，系统切换亮暗时原地更新页面。发行包移除 SWT，继续使用平台浏览器引擎。第 1–7 节保留设计和验收依据，实际执行结果见第 8 节。
 
 ## 1. 平台、运行条件与体积
 
@@ -30,6 +30,14 @@ Linux 的嵌入条件以**当前 AWT 和 GTK 实际使用的显示后端**为准
 | `platform-natives/`、`install4j/project.install4j` 和 `.github/workflows/build_portable.yml` | 从按平台附带 SWT 改为 Windows 按 JVM 架构选择 Loader；清理已无内容的 macOS SWT fileset 引用 | 安装包、便携包及 NoJava 包都能按自身布局找到正确文件 |
 
 沿用 `SwingGuiImpl.updateTheme(boolean)`、`PBHLookAndFeelNeedReloadEvent` 和前端 `webui/src/components/pageHeader.vue` 的 `useDark()`。后者使用 `dark-theme-config` 保存偏好。自动模式由浏览器的 `prefers-color-scheme` 驱动，显式选择亮或暗时继续使用网页自身的设定。
+
+**实现时确认的细节**
+
+- 通用入口为 `src/main/java/com/ghostchu/peerbanhelper/gui/webview/NativeWebViewCanvas.java`。调用方在 EDT 检查 `available()`，用 `create(dark, url)` 取得可加入容器的 AWT 组件。导航与主题分别调用 `setUrl()`、`setDarkMode()`。移除组件会释放该宿主，恢复窗口时创建新实例。这个包只依赖 JDK，PBH 的 URL、令牌、事件订阅和托盘策略由 `WebUITab` 管理。
+- 三个后端通过包内的 `NativeCalls.java` 声明 FFM 函数签名和回调。Windows 在查询 WebView2 Runtime 版本成功后才提供组件；两个 UI 线程共享输入状态，隐藏浏览器时将原生焦点交回 AWT 窗口。这个改动修复了日志页已经获得 Swing 焦点却收不到键盘输入的问题。
+- Linux 为每个 WebView 创建自己的 WebKit context，并在 GTK 线程上释放。在原生 x64、AArch64 测试中，使用默认单例会在窗口交互全部正常后，由 JVM 退出线程析构 WebKit 并触发 SIGABRT。XEmbed 的 JVM 属性只在创建该 Canvas peer 时临时设置，随后恢复原值。
+- `test/webview/WebViewSmoke.java` 用独立 Swing 窗口、真实渲染像素和键鼠事件验证通用组件。`PackagedWebUiSmoke.java` 运行带正式 Vue 资源的 PBH，等待内嵌浏览器加载 JavaScript 并成功请求受认证的 `/api/downloaders`，再实际修改临时桌面账户的系统亮暗偏好，检查 Swing 状态及仪表盘渲染。`installed_gui.py` 在临时环境安装或挂载发行介质，启动其 GUI 入口并检查浏览器成功登录记录。
+- 可通过 `.github/workflows/webview.yml` 复测组件。在已有的 Java CI 中手动勾选 `verify_embedded_gui`，会使用同一次构建的 JAR、libraries 和 install4j 产物运行发行版验收。Windows ARM 使用原生 Microsoft JDK 25；Linux 同时测试 Xvfb 上的 X11 与 Weston 上的 XWayland。
 
 ## 3. 共同的生命周期与线程边界
 
@@ -80,11 +88,17 @@ Linux 的嵌入条件以**当前 AWT 和 GTK 实际使用的显示后端**为准
 
 ## 6. 实施顺序
 
-- [ ] **先验证两个新增宿主。** 在实际发行 JDK/JBR 25 上，macOS 把 WKWebView 放进目标标签并验证遮挡、焦点；Linux 把 GtkPlug 嵌入 AWT 并验证输入、焦点、GTK 主循环和 XWayland。记录可工作的句柄入口、模块参数、系统库版本。先保留可运行的 Windows SWT 路径，避免宿主验证影响现有 GUI。
-- [ ] **接入共用 Canvas 和 WebUITab。** 在三个后端的正常事件路径上传递最新 URL、主题、可见性和尺寸。先测启动时 Web 服务晚于 Canvas 就绪，再测主题更新保留文本。
-- [ ] **接入 Windows FFM 后端。** 先在 x64 复核现有 WebUI 行为和已有用户数据，再用同一份 Java 类、ARM64 Loader 和原生 ARM64 JVM 完成对应检查。
-- [ ] **切换正式发行入口。** 更新 Gradle、install4j 和便携工作流，核对模块参数，删除三个 SWT JAR 和过期的打包引用。检查 `git diff` 与上表范围，保留其它工作区改动。
-- [ ] **逐格验收。** 按下表记录实际运行结果、JDK/引擎版本及对应产物。执行与本功能有关的 Gradle 编译、JAR 和受影响的发行打包；编译成功与 GUI 验收分别记录。
+**分支交接（2026-12-04 更新）。** 迭代期间使用了临时分支。六个平台验收结束后，已将本任务的源码、测试、发行配置和计划全部移至正式分支。
+
+- [x] 验收结束后，从通过验证的提交新建 `codex/native-webview`，迁入全部 WebView 源码、打包配置、测试及本计划。核对提交树与实测版本，再推送并验证远端分支。
+- [x] 核对原主工作树 `D:\IdeaProjects\PeerBanHelper` 的 `new-trackerpush`。本次开工时分支指向 `5d0344fc35e1eb55545f5f5496c6b22c057b6b79`，原有未跟踪的 `docs/` 与 `src/test/java/com/ghostchu/peerbanhelper/trackerpush/` 属于其它工作。将本任务的计划及代码归入新分支，核对原工作树已无本次 WebView 改动；保留期间操作者或其它任务新增的内容。
+- [x] 最终交接记录正式分支、已验收的提交、安装包与测试链接，以及 TrackerPush 主工作树的实际核对结果。
+
+- [x] **先验证两个新增宿主。** 在实际发行 JDK/JBR 25 上，macOS 把 WKWebView 放进目标标签并验证遮挡、焦点；Linux 把 GtkPlug 嵌入 AWT 并验证输入、焦点、GTK 主循环和 XWayland。记录可工作的句柄入口、模块参数、系统库版本。先保留可运行的 Windows SWT 路径，避免宿主验证影响现有 GUI。
+- [x] **接入共用 Canvas 和 WebUITab。** 在三个后端的正常事件路径上传递最新 URL、主题、可见性和尺寸。先测启动时 Web 服务晚于 Canvas 就绪，再测主题更新保留文本。
+- [x] **接入 Windows FFM 后端。** 先在 x64 复核现有 WebUI 行为和已有用户数据，再用同一份 Java 类、ARM64 Loader 和原生 ARM64 JVM 完成对应检查。
+- [x] **切换正式发行入口。** 更新 Gradle、install4j 和便携工作流，核对模块参数，删除三个 SWT JAR 和过期的打包引用。检查 `git diff` 与上表范围，保留其它工作区改动。
+- [x] **逐格验收。** 按下表记录实际运行结果、JDK/引擎版本及对应产物。执行与本功能有关的 Gradle 编译、JAR 和受影响的发行打包；编译成功与 GUI 验收分别记录。
 
 ## 7. 验收用例与记录
 
@@ -96,11 +110,27 @@ Linux 的嵌入条件以**当前 AWT 和 GTK 实际使用的显示后端**为准
 
 | 系统 | 原生 JVM | 产物 / 环境 | 实测状态 |
 | --- | --- | --- | --- |
-| Windows | x86-64 | x64 安装包；带 JBR 和 NoJava 便携入口 | 待验证 |
-| Windows | AArch64 | ARM64 安装包；通用 NoJava 包 + ARM64 JVM | 待验证 |
-| macOS | x86-64 | Intel GUI 发行入口 | 待验证 |
-| macOS | AArch64 | Apple Silicon GUI 发行入口 | 待验证 |
-| Linux | x86-64 | GUI 发行入口；记录 X11 / XWayland 各自结果 | 待验证 |
-| Linux | AArch64 | GUI 发行入口；记录 X11 / XWayland 各自结果 | 待验证 |
+| Windows | x86-64 | [x64 安装器](https://github.com/PBH-BTN/PeerBanHelper/actions/runs/47217818668/artifacts/15781650293)、[带 JBR 的 ZIP](https://github.com/PBH-BTN/PeerBanHelper/actions/runs/47217818668/artifacts/15782305587)、[NoJava ZIP](https://github.com/PBH-BTN/PeerBanHelper/actions/runs/47217818668/artifacts/15780244873) | 三种发行入口均已登录 |
+| Windows | AArch64 | [ARM64 安装器](https://github.com/PBH-BTN/PeerBanHelper/actions/runs/47217818668/artifacts/15779404636)、[NoJava ZIP](https://github.com/PBH-BTN/PeerBanHelper/actions/runs/47217818668/artifacts/15780244873) | ARM64 安装器与 NoJava 批处理均在原生 ARM64 JVM 上登录 |
+| macOS | x86-64 | [Intel DMG](https://github.com/PBH-BTN/PeerBanHelper/actions/runs/47217818668/artifacts/15781000879) | 安装后从应用包启动，已登录 |
+| macOS | AArch64 | [Apple Silicon DMG](https://github.com/PBH-BTN/PeerBanHelper/actions/runs/47217818668/artifacts/15778814858) | 安装后从应用包启动，已登录 |
+| Linux | x86-64 | [amd64 安装器](https://github.com/PBH-BTN/PeerBanHelper/actions/runs/47217818668/artifacts/15779359585) | 安装后已登录，X11 与 XWayland 均已通过输入、渲染和生命周期验证 |
+| Linux | AArch64 | [arm64 安装器](https://github.com/PBH-BTN/PeerBanHelper/actions/runs/47217818668/artifacts/15781045852) | 安装后已登录，X11 与 XWayland 均已通过输入、渲染和生命周期验证 |
 
 实际执行时记录系统版本、JDK/JBR 版本、进程架构、引擎版本、用例编号和结果。模拟运行、仅检查二进制文件头、只有打包结果的组合保留“待实机验证”。如提交 PR，按仓库要求由人工撰写 PR 描述。
+
+## 8. 实际验收与交接
+
+交付代码基于 `dev` 的 `088bb194d`。六种原生 JVM 在提交 `e397e0a55` 上通过了独立组件测试，包括实际绘制、鼠标与 Tab 输入、亮暗往返保留文档、调整尺寸、切换日志标签、托盘恢复及创建期间移除组件。Linux 的两个架构均实际运行了 X11 和 XWayland。[六个平台的组件与显示后端测试](https://github.com/PBH-BTN/PeerBanHelper/actions/runs/47217791354)
+
+Linux x64 本地 Docker 中，实际 PBH 仪表盘完成了受认证的 API 请求，并在桌面亮暗偏好往返时改变渲染。分别关闭 WebUI 开关、使 WebKitGTK 动态库不可加载后，桌面正常启动并仅注册日志标签。Windows x64 上从两种便携 ZIP 解包，通过原有 GUI 批处理启动，均观察到内嵌浏览器成功登录。带 JBR 的 ZIP 含一份 x64 Loader，NoJava ZIP 含 x64、ARM64 两份，两者均无 SWT。
+
+原生测试桌面为 Windows Server 2025 x64、Windows 11 ARM64、macOS 15 Intel / Apple Silicon 和 Ubuntu 24.04 amd64 / arm64。组件测试使用的 JVM 为 25.0.5.1+2-LTS，macOS Intel 为 25.0.4.1+1-LTS。安装器测试使用安装包自带的运行时。三个浏览器引擎分别为 WebView2 Evergreen、系统 WKWebView 和 WebKitGTK 4.1，实际补丁版本随系统更新。
+
+这批 9.6.0 安装包来自应用提交 `e397e0a55`。Windows 只增加对应架构的 Microsoft Loader，macOS、Linux 直接调用系统浏览器。完整发行工作流另有两个失败项：独立 Docker 构建下载依赖时收到 HTTP 429，Synology 打包缺少工具链中的 PkgVersion 文件。桌面安装包及便携包已成功生成。[发行构建和原始产物](https://github.com/PBH-BTN/PeerBanHelper/actions/runs/47217818668)
+
+最终六项发行验收全部通过，测试提交为 `f54e62e54`。每个原生桌面都启动了实际安装包的 GUI，验证了内嵌登录。同批 JAR 还验证了仪表盘认证、系统偏好切换、Swing 和网页实际像素；两个原生 Windows JDK 均通过 NoJava 包中的 GUI 批处理完成登录。另在 Windows x64 的发行版内点击 Vue 工具栏主题按钮，显式深色设置和当前路由在浏览器媒体偏好深浅往返后仍保留。窗口缩放及点击按测试桌面的显示比例验证，未逐档测试物理显示器 DPI。[六项发行验收日志](https://github.com/PBH-BTN/PeerBanHelper/actions/runs/47222601000)
+
+正式分支为 `codex/native-webview`，工作树为 `D:\IdeaProjects\PeerBanHelper-ffm-webview`。相对发行提交，后续只改发行验收脚本、CI 任务依赖和本计划。六份安装器与两种 Windows 便携包保存在工作树的 `build/verified-webview/`，已逐份核对 GitHub 产物的 SHA-256。[正式分支](https://github.com/PBH-BTN/PeerBanHelper/tree/codex/native-webview) · [相对 dev 的完整 diff](https://github.com/PBH-BTN/PeerBanHelper/compare/dev...codex/native-webview)
+
+原工作树已核对：`new-trackerpush` 仍指向 `5d0344fc35e1eb55545f5f5496c6b22c057b6b79`，无已跟踪文件变更，原有两处未跟踪目录均保留。本任务早期未跟踪的计划已随此次交接移出原工作树。
