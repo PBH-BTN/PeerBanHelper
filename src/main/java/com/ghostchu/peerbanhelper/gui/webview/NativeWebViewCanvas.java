@@ -128,4 +128,3 @@ public abstract class NativeWebViewCanvas extends Canvas {
     abstract void refresh();
     abstract void focusBrowser(FocusEvent.Cause cause);
 }
-

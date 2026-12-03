@@ -14,7 +14,7 @@ import java.util.function.BooleanSupplier;
 // Run on a graphical desktop. Each assertion observes a real browser or an AWT input event.
 public class WebViewSmoke {
     static final String PAGE = """
-            <!doctype html><meta charset=utf-8><style>input{width:95%;height:160px}</style><input id=field>
+            <!doctype html><meta charset=utf-8><style>input{width:95%;height:160px;background:#70b78c}</style><input id=field>
             <script>
             const theme=matchMedia('(prefers-color-scheme: dark)');
             const id=Math.random();
@@ -54,6 +54,18 @@ public class WebViewSmoke {
     static void click(Component component, int y) throws Exception {
         Point[] point = new Point[1];
         SwingUtilities.invokeAndWait(() -> point[0] = component.getLocationOnScreen());
+        if (component == webPanel) {
+            await("browser painted at input coordinates", () -> {
+                Color color = robot.getPixelColor(point[0].x + 50, point[0].y + y);
+                return Math.abs(color.getRed() - 112) < 12 && Math.abs(color.getGreen() - 183) < 12 && Math.abs(color.getBlue() - 140) < 12;
+            });
+        }
+        if (component == other) {
+            await("Swing tab painted", () -> {
+                Color color = robot.getPixelColor(point[0].x + 50, point[0].y + y);
+                return Math.abs(color.getRed() - 230) < 12 && Math.abs(color.getGreen() - 200) < 12;
+            });
+        }
         robot.mouseMove(point[0].x + 50, point[0].y + y);
         robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
         robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
@@ -88,10 +100,12 @@ public class WebViewSmoke {
                 frame = new JFrame("PeerBanHelper WebView acceptance");
                 tabs = new JTabbedPane();
                 other = new JTextField();
+                other.setBackground(new Color(230, 200, 170));
                 webPanel = new JPanel(new BorderLayout());
                 tabs.addTab("WebUI", webPanel);
                 tabs.addTab("Logs", other);
                 frame.add(tabs);
+                frame.setAlwaysOnTop(true);
                 frame.setSize(680, 440);
                 frame.setLocation(70, 70);
                 frame.setVisible(true);
@@ -117,6 +131,7 @@ public class WebViewSmoke {
             click(other, Math.max(5, other.getHeight()/2));
             robot.keyPress(KeyEvent.VK_B);
             robot.keyRelease(KeyEvent.VK_B);
+            System.out.println("Swing focus after clicking log tab: " + KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner());
             await("hidden web view releases mouse and keyboard", () -> other.getText().equals("b"));
             SwingUtilities.invokeAndWait(() -> tabs.setSelectedIndex(0));
             click(webPanel, 50);
@@ -149,4 +164,3 @@ public class WebViewSmoke {
         }
     }
 }
-

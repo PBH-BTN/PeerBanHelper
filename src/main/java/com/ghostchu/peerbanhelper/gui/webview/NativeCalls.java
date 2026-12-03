@@ -47,4 +47,3 @@ final class NativeCalls {
 
     private NativeCalls() {}
 }
-

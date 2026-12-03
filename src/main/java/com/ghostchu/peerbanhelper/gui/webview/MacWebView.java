@@ -149,4 +149,3 @@ final class MacWebView extends NativeWebViewCanvas {
         });
     }
 }
-

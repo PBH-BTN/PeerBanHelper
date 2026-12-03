@@ -96,7 +96,11 @@ final class LinuxWebView extends NativeWebViewCanvas {
                 throw new IllegalStateException(loop.initializationError);
             }
             plug = (MemorySegment) Gtk.invoke("gtk_plug_new", PTR, types(JAVA_LONG), xid);
-            web = (MemorySegment) Gtk.invoke("webkit_web_view_new", PTR, types());
+            Gtk.invoke("g_object_ref", PTR, types(ADDRESS), plug);
+            // Release our context on the GTK thread. The default singleton is destroyed by libc on the JVM exit thread.
+            var context = (MemorySegment) Gtk.invoke("webkit_web_context_new", PTR, types());
+            web = (MemorySegment) Gtk.invoke("webkit_web_view_new_with_context", PTR, types(ADDRESS), context);
+            Gtk.invoke("g_object_unref", null, types(ADDRESS), context);
             Gtk.invoke("gtk_container_add", null, types(ADDRESS, ADDRESS), plug, web);
             Gtk.invoke("gtk_widget_show", null, types(ADDRESS), web);
             apply();
@@ -116,6 +120,7 @@ final class LinuxWebView extends NativeWebViewCanvas {
         if (plug.address() == 0) return;
         if (removed) {
             Gtk.invoke("gtk_widget_destroy", null, types(ADDRESS), plug);
+            Gtk.invoke("g_object_unref", null, types(ADDRESS), plug);
             plug = web = NIL;
             terminated = true;
             return;
@@ -151,4 +156,3 @@ final class LinuxWebView extends NativeWebViewCanvas {
         });
     }
 }
-

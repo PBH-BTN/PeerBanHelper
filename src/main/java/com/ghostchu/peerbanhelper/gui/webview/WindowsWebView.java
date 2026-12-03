@@ -78,6 +78,7 @@ final class WindowsWebView extends NativeWebViewCanvas {
     }
 
     private volatile int threadId;
+    private int awtThread;
     private final AtomicInteger focus = new AtomicInteger(-1);
     private final AtomicInteger handlers = new AtomicInteger();
     private Arena arena;
@@ -132,8 +133,9 @@ final class WindowsWebView extends NativeWebViewCanvas {
                     }
                 }
             } finally {
-                threadId = 0;
                 closeBrowser();
+                if (awtThread != 0) Win.api("AttachThreadInput", JAVA_INT, types(JAVA_INT, JAVA_INT, JAVA_INT), threadId, awtThread, 0);
+                threadId = 0;
                 Win.api("CoUninitialize", null, types());
             }
         } catch (Throwable e) {
@@ -144,6 +146,9 @@ final class WindowsWebView extends NativeWebViewCanvas {
     }
 
     private void initialize() {
+        awtThread = (int) Win.api("GetWindowThreadProcessId", JAVA_INT, types(ADDRESS, ADDRESS), parent, NIL);
+        // The child controller and AWT's host are owned by separate Win32 UI threads.
+        Win.api("AttachThreadInput", JAVA_INT, types(JAVA_INT, JAVA_INT, JAVA_INT), threadId, awtThread, 1);
         host = (MemorySegment) Win.api("CreateWindowExW", PTR,
                 types(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS),
                 0, wide(arena, "STATIC"), NIL, 0x56000000, 0, 0, 1, 1, parent, NIL, NIL, NIL);
@@ -295,4 +300,3 @@ final class WindowsWebView extends NativeWebViewCanvas {
         }
     }
 }
-
