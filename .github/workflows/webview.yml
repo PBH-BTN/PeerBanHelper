@@ -1,6 +1,11 @@
 name: Embedded WebView
 on:
   workflow_dispatch:
+    inputs:
+      artifact_run_id:
+        description: Existing Java CI run with gradle-dist and matching install4j media
+        type: string
+        required: false
   workflow_call:
     inputs:
       packaged:
@@ -13,6 +18,7 @@ on:
       - '.github/workflows/webview.yml'
 permissions:
   contents: read
+  actions: read
 jobs:
   desktop:
     strategy:
@@ -45,13 +51,17 @@ jobs:
           Get-Process -Name UserOOBEBroker,CloudExperienceHostBroker,WWAHost -ErrorAction SilentlyContinue | Stop-Process
           Get-Process | Where-Object MainWindowTitle | Select-Object ProcessName,MainWindowTitle
       - uses: actions/download-artifact@v8
-        if: inputs.packaged
+        if: inputs.packaged || inputs.artifact_run_id
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.artifact_run_id || github.run_id }}
           name: gradle-dist
           path: build/release
       - uses: actions/download-artifact@v8
-        if: inputs.packaged
+        if: inputs.packaged || inputs.artifact_run_id
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.artifact_run_id || github.run_id }}
           pattern: ${{ matrix.media }}
           path: build/media
       - name: Exercise the embedded browser
@@ -67,7 +77,7 @@ jobs:
             Linux) options+=(--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED); run=(xvfb-run -a dbus-run-session --) ;;
           esac
           "${run[@]}" java "${options[@]}" -cp build/webview-test WebViewSmoke
-          if [[ "${{ inputs.packaged }}" == "true" ]]; then
+          if [[ "${{ (inputs.packaged || inputs.artifact_run_id != '') }}" == "true" ]]; then
             mv build/release/libs/PeerBanHelper.jar build/release/
             sep=:
             if [[ "${RUNNER_OS}" == Windows ]]; then
@@ -102,4 +112,4 @@ jobs:
         if: failure()
         with:
           name: webview-failure-${{ matrix.runner }}
-          path: build/webview-test/failed-window.png
+          path: build/webview-test/failed-*.png

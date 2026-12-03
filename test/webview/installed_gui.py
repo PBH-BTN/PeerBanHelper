@@ -19,12 +19,15 @@ def installed(media, target):
         mount.mkdir()
         subprocess.run(["hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, media], check=True)
         try:
-            app, = [path for path in mount.glob("*.app") if "silent" not in path.name.lower()]
-            with (app / "Contents/Info.plist").open("rb") as stream:
-                name = plistlib.load(stream)["CFBundleExecutable"]
-            yield app / "Contents/MacOS" / name, app
+            source, = [path for path in mount.glob("*.app") if "silent" not in path.name.lower()]
+            app = target / "Applications" / source.name
+            app.parent.mkdir()
+            subprocess.run(["ditto", source, app], check=True)
         finally:
             subprocess.run(["hdiutil", "detach", "-force", mount], check=True)
+        with (app / "Contents/Info.plist").open("rb") as stream:
+            name = plistlib.load(stream)["CFBundleExecutable"]
+        yield app / "Contents/MacOS" / name, app
     else:
         dest = target / "installation"
         install = [str(media)] if os.name == "nt" else ["sh", str(media)]
@@ -53,7 +56,8 @@ def run():
                  "org.eclipse.swt.browser.EdgeDataDir": data / "browser"}
         with (target / "launcher.log").open("wb") as output:
             app = subprocess.Popen([str(launcher), *(f"-J-D{k}={v}" for k, v in flags.items())],
-                                   stdout=output, stderr=subprocess.STDOUT)
+                                   stdout=output, stderr=subprocess.STDOUT,
+                                   env={**os.environ, **({"INSTALL4J_LOG": "yes"} if sys.platform == "darwin" else {})})
             try:
                 end = time.monotonic() + 120
                 log = logs / "latest.log"
@@ -64,6 +68,11 @@ def run():
                         return
                     time.sleep(1)
                 print("Launcher exit status:", app.poll(), "application log present:", log.is_file())
+                if sys.platform == "darwin":
+                    diagnostic = (target / "launcher.log").read_text(errors="replace")
+                    diagnostic = diagnostic.replace(flags["pbh.apiToken"], "[redacted]")
+                    print(re.sub(r"(?i)(silentLogin|token)=\S+", r"\1=[redacted]", diagnostic[-5000:]))
+                    subprocess.run(["screencapture", "-x", "build/webview-test/failed-launcher.png"], timeout=10)
                 if log.is_file():
                     # Print categories only. Startup messages can contain a login URL.
                     print("Errors:", re.findall(r"[\w.$]+(?:Exception|Error)", text)[-12:])
@@ -80,4 +89,3 @@ def run():
 
 if __name__ == "__main__":
     run()
-
