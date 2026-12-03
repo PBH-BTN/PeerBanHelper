@@ -23,7 +23,8 @@ def installed(media, target):
             installer, = mount.glob("* Installer.app")
             with (installer / "Contents/Info.plist").open("rb") as stream:
                 stub = installer / "Contents/MacOS" / plistlib.load(stream)["CFBundleExecutable"]
-            subprocess.run([stub, "-q", "-dir", dest], check=True, timeout=240)
+            subprocess.run(["sudo", "-n", stub, "-q", "-dir", dest, "-Dinstall4j.logToStderr=true"],
+                           check=True, timeout=240)
         finally:
             subprocess.run(["hdiutil", "detach", "-force", mount], check=True)
         apps = list(dest.rglob("*.app"))
