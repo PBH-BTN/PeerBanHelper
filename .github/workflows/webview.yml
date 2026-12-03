@@ -1,6 +1,11 @@
 name: Embedded WebView
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      packaged:
+        type: boolean
+        default: false
   push:
     paths:
       - 'src/main/java/com/ghostchu/peerbanhelper/gui/webview/**'
@@ -23,7 +28,21 @@ jobs:
           distribution: ${{ matrix.runner == 'windows-11-arm' && 'microsoft' || 'temurin' }}
           java-version: '25'
       - if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 xvfb xauth dbus-x11
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 xvfb xauth dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk weston xwayland
+      - name: Dismiss first-login setup on the disposable Windows ARM runner
+        if: matrix.runner == 'windows-11-arm'
+        shell: pwsh
+        run: |
+          $key = 'HKCU:\Software\Policies\Microsoft\Windows\OOBE'
+          New-Item $key -Force | Out-Null
+          New-ItemProperty $key -Name DisablePrivacyExperience -PropertyType DWord -Value 1 -Force | Out-Null
+          Get-Process -Name UserOOBEBroker,CloudExperienceHostBroker,WWAHost -ErrorAction SilentlyContinue | Stop-Process
+          Get-Process | Where-Object MainWindowTitle | Select-Object ProcessName,MainWindowTitle
+      - uses: actions/download-artifact@v8
+        if: inputs.packaged
+        with:
+          name: gradle-dist
+          path: build/release
       - name: Exercise the embedded browser
         shell: bash
         run: |
@@ -34,9 +53,39 @@ jobs:
           case "${RUNNER_OS}" in
             Windows) options+=(--add-opens=java.desktop/sun.awt.windows=ALL-UNNAMED) ;;
             macOS) options+=(--add-opens=java.desktop/sun.lwawt=ALL-UNNAMED --add-opens=java.desktop/sun.lwawt.macosx=ALL-UNNAMED) ;;
-            Linux) options+=(--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED); run=(dbus-run-session -- xvfb-run -a) ;;
+            Linux) options+=(--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED); run=(xvfb-run -a dbus-run-session --) ;;
           esac
           "${run[@]}" java "${options[@]}" -cp build/webview-test WebViewSmoke
+          if [[ "${{ inputs.packaged }}" == "true" ]]; then
+            mv build/release/libs/PeerBanHelper.jar build/release/
+            sep=:
+            if [[ "${RUNNER_OS}" == Windows ]]; then
+              sep=';'
+              cp -R platform-natives/windows-x86_64/libraries/. build/release/libraries/
+              cp -R platform-natives/windows-aarch64/libraries/. build/release/libraries/
+            fi
+            cp="build/release/PeerBanHelper.jar${sep}build/release/libraries/*"
+            mkdir -p build/webview-app-test
+            javac -cp "$cp" -d build/webview-app-test test/webview/PackagedWebUiSmoke.java
+            if [[ "${RUNNER_OS}" == Linux ]]; then
+              export XDG_CURRENT_DESKTOP=GNOME
+              mkdir -p ~/.config/xdg-desktop-portal
+              printf '[preferred]\ndefault=gtk\n' > ~/.config/xdg-desktop-portal/portals.conf
+            fi
+            PBH_TEST_SYSTEM_THEME=1 "${run[@]}" java "${options[@]}" -Xmx768m -cp "$cp${sep}build/webview-app-test" PackagedWebUiSmoke
+          fi
+      - name: Exercise the XWayland embed
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          export XDG_RUNTIME_DIR=$(mktemp -d) XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY=pbh-wayland DISPLAY=:88
+          weston -B headless --renderer=pixman --width=1280 --height=900 -S "$WAYLAND_DISPLAY" --idle-time=0 --no-config > "$RUNNER_TEMP/weston.log" 2>&1 &
+          compositor=$!
+          trap 'kill "$compositor"' EXIT
+          for i in {1..50}; do [[ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]] && break; sleep .1; done
+          Xwayland "$DISPLAY" -noreset -geometry 1280x800 > "$RUNNER_TEMP/xwayland.log" 2>&1 &
+          for i in {1..50}; do [[ -S /tmp/.X11-unix/X88 ]] && break; sleep .1; done
+          dbus-run-session -- java -Dawt.robot.screenshotMethod=x11 --enable-native-access=ALL-UNNAMED --add-opens=java.desktop/java.awt=ALL-UNNAMED --add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED -cp build/webview-test WebViewSmoke
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
