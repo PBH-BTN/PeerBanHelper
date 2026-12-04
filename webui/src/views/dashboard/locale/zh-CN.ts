@@ -73,8 +73,6 @@ export default {
   'page.dashboard.editModal.biglybt.url': '插件',
   'page.dashboard.editModal.aria2next.warning': '请注意 {url} {not} 原版 Aria2',
   'page.dashboard.editModal.aria2next.warning.not': '不是',
-  'page.dashboard.editModal.transmission.discourage':
-    '警告：Transmission 适配器已被废弃，并将在将来的版本移除。https://github.com/PBH-BTN/PeerBanHelper/issues/382',
   'page.dashboard.editModal.label.paused': '暂停检查',
   'page.dashboard.peerList.title': '活动 Peer 列表：',
   'page.dashboard.peerList.column.address': '地址',

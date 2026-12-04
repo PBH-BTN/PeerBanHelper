@@ -121,7 +121,7 @@ public final class BtnAbilitySubmitBans extends AbstractBtnAbility {
         BtnBanPing ping = new BtnBanPing(historyEntities.stream().map(historyEntity -> {
             try {
 
-                return BtnBan.from(historyEntity, TorrentEntityDTO.from(torrentDao.getById(historyEntity.getTorrentId()))); // 旧版本数据可能存在空值引发空指针错误，这里处理一下，这种数据就不提交了
+                return BtnBan.from(historyEntity, TorrentEntityDTO.from(torrentDao.getById(historyEntity.getTorrentId())), btnNetwork.getDownloaderId2TypeMapper()); // 旧版本数据可能存在空值引发空指针错误，这里处理一下，这种数据就不提交了
             } catch (Exception e) {
                 return null;
             }

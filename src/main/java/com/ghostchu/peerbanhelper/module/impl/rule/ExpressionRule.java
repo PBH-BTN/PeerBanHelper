@@ -24,6 +24,7 @@ import com.ghostchu.peerbanhelper.util.scriptengine.ScriptEngineManager;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
+import com.ghostchu.peerbanhelper.wrapper.StructuredData;
 import com.ghostchu.simplereloadlib.ReloadResult;
 import com.ghostchu.simplereloadlib.Reloadable;
 import com.googlecode.aviator.exception.ExpressionSyntaxErrorException;
@@ -297,16 +298,16 @@ public final class ExpressionRule extends AbstractRuleFeatureModule implements R
                 Object returns = script.execute(env);
                 result = scriptEngineManager.handleResult(script, banDuration, returns);
             } catch (TimeoutException timeoutException) {
-                return pass();
+                return pass(StructuredData.create().add("endReason", "Script execution timeout").add("scriptName", script.name()));
             } catch (Exception ex) {
                 log.error(tlUI(Lang.RULE_ENGINE_ERROR, script.name()), ex);
                 //Sentry.captureException(ex);
-                return pass();
+                return pass(StructuredData.create().add("endReason", "Script execution error").add("scriptName", script.name()));
             }
             if (result != null && result.action() != PeerAction.NO_ACTION) {
                 return result;
             } else {
-                return pass();
+                return pass(StructuredData.create().add("endReason", "Script execution returned no action").add("scriptName", script.name()));
             }
         }, script.cacheable());
     }

@@ -95,6 +95,11 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
     private BackgroundTaskManager backgroundTaskManager;
     @Autowired
     private BanList banList;
+    private boolean blockAbnormalColdStart;
+    private long blockAbnormalColdStartTorrentSizeLimit;
+    private double blockAbnormalColdStartDetectionProgress;
+    private long blockAbnormalColdStartDetectionSize;
+    private double blockAbnormalColdStartMinimumProgress;
 
 
     @Override
@@ -199,30 +204,42 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
         this.maxWaitDuration = getConfig().getLong("max-wait-duration");
         this.fastPcbTestPercentage = getConfig().getDouble("fast-pcb-test-percentage");
         this.fastPcbTestBlockingDuration = getConfig().getLong("fast-pcb-test-block-duration");
+
+        this.blockAbnormalColdStart = getConfig().getBoolean("block-abnormal-cold-start");
+        this.blockAbnormalColdStartTorrentSizeLimit = getConfig().getLong("block-abnormal-cold-start-torrent-size-limit");
+        this.blockAbnormalColdStartDetectionProgress = getConfig().getDouble("block-abnormal-cold-start-detection-progress");
+        this.blockAbnormalColdStartDetectionSize = getConfig().getLong("block-abnormal-cold-start-detection-size");
+        this.blockAbnormalColdStartMinimumProgress = getConfig().getDouble("block-abnormal-cold-start-minimum-progress");
         getCache().invalidateAll();
     }
 
 
     @Override
     public @NotNull CheckResult shouldBanPeer(@NotNull Torrent torrent, @NotNull Peer peer, @NotNull Downloader downloader, @NotNull PipelineTask<?> task) {
+        StructuredData<String, Object> structuredData = StructuredData.create();
         if (isHandShaking(peer)) {
             return handshaking();
         }
         // 处理 IPV6
         IPAddress peerPrefix;
         IPAddress peerIp = peer.getPeerAddress().getAddress();
+        structuredData.add("peerIp", peerIp.toCompressedString());
         if (peerIp.isIPv4()) {
             peerPrefix = peerIp.toPrefixBlock(ipv4PrefixLength);
         } else {
             peerPrefix = peerIp.toPrefixBlock(ipv6PrefixLength);
         }
         String peerPrefixString = peerPrefix.toString();
+        structuredData.add("peerPrefix", peerPrefixString);
         var prefix = String.format("%s,%s,%s,%s,%s", downloader.getId(), torrent.getId(), peerPrefixString, peerIp.toInetAddress(), peer.getPeerAddress().getPort());
+        structuredData.add("peerPrefixStr", prefix);
         task.setComment(true, "Loading data from DB for: " + prefix);
         var pair = loadFromDatabase(downloader.getId(), torrent.getId(), peerPrefixString, peerIp.toInetAddress(), peer.getPeerAddress().getPort());
         task.setComment(false, "Executing and determining whether to ban the peer based on loaded data and current report.");
         PCBRangeEntity rangeEntity = pair.getLeft();
         PCBAddressEntity addressEntity = pair.getRight();
+        structuredData.add("rangeEntity", rangeEntity.toString());
+        structuredData.add("addressEntity", addressEntity.toString());
         long computedUploadedIncremental; // 上传增量
         if (peer.getUploaded() < addressEntity.getLastReportUploaded()) {
             computedUploadedIncremental = peer.getUploaded();
@@ -230,22 +247,27 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
             computedUploadedIncremental = peer.getUploaded() - addressEntity.getLastReportUploaded();
         }
         // 累加 IP、IP段 上传增量
+        structuredData.add("computedUploadedIncremental", computedUploadedIncremental);
         addressEntity.setTrackingUploadedIncreaseTotal(addressEntity.getTrackingUploadedIncreaseTotal() + computedUploadedIncremental);
         rangeEntity.setTrackingUploadedIncreaseTotal(rangeEntity.getTrackingUploadedIncreaseTotal() + computedUploadedIncremental);
         // 获取真实已上传量（下载器报告、IP增量总计，段增量总计，三者取最大）
         final long computedUploaded = Math.max(peer.getUploaded(), Math.max(addressEntity.getTrackingUploadedIncreaseTotal(), rangeEntity.getTrackingUploadedIncreaseTotal()));
+        structuredData.add("computedUploaded", computedUploaded);
         try {
             final long torrentSize = torrent.getSize();
+            structuredData.add("torrentSize", torrentSize);
             final long completedSize = torrent.getCompletedSize();
+            structuredData.add("completedSize", completedSize);
             final long computedCompletedSize = Math.max(completedSize, Math.max(rangeEntity.getLastTorrentCompletedSize(), addressEntity.getLastTorrentCompletedSize()));
+            structuredData.add("computedCompletedSize", computedCompletedSize);
             // 过滤
             if (torrentSize <= 0) {
-                return pass();
+                return pass(structuredData);
             }
             if (!isUploadingToPeer(peer)) {
-                return pass();
+                return pass(structuredData);
             }
-            var structuredData = StructuredData.create()
+            structuredData
                     .add("torrentSize", torrentSize)
                     .add("completedSize", completedSize)
                     .add("computedCompletedSize", computedCompletedSize)
@@ -278,7 +300,7 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
             }
             // 如果客户端报告自己进度更多，则跳过检查
             if (computedProgress <= clientReportedProgress) {
-                return pass();
+                return pass(structuredData);
             }
             // 计算进度差异
             // isUploadingToPeer 是为了确认下载器再给对方上传数据，因为对方使用 “超级做种” 时汇报的进度可能并不准确
@@ -292,8 +314,15 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
                 CheckResult result = progressRewind(peer, structuredData, rangeEntity, addressEntity, clientReportedProgress, computedProgress, torrentSize);
                 if (result != null) return result;
             }
+            // 检查异常冷启动
+            {
+                task.setComment(false, "Run abnormalColdStartTest for " + prefix);
+                CheckResult result = abnormalColdStart(peer, structuredData, rangeEntity, addressEntity, clientReportedProgress, computedProgress, torrentSize);
+                if (result != null) return result;
+            }
+
             //return new CheckResult(getClass(), PeerAction.NO_ACTION, "N/A", String.format(Lang.MODULE_PCB_PEER_BAN_INCORRECT_PROGRESS, percent(clientProgress), percent(actualProgress), percent(difference)));
-            return pass();
+            return pass(structuredData);
         } finally {
             // 无论如何都写入缓存，同步更改
             addressEntity.setLastReportUploaded(peer.getUploaded());
@@ -309,15 +338,72 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
         }
     }
 
+    private CheckResult abnormalColdStart(Peer peer, StructuredData<String, Object> structuredData, PCBRangeEntity rangeEntity, PCBAddressEntity addressEntity, double clientReportedProgress, double computedProgress, long torrentSize) {
+        if (torrentSize < torrentMinimumSize) {
+            structuredData.add("blockAbnormalColdStartEndReason", "Torrent too small");
+            return null;
+        }
+        if (!isUploadingToPeer(peer)) {
+            structuredData.add("blockAbnormalColdStartEndReason", "Not uploading to peer");
+            return null;
+        }
+        structuredData.add("blockAbnormalColdStartTorrentSizeLimit", blockAbnormalColdStart);
+        structuredData.add("blockAbnormalColdStartDetectionProgress", blockAbnormalColdStartDetectionProgress);
+        structuredData.add("blockAbnormalColdStartDetectionSize", blockAbnormalColdStartDetectionSize);
+        long calcDetectionSize = blockAbnormalColdStartDetectionProgress > 0 ? (long) (torrentSize * blockAbnormalColdStartDetectionProgress) : blockAbnormalColdStartDetectionSize;
+        long actualDetectionSize = Math.max(calcDetectionSize, blockAbnormalColdStartDetectionSize);
+        structuredData.add("calcDetectionSize", calcDetectionSize);
+        structuredData.add("actualDetectionSize", actualDetectionSize);
+        if (computedProgress < actualDetectionSize) {
+            structuredData.add("blockAbnormalColdStartEndReason", "computedProgress is smaller actualDetectionSize, Peer not meet check condition");
+            return null; // 还没有达到检测阈值
+        }
+        if (clientReportedProgress >= blockAbnormalColdStartMinimumProgress) {
+            structuredData.add("blockAbnormalColdStartEndReason", "clientReportedProgress is larger than blockAbnormalColdStartMinimumProgress, Peer seems reporting valid cold start progress data.");
+            return null; // 已经超过检测阈值，Peer 达到了汇报的要求
+        }
+        // 上传了足够量数据，但是没达到汇报要求
+        if (!isBanDelayWindowScheduled(rangeEntity, addressEntity)) {
+            scheduleBanDelayWindow(rangeEntity, addressEntity);
+            structuredData.add("blockAbnormalColdStartEndReason", "Illegal peer, ban delay window is scheduled.");
+            return null;
+        }
+        if (isBanDelayWindowExpired(rangeEntity, addressEntity)) {
+            rangeEntity.setProgressDifferenceCounter(rangeEntity.getProgressDifferenceCounter() + 1);
+            addressEntity.setProgressDifferenceCounter(addressEntity.getProgressDifferenceCounter() + 1);
+            resetBanDelayWindow(rangeEntity, addressEntity);
+            structuredData.add("blockAbnormalColdStartEndReason", "Abnormal cold start peer");
+            return new CheckResult(getClass(), PeerAction.BAN, banDuration, new TranslationComponent(Lang.MODULE_PCB_RULE_PEER_ABNORMAL_COLD_START),
+                    new TranslationComponent(Lang.MODULE_PCB_PEER_ABNORMAL_COLD_START,
+                            percent(clientReportedProgress),
+                            percent(computedProgress),
+                            actualDetectionSize,
+                            percent(torrentSize > 0 ? ((double) actualDetectionSize / torrentSize) : 0d)),
+                    structuredData.add("type", "abnormalColdStart"));
+        }
+        structuredData.add("blockAbnormalColdStartEndReason", "Illegal peer, ban delay window not expired yey.");
+        return null;
+    }
+
     private @Nullable CheckResult differenceTest(PCBRangeEntity rangeEntity, PCBAddressEntity addressEntity, double clientReportedProgress, double computedProgress, StructuredData<String, Object> structuredData, long torrentSize, Peer peer) {
         double difference = Math.abs(computedProgress - clientReportedProgress);
         structuredData.add("difference", difference);
-        if (difference > maximumDifference && !fileTooSmall(torrentSize) && isUploadingToPeer(peer)) {
+        if (fileTooSmall(torrentSize)) {
+            structuredData.add("differenceTestEndReason", "Torrent too small");
+            return null;
+        }
+        if (!isUploadingToPeer(peer)) {
+            structuredData.add("differenceTestEndReason", "Not uploading to this peer.");
+            return null;
+        }
+        if (difference > maximumDifference) {
             if (!isBanDelayWindowScheduled(rangeEntity, addressEntity)) {
+                structuredData.add("differenceTestEndReason", "Illegal peer, ban delay window is scheduled.");
                 scheduleBanDelayWindow(rangeEntity, addressEntity);
                 return null;
             }
             if (isBanDelayWindowExpired(rangeEntity, addressEntity)) {
+                structuredData.add("differenceTestEndReason", "Abnormal difference");
                 rangeEntity.setProgressDifferenceCounter(rangeEntity.getProgressDifferenceCounter() + 1);
                 addressEntity.setProgressDifferenceCounter(addressEntity.getProgressDifferenceCounter() + 1);
                 resetBanDelayWindow(rangeEntity, addressEntity);
@@ -328,101 +414,140 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
                                 percent(difference)),
                         structuredData.add("type", "deSyncDifference"));
             }
+            structuredData.add("differenceTestEndReason", "Illegal peer, ban delay window not expired yet.");
+            return null;
         }
+        structuredData.add("fastPcbTestEndReason", "Nothing wrong");
         return null;
     }
 
 
     private @Nullable CheckResult progressRewind(@NotNull Peer peer, @NotNull StructuredData<String, Object> structuredData, @NotNull PCBRangeEntity rangeEntity, @NotNull PCBAddressEntity addressEntity, double clientReportedProgress, double computedProgress, long torrentSize) {
-        if (rewindMaximumDifference > 0 && !fileTooSmall(torrentSize)) {
-            double lastReportProgress = Math.max(addressEntity.getLastReportProgress(), rangeEntity.getLastReportProgress());
-            double rewind = lastReportProgress - peer.getProgress();
-            structuredData.add("peerLastReportProgress", addressEntity.getLastReportProgress());
-            structuredData.add("rangeLastRecordProgress", rangeEntity.getLastReportProgress());
-            structuredData.add("lastReportProgress", lastReportProgress);
-            structuredData.add("rewind", rewind);
-            structuredData.add("rewindMaximumDifference", rewindMaximumDifference);
-            log.debug("Debug: Peer {} rewind check: lastReportProgress={}, currentProgress={}, rewind={}, rewindMaximumDifference={}",
-                    peer.getPeerAddress(),
-                    percent(lastReportProgress),
-                    percent(peer.getProgress()),
-                    percent(rewind),
-                    percent(rewindMaximumDifference)
-            );
+        if (fileTooSmall(torrentSize)) {
+            structuredData.add("progressRewindEndReason", "Torrent too small");
+            return null;
+        }
 
-            if ((rewind > rewindMaximumDifference && isUploadingToPeer(peer))) {
-                if (peer.getProgress() > 0.0d || isBanDelayWindowExpired(rangeEntity, addressEntity)) { // 满足等待时间或者 Peer 进度大于 0% (Peer 已更新 BIT_FIELD)
-                    addressEntity.setRewindCounter(addressEntity.getRewindCounter() + 1);
-                    rangeEntity.setRewindCounter(rangeEntity.getRewindCounter() + 1);
-                    resetBanDelayWindow(rangeEntity, addressEntity);
-                    return new CheckResult(getClass(), PeerAction.BAN, banDuration, new TranslationComponent(Lang.PCB_RULE_PROGRESS_REWIND),
-                            new TranslationComponent(Lang.MODULE_PCB_PEER_BAN_REWIND,
-                                    percent(clientReportedProgress),
-                                    percent(computedProgress),
-                                    percent(lastReportProgress),
-                                    percent(rewind),
-                                    percent(rewindMaximumDifference)), structuredData.add("type", "rewindProgress"));
+        if (!isUploadingToPeer(peer)) {
+            structuredData.add("progressRewindEndReason", "Not uploading to this peer.");
+            return null;
+        }
+
+        if (rewindMaximumDifference <= 0) {
+            structuredData.add("progressRewindEndReason", "rewindMaximumDifference is not set, skip progress rewind check.");
+            return null;
+        }
+
+        double lastReportProgress = Math.max(addressEntity.getLastReportProgress(), rangeEntity.getLastReportProgress());
+        double rewinded = lastReportProgress - peer.getProgress();
+        structuredData.add("peerLastReportProgress", addressEntity.getLastReportProgress());
+        structuredData.add("rangeLastRecordProgress", rangeEntity.getLastReportProgress());
+        structuredData.add("lastReportProgress", lastReportProgress);
+        structuredData.add("rewinded", rewinded);
+        structuredData.add("rewindMaximumDifference", rewindMaximumDifference);
+        log.debug("Debug: Peer {} rewind check: lastReportProgress={}, currentProgress={}, rewind={}, rewindMaximumDifference={}",
+                peer.getPeerAddress(),
+                percent(lastReportProgress),
+                percent(peer.getProgress()),
+                percent(rewinded),
+                percent(rewindMaximumDifference)
+        );
+
+        if (rewinded > rewindMaximumDifference) {
+            if (peer.getProgress() > 0.0d || isBanDelayWindowExpired(rangeEntity, addressEntity)) { // 满足等待时间或者 Peer 进度大于 0% (Peer 已更新 BIT_FIELD)
+                structuredData.add("progressRewindEndReason", "Abnormal rewind");
+                addressEntity.setRewindCounter(addressEntity.getRewindCounter() + 1);
+                rangeEntity.setRewindCounter(rangeEntity.getRewindCounter() + 1);
+                resetBanDelayWindow(rangeEntity, addressEntity);
+                return new CheckResult(getClass(), PeerAction.BAN, banDuration, new TranslationComponent(Lang.PCB_RULE_PROGRESS_REWIND),
+                        new TranslationComponent(Lang.MODULE_PCB_PEER_BAN_REWIND,
+                                percent(clientReportedProgress),
+                                percent(computedProgress),
+                                percent(lastReportProgress),
+                                percent(rewinded),
+                                percent(rewindMaximumDifference)), structuredData.add("type", "rewindProgress"));
+            } else {
+                if (!isBanDelayWindowScheduled(rangeEntity, addressEntity)) {
+                    structuredData.add("progressRewindEndReason", "Illegal peer, ban delay window is scheduled.");
+                    scheduleBanDelayWindow(rangeEntity, addressEntity);
                 } else {
-                    if (!isBanDelayWindowScheduled(rangeEntity, addressEntity)) {
-                        scheduleBanDelayWindow(rangeEntity, addressEntity);
-                    }
+                    structuredData.add("progressRewindEndReason", "Illegal peer, ban delay window not expired yet.");
                 }
             }
         }
-
+        structuredData.add("fastPcbTestEndReason", "Nothing wrong");
         return null;
     }
 
     private @Nullable CheckResult excessiveClient(long computedUploaded, long torrentSize, StructuredData<String, Object> structuredData, PCBRangeEntity rangeEntity, PCBAddressEntity addressEntity, long completedSize, long computedCompletedSize) {
-        if (computedUploaded != -1 && blockExcessiveClients) {
-            if (computedUploaded > torrentSize) {
-                // 下载量超过种子大小，检查
-                long maxAllowedExcessiveThreshold = (long) (Math.max(torrentSize, torrentMinimumSize) * excessiveThreshold);
-                structuredData.add("maxAllowedExcessiveThreshold", maxAllowedExcessiveThreshold);
-                if (computedUploaded > maxAllowedExcessiveThreshold) {
-                    resetBanDelayWindow(rangeEntity, addressEntity);
-                    return new CheckResult(getClass(), PeerAction.BAN, banDuration, new TranslationComponent(Lang.PCB_RULE_REACHED_MAX_ALLOWED_EXCESSIVE_THRESHOLD),
-                            new TranslationComponent(Lang.MODULE_PCB_EXCESSIVE_DOWNLOAD,
-                                    torrentSize,
-                                    computedUploaded,
-                                    maxAllowedExcessiveThreshold),
-                            structuredData.add("type", "excessiveMaxDownloadThreshold"));
-                }
-            } else if (ExternalSwitch.parse("pbh.pcb.disable-completed-excessive") == null && completedSize > 0 && computedUploaded > completedSize) {
-                // 下载量超过任务大小，检查
-                long maxAllowedExcessiveThreshold = (long) (Math.max(computedCompletedSize, torrentMinimumSize) * excessiveThreshold);
-                structuredData.add("maxAllowedExcessiveThreshold", maxAllowedExcessiveThreshold);
-                if (computedUploaded > maxAllowedExcessiveThreshold) {
-                    resetBanDelayWindow(rangeEntity, addressEntity);
-                    return new CheckResult(getClass(), PeerAction.BAN, banDuration, new TranslationComponent(Lang.PCB_RULE_REACHED_MAX_ALLOWED_EXCESSIVE_THRESHOLD),
-                            new TranslationComponent(Lang.MODULE_PCB_EXCESSIVE_DOWNLOAD_INCOMPLETE,
-                                    torrentSize,
-                                    completedSize,
-                                    computedUploaded,
-                                    maxAllowedExcessiveThreshold),
-                            structuredData.add("type", "excessiveMaxDownloadThresholdForIncompleteTask"));
-                }
-            }
+        if (computedUploaded == -1 || !blockExcessiveClients) {
+            structuredData.add("excessiveClientEndReason", "computedUploaded is -1 or blockExcessiveClients is false, skip excessive client test.");
+            return null;
         }
-        return null;
+        boolean exceedsTorrentSize = computedUploaded > torrentSize;
+        structuredData.add("exceedsTorrentSize", exceedsTorrentSize);
+        if (!exceedsTorrentSize && (ExternalSwitch.parse("pbh.pcb.disable-completed-excessive") != null
+                || completedSize <= 0 || computedUploaded <= completedSize)) {
+            structuredData.add("excessiveClientEndReason", "Nothing wrong or computedUploaded is not exceed completedSize, skip excessive client test.");
+            return null;
+        }
+        long referenceSize = exceedsTorrentSize ? torrentSize : computedCompletedSize;
+        long maxAllowedExcessiveThreshold = (long) (Math.max(referenceSize, torrentMinimumSize) * excessiveThreshold);
+        structuredData.add("referenceSize", referenceSize);
+        structuredData.add("maxAllowedExcessiveThreshold", maxAllowedExcessiveThreshold);
+
+        if (computedUploaded <= maxAllowedExcessiveThreshold) {
+            structuredData.add("excessiveClientEndReason", exceedsTorrentSize
+                    ? "Sus peer, but not exceed max allowed excessive threshold."
+                    : "Sus peer, but not exceed max allowed excessive threshold for incomplete task.");
+            return null;
+        }
+        structuredData.add("excessiveClientEndReason", "Abnormal excessive download");
+        resetBanDelayWindow(rangeEntity, addressEntity);
+        return new CheckResult(getClass(), PeerAction.BAN, banDuration,
+                new TranslationComponent(Lang.PCB_RULE_REACHED_MAX_ALLOWED_EXCESSIVE_THRESHOLD),
+                exceedsTorrentSize
+                        ? new TranslationComponent(Lang.MODULE_PCB_EXCESSIVE_DOWNLOAD,
+                        torrentSize, computedUploaded, maxAllowedExcessiveThreshold)
+                        : new TranslationComponent(Lang.MODULE_PCB_EXCESSIVE_DOWNLOAD_INCOMPLETE,
+                        torrentSize, completedSize, computedUploaded, maxAllowedExcessiveThreshold),
+                structuredData.add("type", exceedsTorrentSize
+                        ? "excessiveMaxDownloadThreshold"
+                        : "excessiveMaxDownloadThresholdForIncompleteTask"));
     }
 
     private @Nullable CheckResult fastPcbTest(PCBAddressEntity addressEntity, PCBRangeEntity rangeEntity, long computedUploaded, long torrentSize, StructuredData<String, Object> structuredData, Downloader downloader) {
-        if (fastPcbTestPercentage > 0 && !fileTooSmall(torrentSize) && downloader.getFeatureFlags().contains(DownloaderFeatureFlag.UNBAN_IP)) {
-            // 只在 <= 0（也就是从未测试过）的情况下对其进行测试
-            if (addressEntity.getFastPcbTestExecuteAt().isEqual(TimeUtil.zeroOffsetDateTime) || rangeEntity.getFastPcbTestExecuteAt().isEqual(TimeUtil.zeroOffsetDateTime)) {
-                // 如果上传量大于设置的比率，我们主动断开一次连接，封禁 Peer 一段时间，并尽快解除封禁
-                if (computedUploaded >= (fastPcbTestPercentage * torrentSize)) {
-                    addressEntity.setFastPcbTestExecuteAt(OffsetDateTime.now());
-                    rangeEntity.setFastPcbTestExecuteAt(OffsetDateTime.now());
-                    return new CheckResult(getClass(), PeerAction.BAN_FOR_DISCONNECT, fastPcbTestBlockingDuration,
-                            new TranslationComponent(Lang.PCB_RULE_PEER_PROGRESS_CHEAT_TESTING),
-                            new TranslationComponent(Lang.PCB_DESCRIPTION_PEER_PROGRESS_CHEAT_TESTING),
-                            structuredData.add("type", "fastPcbTest")
-                    );
-                }
+        if (!(fastPcbTestPercentage > 0)) {
+            structuredData.add("fastPcbTestEndReason", "fastPcbTestPercentage is not set, skip fast pcb test.");
+            return null;
+        }
+        if (fileTooSmall(torrentSize)) {
+            structuredData.add("fastPcbTestEndReason", "Torrent too small");
+            return null;
+        }
+        if (!downloader.getFeatureFlags().contains(DownloaderFeatureFlag.UNBAN_IP)) {
+            structuredData.add("fastPcbTestEndReason", "Downloader does not support UNBAN_IP feature, skip fast pcb test.");
+            return null;
+        }
+        // 只在 <= 0（也就是从未测试过）的情况下对其进行测试
+        if (!addressEntity.getFastPcbTestExecuteAt().isEqual(TimeUtil.zeroOffsetDateTime)) {
+            if (!rangeEntity.getFastPcbTestExecuteAt().isEqual(TimeUtil.zeroOffsetDateTime)) {
+                structuredData.add("fastPcbTestEndReason", "Both address and range have been tested, skip fast pcb test.");
+                return null;
             }
         }
+        // 如果上传量大于设置的比率，我们主动断开一次连接，封禁 Peer 一段时间，并尽快解除封禁
+        if (computedUploaded >= (fastPcbTestPercentage * torrentSize)) {
+            addressEntity.setFastPcbTestExecuteAt(OffsetDateTime.now());
+            rangeEntity.setFastPcbTestExecuteAt(OffsetDateTime.now());
+            structuredData.add("fastPcbTestEndReason", "Peer uploaded more than fastPcbTestPercentage, ban for disconnect.");
+            return new CheckResult(getClass(), PeerAction.BAN_FOR_DISCONNECT, fastPcbTestBlockingDuration,
+                    new TranslationComponent(Lang.PCB_RULE_PEER_PROGRESS_CHEAT_TESTING),
+                    new TranslationComponent(Lang.PCB_DESCRIPTION_PEER_PROGRESS_CHEAT_TESTING),
+                    structuredData.add("type", "fastPcbTest")
+            );
+        }
+        structuredData.add("fastPcbTestEndReason", "Nothing wrong");
         return null;
     }
 
@@ -546,6 +671,18 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
 
     private String percent(double d) {
         return MsgUtil.getPercentageFormatter().format(d);
+    }
+
+    public boolean isBlockAbnormalColdStart() {
+        return blockAbnormalColdStart;
+    }
+
+    public long getBlockAbnormalColdStartTorrentSizeLimit() {
+        return blockAbnormalColdStartTorrentSizeLimit;
+    }
+
+    public double getBlockAbnormalColdStartDetectionProgress() {
+        return blockAbnormalColdStartDetectionProgress;
     }
 
 

@@ -23,6 +23,7 @@ public abstract class BanOrgan<IN, OUT> {
     protected final TimeUnit digestTimeUnit;
     protected final AtomicBoolean loopRunning = new AtomicBoolean(true);
     protected final AtomicLong lastTick = new AtomicLong(0);
+    private volatile boolean sessionEnded;
 
     /**
      * The organ that digest the data from BitTorrent clients. Which connects each other to a pipeline from HEAD to TAIL.
@@ -57,19 +58,7 @@ public abstract class BanOrgan<IN, OUT> {
                 if (prey == null) continue;
                 PipelineTask<Void> wrapper = new PipelineTask<>(null, this, "Initializing Task");
                 wrapper.setDelegate(CompletableFuture.runAsync(() -> {
-                            digest(prey, (excretions) -> {
-                                /* The code that outlet.accept actually run */
-                                BanOrganCallback<IN> callback = new BanOrganCallback<>(prey, BanOrganCallbackResult.SUCCESS, null, null);
-                                try {
-                                    outlet.put(excretions);
-                                } catch (InterruptedException e) {
-                                    callback = new BanOrganCallback<>(prey, BanOrganCallbackResult.TIMEOUT, e, null);
-                                    Thread.currentThread().interrupt();
-                                } finally {
-                                    if (gastroscopy != null) gastroscopy.accept(this, callback);
-                                }
-
-                            }, wrapper);
+                            digest(prey, output -> publish(prey, output), wrapper);
                             wrapper.setComment(false, "Completed.");
                         }, digestEnergy) // run digest executor.
                         .orTimeout(maxDigestDuration, digestTimeUnit) // this is the actually reason we use CompletableFutures
@@ -85,10 +74,42 @@ public abstract class BanOrgan<IN, OUT> {
                         }));
                 runningTasks.add(wrapper); // TIMING! This could let runningTasks.size() == 0 be true, that's why getStatus() must check if loopRunning.
             } catch (InterruptedException e) {
-                break;
+                loopRunning.set(false);
+                Thread.currentThread().interrupt();
+                return;
             }
         }
-        loopRunning.set(false); // mark loop exit so status can reflect correct state
+        try {
+            finishDigestion();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            loopRunning.set(false);
+        }
+    }
+
+    /** Publish buffered output after the upstream and all digestion tasks have finished. */
+    protected void finishDigestion() throws InterruptedException {
+    }
+
+    private void publish(IN input, OUT output) {
+        var result = BanOrganCallbackResult.SKIPPED;
+        InterruptedException interruption = null;
+        try {
+            while (!sessionEnded) {
+                if (outlet.offer(output, 100, TimeUnit.MILLISECONDS)) {
+                    result = BanOrganCallbackResult.SUCCESS;
+                    break;
+                }
+            }
+        } catch (InterruptedException e) {
+            result = BanOrganCallbackResult.TIMEOUT;
+            interruption = e;
+            Thread.currentThread().interrupt();
+        }
+        if (gastroscopy != null) {
+            gastroscopy.accept(this, new BanOrganCallback<>(input, result, interruption, null));
+        }
     }
 
     public OrganLifeCycleStatus getStatus() {
@@ -150,6 +171,7 @@ public abstract class BanOrgan<IN, OUT> {
      * Callback that session is closing
      */
     public void endSession() {
+        sessionEnded = true;
         if (in == null) return;
         in.endSession();
     }

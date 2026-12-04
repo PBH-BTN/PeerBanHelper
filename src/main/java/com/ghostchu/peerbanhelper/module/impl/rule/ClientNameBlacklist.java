@@ -102,7 +102,7 @@ public final class ClientNameBlacklist extends AbstractRuleFeatureModule impleme
                             matchResult.comment()),
                     StructuredData.create().add("rule", matchResult.rule().metadata()));
         }
-        return pass();
+        return pass(StructuredData.create().add("endReason", "Check passed"));
         //}, true);
     }
 

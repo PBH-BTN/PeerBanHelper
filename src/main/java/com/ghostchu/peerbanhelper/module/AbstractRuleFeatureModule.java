@@ -13,11 +13,11 @@ import org.springframework.stereotype.Component;
 @Slf4j
 @Component
 public abstract class AbstractRuleFeatureModule extends AbstractFeatureModule implements RuleFeatureModule {
-    public static final CheckResult TEAPOT_CHECK_RESULT = new CheckResult(AbstractRuleFeatureModule.class, PeerAction.NO_ACTION, 0, new TranslationComponent("N/A"), new TranslationComponent("I'm a teapot"), StructuredData.create().add("status", "teapot"));
-    public static final CheckResult OK_CHECK_RESULT = new CheckResult(AbstractRuleFeatureModule.class, PeerAction.NO_ACTION, 0, new TranslationComponent("N/A"), new TranslationComponent("Check passed"), StructuredData.create().add("status", "pass"));
-    public static final CheckResult HANDSHAKING_CHECK_RESULT = new CheckResult(AbstractRuleFeatureModule.class, PeerAction.NO_ACTION, 0, new TranslationComponent("N/A"), new TranslationComponent("Peer handshaking"), StructuredData.create().add("status", "handshaking"));
+    private static final TranslationComponent N_A = new TranslationComponent("N/A");
+    public static final CheckResult TEAPOT_CHECK_RESULT = new CheckResult(AbstractRuleFeatureModule.class, PeerAction.NO_ACTION, 0, N_A, new TranslationComponent("I'm a teapot"), StructuredData.create().add("status", "teapot"));
+    public static final CheckResult OK_CHECK_RESULT = new CheckResult(AbstractRuleFeatureModule.class, PeerAction.NO_ACTION, 0, N_A, new TranslationComponent("Check passed"), StructuredData.create().add("status", "pass"));
+    public static final CheckResult HANDSHAKING_CHECK_RESULT = new CheckResult(AbstractRuleFeatureModule.class, PeerAction.NO_ACTION, 0, N_A, new TranslationComponent("Peer handshaking"), StructuredData.create().add("status", "handshaking"));  @Getter
     @Autowired
-    @Getter
     private ModuleMatchCache cache;
 
     public boolean isHandShaking(Peer peer) {
@@ -35,9 +35,21 @@ public abstract class AbstractRuleFeatureModule extends AbstractFeatureModule im
         return TEAPOT_CHECK_RESULT;
     }
 
+    @Deprecated
     @NotNull
     public CheckResult pass() {
         return OK_CHECK_RESULT;
+    }
+
+    @NotNull
+    public CheckResult pass(@NotNull StructuredData<String, Object> structuredData) {
+        return new CheckResult(
+                this.getClass(),
+                PeerAction.NO_ACTION, 0,
+                N_A,
+                N_A,
+                structuredData
+        );
     }
 
     @NotNull
