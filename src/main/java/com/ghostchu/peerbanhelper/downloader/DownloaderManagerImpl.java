@@ -27,6 +27,7 @@ import org.springframework.stereotype.Component;
 import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static com.ghostchu.peerbanhelper.text.TextManager.tlUI;
@@ -168,14 +169,14 @@ public final class DownloaderManagerImpl extends CopyOnWriteArrayList<Downloader
 
     @Override
     public @NotNull DownloaderBasicInfo getDownloadInfo(@NotNull Downloader downloader) {
-        return new DownloaderBasicInfo(downloader.getId(), downloader.getName(), downloader.getType());
+        return new DownloaderBasicInfo(downloader.getId(), Objects.requireNonNullElse(downloader.getName(), "Unknown"), downloader.getType());
     }
 
     @Override
     public @NotNull DownloaderBasicInfo getDownloadInfo(@Nullable String id) {
         Downloader downloader = getDownloaderById(id);
         if (downloader != null && id != null) {
-            return new DownloaderBasicInfo(downloader.getId(), downloader.getName(), downloader.getType());
+            return getDownloadInfo(downloader);
         } else {
             return new DownloaderBasicInfo(id, "Unknown", "Unknown");
         }

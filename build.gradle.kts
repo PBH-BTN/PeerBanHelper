@@ -100,6 +100,7 @@ dependencies {
     implementation("io.javalin:javalin:7.2.4") {
         exclude(group = "org.eclipse.jetty.ee10.websocket", module = "jetty-ee10-websocket-jetty-server")
     }
+    runtimeOnly("org.webjars:swagger-ui:5.36.0")
     // jetty
     // implementation("org.eclipse.jetty:jetty-server:${jettyVersion}")
     // implementation("org.eclipse.jetty.ee10:jetty-ee10-servlet:${jettyVersion}")

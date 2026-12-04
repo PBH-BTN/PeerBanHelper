@@ -22,6 +22,8 @@ import com.ghostchu.peerbanhelper.util.ipdb.IPGeoData;
 import com.ghostchu.peerbanhelper.util.lab.Laboratory;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import com.ghostchu.peerbanhelper.web.openapi.DownloaderCreateBody;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
 import com.ghostchu.peerbanhelper.wrapper.PeerWrapper;
 import com.ghostchu.peerbanhelper.wrapper.TorrentWrapper;
@@ -80,12 +82,22 @@ public final class PBHDownloaderController extends AbstractFeatureModule {
     public void onEnable() {
         webContainer.routes()
                 .get("/api/downloaders", this::handleDownloaderList, Role.USER_READ)
-                .post("/api/downloaders/scan", this::handleDownloaderScan, Role.USER_WRITE)
-                .put("/api/downloaders", this::handleDownloaderPut, Role.USER_WRITE)
+                .post("/api/downloaders/scan", this::handleDownloaderScan, Role.USER_WRITE);
+        webContainer.documentedRoutes().put("/api/downloaders", this::handleDownloaderPut, Role.USER_WRITE,
+                ApiDoc.json("Create a downloader", Void.class)
+                        .status(201)
+                        .body(DownloaderCreateBody::schema)
+                        .errors(new ApiDoc.ErrorResponse(400, "Unsupported downloader type, invalid configuration, or duplicate downloader ID or name", String.class),
+                                new ApiDoc.ErrorResponse(500, "Failed to create or save the downloader", false)));
+        webContainer.routes()
                 .patch("/api/downloaders/{downloaderId}", ctx -> handleDownloaderPatch(ctx, ctx.pathParam("downloaderId")), Role.USER_WRITE)
                 .post("/api/downloaders/test", this::handleDownloaderTest, Role.USER_WRITE)
-                .delete("/api/downloaders/{downloaderId}", ctx -> handleDownloaderDelete(ctx, ctx.pathParam("downloaderId")), Role.USER_WRITE)
-                .get("/api/downloaders/{downloaderId}/status", ctx -> handleDownloaderStatus(ctx, ctx.pathParam("downloaderId")), Role.USER_READ)
+                .delete("/api/downloaders/{downloaderId}", ctx -> handleDownloaderDelete(ctx, ctx.pathParam("downloaderId")), Role.USER_WRITE);
+        webContainer.documentedRoutes().get("/api/downloaders/{downloaderId}/status",
+                ctx -> handleDownloaderStatus(ctx, ctx.pathParam("downloaderId")), Role.USER_READ,
+                ApiDoc.json("Get downloader status", DownloaderStatusDTO.class)
+                        .errors(new ApiDoc.ErrorResponse(404, "Unknown downloader ID", false)));
+        webContainer.routes()
                 .get("/api/downloaders/{downloaderId}/torrents", ctx -> handleDownloaderTorrents(ctx, ctx.pathParam("downloaderId")), Role.USER_READ)
                 .get("/api/downloaders/{downloaderId}/torrent/{torrentId}/peers", ctx -> handlePeersInTorrentOnDownloader(ctx, ctx.pathParam("downloaderId"), ctx.pathParam("torrentId")), Role.USER_READ);
     }

@@ -18,6 +18,7 @@ import com.ghostchu.peerbanhelper.util.json.JsonUtil;
 import com.ghostchu.peerbanhelper.util.jsonrpc.JsonRpcRequest;
 import com.ghostchu.peerbanhelper.util.jsonrpc.JsonRpcResponse;
 import com.ghostchu.peerbanhelper.util.traversal.NatAddressProvider;
+import com.ghostchu.peerbanhelper.web.openapi.ApiField;
 import com.ghostchu.peerbanhelper.wrapper.BanMetadata;
 import com.google.gson.JsonObject;
 import com.google.gson.reflect.TypeToken;
@@ -376,12 +377,19 @@ public final class Aria2Next extends AbstractDownloader {
     @NoArgsConstructor
     @Data
     public static class Config {
+        @ApiField(value = "Display name used to identify the downloader in PeerBanHelper", nullable = true)
         private String name;
+        @ApiField(value = "Downloader type. Use aria2next in any letter case", required = true)
         private String type;
+        @ApiField(value = "Full URL of the Aria2Next JSON-RPC endpoint", nullable = true)
         private String endpoint;
+        @ApiField(value = "Aria2Next RPC authentication token", nullable = true)
         private String token;
+        @ApiField("Verify TLS certificates for HTTPS connections")
         private boolean verifySsl;
+        @ApiField("Private-torrent filtering preference stored with the configuration")
         private boolean ignorePrivate;
+        @ApiField("Pause PeerBanHelper monitoring for this downloader")
         private boolean paused;
 
         public static Aria2Next.Config readFromYaml(ConfigurationSection section, String alternativeName) {

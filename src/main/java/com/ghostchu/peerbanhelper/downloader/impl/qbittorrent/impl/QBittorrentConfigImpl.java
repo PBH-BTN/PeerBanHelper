@@ -2,6 +2,7 @@ package com.ghostchu.peerbanhelper.downloader.impl.qbittorrent.impl;
 
 import com.ghostchu.peerbanhelper.downloader.impl.qbittorrent.QBittorrentBasicAuth;
 import com.ghostchu.peerbanhelper.downloader.impl.qbittorrent.QBittorrentConfig;
+import com.ghostchu.peerbanhelper.web.openapi.ApiField;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.bspfsystems.yamlconfiguration.configuration.ConfigurationSection;
@@ -12,17 +13,29 @@ import java.util.Objects;
 @NoArgsConstructor
 @Data
 public final class QBittorrentConfigImpl implements QBittorrentConfig {
+    @ApiField(value = "Downloader type. Use qbittorrent in any letter case", required = true)
     private String type;
+    @ApiField(value = "Display name used to identify the downloader in PeerBanHelper", nullable = true)
     private String name;
+    @ApiField(value = "Base URL of the qBittorrent Web UI, before /api/v2", nullable = true)
     private String endpoint;
+    @ApiField(value = "Username for the downloader Web UI or RPC service", nullable = true)
     private String username;
+    @ApiField(value = "Password for the downloader Web UI or RPC service", nullable = true)
     private String password;
+    @ApiField(value = "API key used in place of the Web UI username and password", nullable = true)
     private String apiKey;
+    @ApiField(value = "HTTP Basic credentials for a reverse proxy. Supply an empty object when unused", required = true)
     private QBittorrentBasicAuth basicAuth;
+    @ApiField("Apply individual new bans when an incremental update is possible")
     private boolean incrementBan;
+    @ApiField("Stored shadow-ban preference for the Enhanced Edition")
     private boolean useShadowBan;
+    @ApiField("Verify TLS certificates for HTTPS connections")
     private boolean verifySsl;
+    @ApiField("Exclude private torrents from monitoring")
     private boolean ignorePrivate;
+    @ApiField("Pause PeerBanHelper monitoring for this downloader")
     private boolean paused;
 
     public static QBittorrentConfigImpl readFromYaml(ConfigurationSection section, String alternativeName) {

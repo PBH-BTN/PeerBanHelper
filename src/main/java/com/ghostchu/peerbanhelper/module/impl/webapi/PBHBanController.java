@@ -20,6 +20,7 @@ import com.ghostchu.peerbanhelper.util.query.PBHPage;
 import com.ghostchu.peerbanhelper.util.query.Pageable;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
 import com.ghostchu.peerbanhelper.wrapper.BakedBanMetadata;
 import com.ghostchu.peerbanhelper.wrapper.PeerAddress;
@@ -76,10 +77,13 @@ public final class PBHBanController extends AbstractFeatureModule {
 
     @Override
     public void onEnable() {
-        webContainer.routes()
-                .get("/api/bans", this::handleBans, Role.USER_READ)
-                .get("/api/bans/logs", this::handleLogs, Role.USER_READ)
-                .get("/api/bans/ranks", this::handleRanks, Role.USER_READ)
+        var routes = webContainer.routes();
+        routes.get("/api/bans", this::handleBans, Role.USER_READ);
+        webContainer.documentedRoutes().get("/api/bans/logs", this::handleLogs, Role.USER_READ,
+                ApiDoc.paged("List ban history", BanLogDTO.class)
+                        .query(ApiDoc.Query.PAGE, ApiDoc.Query.ORDER_BY)
+                        .errors(new ApiDoc.ErrorResponse(400, "Invalid pagination or sorting parameter.", String.class)));
+        routes.get("/api/bans/ranks", this::handleRanks, Role.USER_READ)
                 .delete("/api/bans", this::handleBanDelete, Role.USER_WRITE)
                 .put("/api/bans", this::handleBanAdd, Role.USER_WRITE);
     }
