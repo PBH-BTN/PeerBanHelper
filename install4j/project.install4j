@@ -12,7 +12,8 @@
     </languages>
     <variables>
       <variable name="jarPath" value="../build/libs/PeerBanHelper.jar" />
-      <variable name="librariesPath" value="../build/libraries" />
+      <variable name="distributionLibrariesPath" value="../build/distribution-libs" />
+      <variable name="sqliteNativePlatform" value="linux" overrideWindows="true" valueWindows="windows" overrideMacos="true" valueMacos="mac" />
       <variable name="startupFlagPlatform" value="-XX:-UseBASE64Intrinsics -XX:+UseCompactObjectHeaders -XX:SoftMaxHeapSize=386M -Djdk.attach.allowAttachSelf=true -XX:MaxRAMPercentage=85.0 -XX:+UseG1GC -XX:G1PeriodicGCInterval=60000 -XX:MaxHeapFreeRatio=15 -XX:MinHeapFreeRatio=5 -Xss512k -XX:+UseStringDeduplication -XX:-ShrinkHeapInSteps -Dfile.encoding=UTF-8 -Dpbh.usePlatformConfigLocation=true -Dpbh.release=install4j" overrideWindows="true" valueWindows="-Dsun.net.useExclusiveBind=false -XX:OnError=&quot;scripts\win-error-handler.bat %p&quot; ${compiler:startupFlagPlatform}" overrideMacos="true" valueMacos="-XX:OnError=&quot;scripts/macos-error-handler.sh %p&quot; ${compiler:startupFlagPlatform}" overrideUnix="true" valueUnix="-XX:OnError=&quot;scripts/linux-error-handler.sh %p&quot; ${compiler:startupFlagPlatform}" />
       <variable name="startupFlagPlatformNoGUI" value="-XX:-UseBASE64Intrinsics -XX:+UseCompactObjectHeaders -XX:SoftMaxHeapSize=386M -Djdk.attach.allowAttachSelf=true -XX:MaxRAMPercentage=85.0 -XX:+UseG1GC -XX:G1PeriodicGCInterval=60000 -XX:MaxHeapFreeRatio=15 -XX:MinHeapFreeRatio=5 -Xss512k -XX:+UseStringDeduplication -XX:-ShrinkHeapInSteps -Dfile.encoding=UTF-8 -Dpbh.usePlatformConfigLocation=true -Dpbh.release=install4j" overrideWindows="true" valueWindows="-Dsun.net.useExclusiveBind=false -XX:OnError=&quot;scripts\win-error-handler.bat %p&quot; ${compiler:startupFlagPlatformNoGUI}" overrideMacos="true" valueMacos="-XX:OnError=&quot;scripts/macos-error-handler.sh %p&quot; ${compiler:startupFlagPlatformNoGUI}" overrideUnix="true" valueUnix="-XX:OnError=&quot;scripts/linux-error-handler.sh %p&quot; ${compiler:startupFlagPlatformNoGUI}" />
       <variable name="jvmOptionsFile" value="${LOCALAPPDATA}\PeerBanHelper\java.vmoptions" overrideWindows="true" valueWindows="${LOCALAPPDATA}\PeerBanHelper\java.vmoptions" overrideMacos="true" valueMacos="${user.home}/Library/Application Support/PeerBanHelper" overrideUnix="true" valueUnix="${user.home}/.config/PeerBanHelper" />
@@ -41,7 +42,8 @@
       <mountPoint id="325" root="321" />
     </mountPoints>
     <entries>
-      <dirEntry mountPoint="24" file="${compiler:librariesPath}" entryMode="subdir" subDirectory="libraries" />
+      <dirEntry mountPoint="24" file="${compiler:distributionLibrariesPath}/common" entryMode="subdir" subDirectory="libraries" />
+      <dirEntry mountPoint="24" file="${compiler:distributionLibrariesPath}/natives/${compiler:sqliteNativePlatform}" entryMode="subdir" subDirectory="libraries" />
       <dirEntry mountPoint="24" file="./redistributable" entryMode="subdir" subDirectory="redistributable" />
       <dirEntry mountPoint="24" file="./scripts" overwriteMode="always" overrideOverwriteMode="true" entryMode="subdir" subDirectory="scripts" />
       <variableEntry mountPoint="24" name="jarPath" />

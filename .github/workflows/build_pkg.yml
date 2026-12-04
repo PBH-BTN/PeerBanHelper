@@ -31,7 +31,7 @@ jobs:
           run: |
             mkdir -p pkg/pkg/work-dir/usr/local/lib/peerbanhelper
             mkdir -p pkg/pkg/work-dir/usr/local/var/db/peerbanhelper/
-            mv build/libraries pkg/pkg/work-dir/usr/local/lib/peerbanhelper/
+            sh pkg/stage-libraries.sh freebsd pkg/pkg/work-dir/usr/local/lib/peerbanhelper/libraries
             cp build/libs/PeerBanHelper.jar pkg/pkg/work-dir/usr/local/lib/peerbanhelper/
             (cd pkg/pkg/work-dir/ && find -d * \! -type d) | sort | sed -e "s/.*/\/&/" >> pkg/pkg/pkg-plist
             pkg create -m pkg/pkg/ -r pkg/pkg/work-dir -p pkg/pkg/pkg-plist -o pkg/ 

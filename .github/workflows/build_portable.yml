@@ -24,10 +24,11 @@ jobs:
           mkdir -p pkg/portable/raw
           mkdir -p pkg/portable/nojava
           mkdir -p pkg/portable/java
-          mv build/libraries pkg/portable/PeerBanHelper/
-          cp build/libs/PeerBanHelper.jar pkg/portable/PeerBanHelper/
-          cp install4j/icon.ico pkg/portable/PeerBanHelper/
-          (cd pkg/portable && zip -r raw/PeerBanHelper_${{ env.PBH_VERSION }}.zip PeerBanHelper)
+          sh pkg/stage-libraries.sh universal build/raw/PeerBanHelper/libraries
+          cp build/libs/PeerBanHelper.jar install4j/icon.ico build/raw/PeerBanHelper/
+          (cd build/raw && zip -r "../../pkg/portable/raw/PeerBanHelper_${PBH_VERSION}.zip" PeerBanHelper)
+          sh pkg/stage-libraries.sh windows pkg/portable/PeerBanHelper/libraries
+          cp build/libs/PeerBanHelper.jar install4j/icon.ico pkg/portable/PeerBanHelper/
           cp -r platform-natives/windows-x86_64/libraries pkg/portable/PeerBanHelper/
           mv pkg/portable/*.bat pkg/portable/PeerBanHelper/
           (cd pkg/portable && zip -r nojava/PeerBanHelper_Windows_${{ env.PBH_VERSION }}_Portable_nojava.zip PeerBanHelper)

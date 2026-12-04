@@ -1,1 +1,3 @@
 *.bat text eol=crlf
+pkg/stage-libraries.sh text eol=lf
+test/test-sqlite-package.sh text eol=lf

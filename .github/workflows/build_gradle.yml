@@ -20,6 +20,7 @@ jobs:
           cache-dependency-path: |
             gradle/wrapper/gradle-wrapper.properties
             build.gradle.kts
+            gradle.properties
       - name: Make gradlew executable
         run: chmod +x ./gradlew
       - name: Run tests
@@ -50,6 +51,7 @@ jobs:
           cache-dependency-path: |
             gradle/wrapper/gradle-wrapper.properties
             build.gradle.kts
+            gradle.properties
       - name: Make gradlew executable
         run: chmod +x ./gradlew
       - name: Build with Gradle
@@ -62,8 +64,31 @@ jobs:
           name: gradle-dist
           if-no-files-found: error
           path: |
-            build/libraries
+            build/distribution-libs
             build/libs/*.jar
+  Test_SQLite_Package:
+    needs: Gradle
+    strategy:
+      matrix:
+        include:
+          - { runner: windows-latest, platform: windows }
+          - { runner: macos-latest, platform: mac }
+          - { runner: ubuntu-latest, platform: linux }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: gradle-dist
+          path: build/
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Open and reopen SQLite with the packaged driver
+        shell: bash
+        run: bash test/test-sqlite-package.sh "${{ matrix.platform }}"
+
   Test_Database_Local:
     needs: [ Gradle ]
     runs-on: ubuntu-latest
@@ -87,6 +112,7 @@ jobs:
           sudo apt-get install -y python3-flask 2>&1
       - name: Run test
         run: |
+          sh pkg/stage-libraries.sh linux build/libraries
           chmod +x test/test-db.sh
           test/test-db.sh
         env:
@@ -167,6 +193,7 @@ jobs:
           sudo apt-get install -y python3-flask 2>&1
       - name: Run test
         run: |
+          sh pkg/stage-libraries.sh linux build/libraries
           chmod +x test/test-db.sh
           test/test-db.sh
         env:

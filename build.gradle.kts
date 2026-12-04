@@ -47,7 +47,8 @@ repositories {
 
 val flatlafVersion = "3.8"
 val nettyVersion = "4.2.21.Final"
-val sqliteVersion = "3.54.1.0"
+val sqliteVersion = providers.gradleProperty("sqliteVersion").get()
+val sqlitePlatforms = listOf("windows", "mac", "linux", "freebsd", "android")
 val springVersion = "7.1.0"
 val flywayVersion = "13.13.0"
 val oshiVersion = "7.8.0"
@@ -71,8 +72,10 @@ dependencies {
     implementation("com.github.chris2018998:beecp:5.2.3")
     implementation("org.springframework:spring-tx:${springVersion}")
     implementation("org.springframework:spring-jdbc:${springVersion}")
-    implementation("org.xerial:sqlite-jdbc:${sqliteVersion}")
-    implementation("org.xerial:sqlite-jdbc:${sqliteVersion}:natives-android")
+    implementation("org.xerial:sqlite-jdbc:$sqliteVersion:without-natives")
+    for (platform in sqlitePlatforms) {
+        runtimeOnly("org.xerial:sqlite-jdbc:$sqliteVersion:natives-$platform")
+    }
     implementation("com.h2database:h2:2.3.232")
     implementation("org.postgresql:postgresql:42.7.14")
     implementation("com.mysql:mysql-connector-j:26.10.0") {
@@ -268,13 +271,37 @@ tasks.jar {
     }
 }
 
-// Task to copy dependencies (equivalent to maven-dependency-plugin)
-tasks.register<Copy>("copyDependencies") {
+// Gradle ignores extra files in output directories when checking whether a task is up to date.
+fun Sync.checkForStaleLibraries() {
+    outputs.upToDateWhen { destinationDir.walkTopDown().count { it.isFile } == source.files.size }
+}
+
+tasks.register<Sync>("copyDependencies") {
+    checkForStaleLibraries()
     from(configurations.runtimeClasspath)
     into(layout.buildDirectory.dir("libraries"))
 }
 
-// Make jar depend on copyDependencies
+val distributionLibraries = layout.buildDirectory.dir("distribution-libs")
+val prepareDistributionLibraries = tasks.register<Sync>("prepareDistributionLibraries") {
+    checkForStaleLibraries()
+    from(configurations.runtimeClasspath) {
+        into("common")
+        exclude("sqlite-jdbc-*-natives-*.jar")
+    }
+    for (platform in sqlitePlatforms) {
+        from(configurations.runtimeClasspath) {
+            include("sqlite-jdbc-*-natives-$platform.jar")
+            into("natives/$platform")
+        }
+    }
+    into(distributionLibraries)
+}
+
+tasks.assemble {
+    dependsOn(prepareDistributionLibraries)
+}
+
 tasks.jar {
     dependsOn("copyDependencies")
 }
@@ -301,7 +328,7 @@ gitProperties {
 tasks.register<Exec>("compileInstall4jCI") {
     group = "build"
     description = "Compile install4j installers for CI"
-    dependsOn("jar")
+    dependsOn("jar", prepareDistributionLibraries)
 
     val install4jHome = project.findProperty("install4j.home") as String?
         ?: System.getenv("INSTALL4J_HOME")
@@ -311,14 +338,17 @@ tasks.register<Exec>("compileInstall4jCI") {
         "${install4jHome}/bin/install4jc",
         "--release=${project.version}",
         "-g",
-        "-d", layout.buildDirectory.dir("media").get().asFile.absolutePath,
-        "--var-file=${project.projectDir}/install4j/project.install4j.vmoptions",
-        "-D", "librariesPath=${layout.buildDirectory.dir("libraries").get().asFile.absolutePath}",
+        "-d", layout.buildDirectory.dir("media").get().asFile.absolutePath
+    )
+    val variableFile = file("install4j/project.install4j.vmoptions")
+    if (variableFile.isFile) {
+        args("--var-file=${variableFile.absolutePath}")
+    }
+    args(
+        "-D", "distributionLibrariesPath=${distributionLibraries.get().asFile.absolutePath}",
         "-D", "jarPath=${layout.buildDirectory.file("libs/PeerBanHelper.jar").get().asFile.absolutePath}",
         "install4j/project.install4j"
     )
-
-    isIgnoreExitValue = true
 
     doFirst {
         if (!file(install4jHome).exists()) {
@@ -331,7 +361,7 @@ tasks.register<Exec>("compileInstall4jCI") {
 tasks.register<Exec>("compileInstall4jDev") {
     group = "build"
     description = "Compile install4j installers for development"
-    dependsOn("jar")
+    dependsOn("jar", prepareDistributionLibraries)
 
     val install4jHome = project.findProperty("install4j.home") as String?
         ?: System.getenv("INSTALL4J_HOME")
@@ -342,14 +372,12 @@ tasks.register<Exec>("compileInstall4jDev") {
         "--release=${project.version}",
         "-g",
         "-d", layout.buildDirectory.dir("media").get().asFile.absolutePath,
-        "-D", "librariesPath=${layout.buildDirectory.dir("libraries").get().asFile.absolutePath}",
+        "-D", "distributionLibrariesPath=${distributionLibraries.get().asFile.absolutePath}",
         "-D", "jarPath=${layout.buildDirectory.file("libs/PeerBanHelper.jar").get().asFile.absolutePath}",
         "install4j/project.install4j"
     )
 
     environment("INSTALL4J_JVM_ARGS", "-Xmx5G")
-    isIgnoreExitValue = true
-
     doFirst {
         if (!file(install4jHome).exists()) {
             throw GradleException("Install4j not found at: ${install4jHome}. Please set install4j.home property or INSTALL4J_HOME environment variable.")

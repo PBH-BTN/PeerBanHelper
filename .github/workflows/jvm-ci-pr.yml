@@ -26,6 +26,7 @@ jobs:
           cache-dependency-path: |
             gradle/wrapper/gradle-wrapper.properties
             build.gradle.kts
+            gradle.properties
       - name: Make gradlew executable
         run: chmod +x ./gradlew
       - name: Run tests
@@ -55,6 +56,7 @@ jobs:
           cache-dependency-path: |
             gradle/wrapper/gradle-wrapper.properties
             build.gradle.kts
+            gradle.properties
       - name: Make gradlew executable
         run: chmod +x ./gradlew
       - name: Build with Gradle

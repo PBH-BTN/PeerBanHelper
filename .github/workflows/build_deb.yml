@@ -20,7 +20,7 @@ jobs:
           echo "COMMIT_SHORT_SHA=$calculatedSha" >> $GITHUB_ENV
           sed -i "s/<version>/${{ env.PBH_VERSION }}/g" pkg/deb/DEBIAN/control
           mkdir -p pkg/deb/usr/lib/peerbanhelper
-          mv build/libraries pkg/deb/usr/lib/peerbanhelper/
+          sh pkg/stage-libraries.sh linux pkg/deb/usr/lib/peerbanhelper/libraries
           cp build/libs/PeerBanHelper.jar pkg/deb/usr/lib/peerbanhelper/
           cp src/main/resources/config.yml pkg/deb/etc/peerbanhelper/config.yml
           cp src/main/resources/profile.yml pkg/deb/etc/peerbanhelper/profile.yml
