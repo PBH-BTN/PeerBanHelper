@@ -3,6 +3,7 @@
     <template #extra>
       <a-space v-if="client" size="mini">
         <a-button
+          v-if="client.data?.config && configurableClientTypes.has(client.data.config.type)"
           class="edit-btn"
           shape="circle"
           type="text"
@@ -115,6 +116,7 @@
 import {
   type ClientStatus,
   ClientStatusEnum,
+  configurableClientTypes,
   type Downloader,
   type downloaderConfig
 } from '@/api/model/downloader'
