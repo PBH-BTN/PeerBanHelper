@@ -13,7 +13,9 @@ on:
         default: false
   push:
     paths:
-      - 'src/main/java/com/ghostchu/peerbanhelper/gui/webview/**'
+      - 'src/main/java/com/ghostchu/peerbanhelper/platform/**'
+      - 'src/main/java/com/ghostchu/peerbanhelper/gui/impl/swing/mainwindow/SwingMainWindow.java'
+      - 'src/main/java/com/ghostchu/peerbanhelper/gui/impl/swing/mainwindow/component/WebUITab.java'
       - 'test/webview/**'
       - '.github/workflows/webview.yml'
 permissions:
@@ -68,7 +70,8 @@ jobs:
         shell: bash
         run: |
           mkdir -p build/webview-test
-          javac -d build/webview-test src/main/java/com/ghostchu/peerbanhelper/gui/webview/*.java test/webview/WebViewSmoke.java
+          platform=src/main/java/com/ghostchu/peerbanhelper/platform
+          javac -d build/webview-test "$platform"/types/WebView*.java "$platform"/impl/webview/*.java test/webview/WebViewSmoke.java
           options=(--enable-native-access=ALL-UNNAMED --add-opens=java.desktop/java.awt=ALL-UNNAMED)
           run=()
           case "${RUNNER_OS}" in

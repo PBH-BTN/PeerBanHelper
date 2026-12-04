@@ -1,4 +1,6 @@
-package com.ghostchu.peerbanhelper.gui.webview;
+package com.ghostchu.peerbanhelper.platform.impl.webview;
+
+import com.ghostchu.peerbanhelper.platform.types.WebView;
 
 import javax.swing.SwingUtilities;
 import java.awt.Canvas;
@@ -15,9 +17,8 @@ import java.awt.event.FocusEvent;
 import java.awt.event.HierarchyBoundsAdapter;
 import java.awt.event.HierarchyEvent;
 import java.lang.reflect.Field;
-import java.util.Locale;
 
-public abstract class NativeWebViewCanvas extends Canvas {
+abstract class NativeWebViewCanvas extends Canvas implements WebView {
     record View(Rectangle bounds, Dimension windowSize, boolean visible, boolean dark, String url) {}
 
     private boolean dark;
@@ -26,23 +27,9 @@ public abstract class NativeWebViewCanvas extends Canvas {
     volatile boolean removed;
     volatile boolean terminated;
 
-    private static String platform() {
-        return System.getProperty("os.name").toLowerCase(Locale.ROOT);
-    }
-
-    public static boolean available() {
-        if (java.awt.GraphicsEnvironment.isHeadless()) return false;
-        String arch = System.getProperty("os.arch");
-        if (!arch.equals("amd64") && !arch.equals("x86_64") && !arch.equals("aarch64") && !arch.equals("arm64")) return false;
-        if (platform().startsWith("windows")) return WindowsWebView.availableOnSystem();
-        if (platform().startsWith("mac")) return true;
-        return platform().equals("linux") && LinuxWebView.availableOnDisplay();
-    }
-
-    public static NativeWebViewCanvas create(boolean dark, String url) {
-        if (platform().startsWith("windows")) return new WindowsWebView(dark, url);
-        if (platform().startsWith("mac")) return new MacWebView(dark, url);
-        return new LinuxWebView(dark, url);
+    @Override
+    public Component getComponent() {
+        return this;
     }
 
     NativeWebViewCanvas(boolean dark, String url) {
@@ -92,9 +79,9 @@ public abstract class NativeWebViewCanvas extends Canvas {
         super.removeNotify();
     }
 
-    public void setUrl(String url) { this.url = url; publish(); }
-    public void setDarkMode(boolean dark) { this.dark = dark; publish(); }
-    public boolean isTerminated() { return terminated; }
+    @Override public void setUrl(String url) { this.url = url; publish(); }
+    @Override public void setDarkMode(boolean dark) { this.dark = dark; publish(); }
+    @Override public boolean isTerminated() { return terminated; }
 
     void traverse(boolean backward) {
         EventQueue.invokeLater(() -> {

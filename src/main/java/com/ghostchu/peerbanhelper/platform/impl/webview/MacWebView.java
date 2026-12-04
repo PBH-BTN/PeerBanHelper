@@ -1,4 +1,4 @@
-package com.ghostchu.peerbanhelper.gui.webview;
+package com.ghostchu.peerbanhelper.platform.impl.webview;
 
 import javax.swing.SwingUtilities;
 import java.awt.event.FocusEvent;
@@ -7,7 +7,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
-import static com.ghostchu.peerbanhelper.gui.webview.NativeCalls.*;
+import static com.ghostchu.peerbanhelper.platform.impl.webview.NativeCalls.*;
 import static java.lang.foreign.ValueLayout.*;
 
 final class MacWebView extends NativeWebViewCanvas {

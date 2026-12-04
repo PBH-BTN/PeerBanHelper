@@ -1,4 +1,6 @@
-import com.ghostchu.peerbanhelper.gui.webview.NativeWebViewCanvas;
+import com.ghostchu.peerbanhelper.platform.impl.webview.WebViewFactories;
+import com.ghostchu.peerbanhelper.platform.types.WebView;
+import com.ghostchu.peerbanhelper.platform.types.WebViewFactory;
 import com.sun.net.httpserver.HttpServer;
 
 import javax.swing.*;
@@ -31,7 +33,8 @@ public class WebViewSmoke {
     static JFrame frame;
     static JTabbedPane tabs;
     static JPanel webPanel;
-    static NativeWebViewCanvas web;
+    static WebViewFactory factory;
+    static WebView web;
     static JTextField other;
     static String url;
     static Robot robot;
@@ -46,8 +49,8 @@ public class WebViewSmoke {
     }
 
     static void mount(boolean dark, String path) {
-        web = NativeWebViewCanvas.create(dark, url + path);
-        webPanel.add(web);
+        web = factory.create(dark, url + path);
+        webPanel.add(web.getComponent());
         webPanel.revalidate();
     }
 
@@ -96,7 +99,9 @@ public class WebViewSmoke {
             robot = new Robot();
             robot.setAutoDelay(80);
             SwingUtilities.invokeAndWait(() -> {
-                if (!NativeWebViewCanvas.available()) throw new AssertionError("GUI backend unavailable");
+                factory = System.getProperty("os.name").startsWith("Windows")
+                        ? WebViewFactories.forWindows() : WebViewFactories.forPosix();
+                if (factory == null) throw new AssertionError("GUI backend unavailable");
                 frame = new JFrame("PeerBanHelper WebView acceptance");
                 tabs = new JTabbedPane();
                 other = new JTextField();
@@ -142,15 +147,15 @@ public class WebViewSmoke {
             await("restore selected tab", () -> state.id.equals(id) && state.value.contains("c"));
             SwingUtilities.invokeAndWait(() -> {
                 frame.setVisible(false);
-                webPanel.remove(web);
+                webPanel.remove(web.getComponent());
                 frame.setVisible(true);
                 mount(true, "/restored");
             });
             await("tray lifecycle", () -> state.path.equals("/restored") && state.dark && !state.id.equals(id));
             SwingUtilities.invokeAndWait(() -> {
-                webPanel.remove(web);
+                webPanel.remove(web.getComponent());
                 mount(false, "/cancelled");
-                webPanel.remove(web);
+                webPanel.remove(web.getComponent());
                 mount(false, "/final");
             });
             await("remove while initializing", () -> state.path.equals("/final") && !state.dark);

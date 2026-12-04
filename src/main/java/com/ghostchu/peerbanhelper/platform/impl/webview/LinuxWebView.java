@@ -1,4 +1,4 @@
-package com.ghostchu.peerbanhelper.gui.webview;
+package com.ghostchu.peerbanhelper.platform.impl.webview;
 
 import java.awt.Toolkit;
 import java.awt.event.FocusEvent;
@@ -6,7 +6,7 @@ import java.lang.foreign.*;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import static com.ghostchu.peerbanhelper.gui.webview.NativeCalls.*;
+import static com.ghostchu.peerbanhelper.platform.impl.webview.NativeCalls.*;
 import static java.lang.foreign.ValueLayout.*;
 
 final class LinuxWebView extends NativeWebViewCanvas {

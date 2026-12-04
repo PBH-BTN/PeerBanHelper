@@ -4,7 +4,8 @@ import com.ghostchu.peerbanhelper.Main;
 import com.ghostchu.peerbanhelper.event.gui.PBHLookAndFeelNeedReloadEvent;
 import com.ghostchu.peerbanhelper.gui.PBHGuiBridge;
 import com.ghostchu.peerbanhelper.gui.impl.swing.mainwindow.SwingMainWindow;
-import com.ghostchu.peerbanhelper.gui.webview.NativeWebViewCanvas;
+import com.ghostchu.peerbanhelper.platform.types.WebView;
+import com.ghostchu.peerbanhelper.platform.types.WebViewFactory;
 import com.ghostchu.peerbanhelper.text.Lang;
 import com.ghostchu.peerbanhelper.util.SharedObject;
 import com.google.common.eventbus.Subscribe;
@@ -17,11 +18,13 @@ import static com.ghostchu.peerbanhelper.text.TextManager.tlUI;
 public class WebUITab implements WindowTab {
     private final SwingMainWindow parent;
     private final JPanel webuiPanel;
-    private NativeWebViewCanvas webBrowser;
+    private final WebViewFactory factory;
+    private WebView webBrowser;
     private PBHGuiBridge bridge;
 
-    public WebUITab(SwingMainWindow parent) {
+    public WebUITab(SwingMainWindow parent, WebViewFactory factory) {
         this.parent = parent;
+        this.factory = factory;
         this.webuiPanel = new JPanel(new BorderLayout());
         parent.getTabbedPane().addTab(tlUI(Lang.GUI_TABBED_WEBUI), webuiPanel);
         Main.getEventBus().register(this);
@@ -47,8 +50,8 @@ public class WebUITab implements WindowTab {
     private void ensureBrowser() {
         if (parent.isVisible() && (webBrowser == null || webBrowser.isTerminated())) {
             unregisterBrowser();
-            webBrowser = NativeWebViewCanvas.create(parent.getSwingGUI().isDarkMode(), getBrowserUrl());
-            webuiPanel.add(webBrowser, BorderLayout.CENTER);
+            webBrowser = factory.create(parent.getSwingGUI().isDarkMode(), getBrowserUrl());
+            webuiPanel.add(webBrowser.getComponent(), BorderLayout.CENTER);
             webuiPanel.revalidate();
             webuiPanel.repaint();
         }
@@ -56,7 +59,7 @@ public class WebUITab implements WindowTab {
 
     private void unregisterBrowser() {
         if (webBrowser != null) {
-            webuiPanel.remove(webBrowser);
+            webuiPanel.remove(webBrowser.getComponent());
             webBrowser = null;
             webuiPanel.revalidate();
             webuiPanel.repaint();

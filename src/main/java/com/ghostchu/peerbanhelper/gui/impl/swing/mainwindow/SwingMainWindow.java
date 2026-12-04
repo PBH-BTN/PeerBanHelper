@@ -6,8 +6,6 @@ import com.ghostchu.peerbanhelper.event.program.webserver.WebServerStartedEvent;
 import com.ghostchu.peerbanhelper.gui.PBHGuiBridge;
 import com.ghostchu.peerbanhelper.gui.impl.swing.SwingGuiImpl;
 import com.ghostchu.peerbanhelper.gui.impl.swing.mainwindow.component.*;
-import com.ghostchu.peerbanhelper.gui.webview.NativeWebViewCanvas;
-import com.ghostchu.peerbanhelper.util.SystemInfoProviderWrapper;
 import com.google.common.eventbus.Subscribe;
 import io.sentry.Sentry;
 import lombok.Getter;
@@ -76,7 +74,6 @@ public final class SwingMainWindow extends JFrame {
                 Sentry.captureException(e);
             }
         }
-        //this.webuiTab = new WebUITab(this);
         Main.getEventBus().register(this);
 
     }
@@ -85,13 +82,10 @@ public final class SwingMainWindow extends JFrame {
         tabs.add(new LogsTab(this));
         if (ExternalSwitch.parseBoolean("pbh.swingui.webuiTab", true)) {
             try {
-                boolean isWindows = System.getProperty("os.name").toLowerCase(Locale.ROOT).startsWith("windows");
-                boolean supported = !isWindows || SystemInfoProviderWrapper.find()
-                        .map(provider -> provider.getOperatingSystem().getVersionInfo().getBuildNumber())
-                        .map(build -> Long.parseLong(build) > 14393)
-                        .orElse(false);
-                if (supported && NativeWebViewCanvas.available()) {
-                    tabs.add(new WebUITab(this));
+                var platform = Main.getPlatform();
+                var factory = platform == null ? null : platform.getWebViewFactory();
+                if (factory != null) {
+                    tabs.add(new WebUITab(this, factory));
                 }
             } catch (RuntimeException e) {
                 log.error("Unable to create WebUITab", e);
@@ -149,7 +143,6 @@ public final class SwingMainWindow extends JFrame {
     @Override
     public void dispose() {
         Main.getEventBus().unregister(this);
-        //this.webuiTab.close();
         super.dispose();
     }
 

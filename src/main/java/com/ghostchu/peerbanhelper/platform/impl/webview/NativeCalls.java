@@ -1,4 +1,4 @@
-package com.ghostchu.peerbanhelper.gui.webview;
+package com.ghostchu.peerbanhelper.platform.impl.webview;
 
 import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
