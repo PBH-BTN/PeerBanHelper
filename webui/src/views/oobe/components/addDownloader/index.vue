@@ -27,7 +27,7 @@
               <a-option :value="ClientTypeEnum.Deluge">Deluge</a-option>
               <a-option :value="ClientTypeEnum.BitComet">BitComet</a-option>
               <a-option :value="ClientTypeEnum.Aria2Next">Aria2-Next</a-option>
-              <a-option :value="ClientTypeEnum.Transmission">Transmission</a-option>
+              <!--<a-option :value="ClientTypeEnum.Transmission">Transmission</a-option>-->
             </a-select>
             <template v-if="config.downloader.config.type === ClientTypeEnum.BiglyBT" #extra>
               <i18n-t keypath="page.dashboard.editModal.biglybt">
@@ -78,7 +78,7 @@ import scanDownloaderModal from './scanDownloaderModal.vue'
 
 const qbittorrentForm = defineAsyncComponent(() => import('@/components/forms/qbittorrent.vue'))
 const qbittorrentEEForm = defineAsyncComponent(() => import('@/components/forms/qbittorrentee.vue'))
-const transmissionForm = defineAsyncComponent(() => import('@/components/forms/transmission.vue'))
+//const transmissionForm = defineAsyncComponent(() => import('@/components/forms/transmission.vue'))
 const biglybtForm = defineAsyncComponent(() => import('@/components/forms/biglybt.vue'))
 const delugeForm = defineAsyncComponent(() => import('@/components/forms/deluge.vue'))
 const bitCometForm = defineAsyncComponent(() => import('@/components/forms/bitcomet.vue'))
@@ -87,7 +87,7 @@ const aria2NextForm = defineAsyncComponent(() => import('@/components/forms/aria
 const formMap = {
   [ClientTypeEnum.qBittorrent]: qbittorrentForm,
   [ClientTypeEnum.qBittorrentEE]: qbittorrentEEForm,
-  [ClientTypeEnum.Transmission]: transmissionForm,
+  //[ClientTypeEnum.Transmission]: transmissionForm,
   [ClientTypeEnum.BiglyBT]: biglybtForm,
   [ClientTypeEnum.Deluge]: delugeForm,
   [ClientTypeEnum.BitComet]: bitCometForm,
