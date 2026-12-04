@@ -72,7 +72,7 @@ public class PBHPluginController extends AbstractFeatureModule {
                         case "delete" -> pluginManager.deletePlugin(id);
                         default -> throw new IllegalArgumentException("Unknown plugin operation: " + dto.getAction());
                     };
-                    var wrapper = pluginManager.getPlugin(id);
+                    var wrapper = pluginManager.getPlugin("load".equals(dto.getAction()) ? (String) value : id);
                     var failure = wrapper == null ? null : wrapper.getFailedException();
                     result.add(new PluginOperateResultDTO(id, value, failure == null
                             ? tl(locale(context), Lang.WEBAPI_PLUGIN_OPERATION_COMPLETED)

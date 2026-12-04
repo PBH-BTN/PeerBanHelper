@@ -99,18 +99,23 @@ public class PBHSpringPluginManager extends SpringPluginManager {
 
     @Override
     public synchronized void startPlugins() {
-        Set<String> failures = new HashSet<>();
-        for (var plugin : List.copyOf(resolvedPlugins)) {
-            if (!plugin.getPluginState().isDisabled()) startPlugin(plugin.getPluginId(), failures);
-        }
+        startWithDependencies(resolvedPlugins.stream().filter(plugin -> !plugin.getPluginState().isDisabled())
+                .map(PluginWrapper::getPluginId).toList());
     }
 
     @Override
     public synchronized PluginState startPlugin(String id) {
-        return startPlugin(id, new HashSet<>());
+        startWithDependencies(List.of(id));
+        return getPlugin(id).getPluginState();
     }
 
-    private PluginState startPlugin(String id, Set<String> failures) {
+    private void startWithDependencies(List<String> ids) {
+        var failures = new HashSet<String>();
+        var deferred = new LinkedHashSet<>(ids);
+        while (!deferred.isEmpty()) startPlugin(deferred.removeFirst(), failures, deferred);
+    }
+
+    private PluginState startPlugin(String id, Set<String> failures, Set<String> deferred) {
         checkPluginId(id);
         var plugin = getPlugin(id);
         var before = plugin.getPluginState();
@@ -120,10 +125,15 @@ public class PBHSpringPluginManager extends SpringPluginManager {
         try {
             for (var dependency : plugin.getDescriptor().getDependencies()) {
                 var required = getPlugin(dependency.getPluginId());
-                if (dependency.isOptional() && (required == null || starting.contains(dependency.getPluginId())
-                        || required.getPluginState().isDisabled())) continue;
+                if (dependency.isOptional()) {
+                    if (required == null || required.getPluginState().isDisabled()) continue;
+                    if (needsStartingPlugin(required, new HashSet<>())) {
+                        deferred.add(required.getPluginId());
+                        continue;
+                    }
+                }
                 if (required == null || required.getPluginState().isDisabled()
-                        || !startPlugin(dependency.getPluginId(), failures).isStarted()) {
+                        || !startPlugin(dependency.getPluginId(), failures, deferred).isStarted()) {
                     if (!dependency.isOptional()) throw new PluginRuntimeException("Dependency {} is not running", dependency.getPluginId());
                 }
             }
@@ -143,8 +153,8 @@ public class PBHSpringPluginManager extends SpringPluginManager {
             activation.display = PluginDisplay.capture(entry);
             plugin.setPluginState(PluginState.STARTED);
             plugin.setFailedException(null);
-            startedPlugins.add(plugin);
             activation.scope.activate();
+            startedPlugins.add(plugin);
             log.info("Started plugin {}", getPluginLabel(id));
         } catch (Exception | LinkageError | AssertionError e) {
             failures.add(id);
@@ -157,6 +167,17 @@ public class PBHSpringPluginManager extends SpringPluginManager {
         }
         firePluginStateEvent(new PluginStateEvent(this, plugin, before));
         return plugin.getPluginState();
+    }
+
+    private boolean needsStartingPlugin(PluginWrapper plugin, Set<String> visited) {
+        if (starting.contains(plugin.getPluginId())) return true;
+        if (plugin.getPluginState().isStarted() || !visited.add(plugin.getPluginId())) return false;
+        for (var dependency : plugin.getDescriptor().getDependencies()) {
+            if (dependency.isOptional()) continue;
+            var required = getPlugin(dependency.getPluginId());
+            if (required != null && needsStartingPlugin(required, visited)) return true;
+        }
+        return false;
     }
 
     private void registerExtensions(PluginWrapper plugin, AnnotationConfigApplicationContext context)
@@ -277,7 +298,16 @@ public class PBHSpringPluginManager extends SpringPluginManager {
 
     @Override
     public synchronized void unloadPlugins() {
-        for (var plugin : getPlugins()) unloadPlugin(plugin.getPluginId());
+        RuntimeException failure = null;
+        for (var plugin : getPlugins()) {
+            try {
+                unloadPlugin(plugin.getPluginId());
+            } catch (RuntimeException e) {
+                if (failure == null) failure = e;
+                else if (failure != e) failure.addSuppressed(e);
+            }
+        }
+        if (failure != null) throw failure;
     }
 
     private static final class Activation {

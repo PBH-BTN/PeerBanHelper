@@ -12,6 +12,7 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,10 +20,15 @@ import java.util.Map;
 @Slf4j
 @Component
 public final class ModuleManagerImpl implements ModuleManager {
+    // Constructors can register work before Spring hands the module instance to this manager.
+    private static final Map<ClassLoader, PluginModuleScope> PLUGIN_SCOPES = Collections.synchronizedMap(new IdentityHashMap<>());
     private final List<FeatureModule> modules = new ArrayList<>();
-    private final Map<ClassLoader, PluginModuleScope> pluginScopes = new IdentityHashMap<>();
     @Autowired
     private ApplicationContext context;
+
+    static PluginModuleScope scopeFor(ClassLoader loader) {
+        return PLUGIN_SCOPES.get(loader);
+    }
 
     /**
      * 注册一个功能模块并启用它
@@ -54,7 +60,7 @@ public final class ModuleManagerImpl implements ModuleManager {
         synchronized (modules) {
             var loader = module.getClass().getClassLoader();
             if (loader instanceof PluginClassLoader) {
-                var scope = pluginScopes.get(loader);
+                var scope = PLUGIN_SCOPES.get(loader);
                 if (scope == null || scope.isClosing()) {
                     throw new IllegalStateException("Plugin is not accepting modules: " + module.getClass().getName());
                 }
@@ -122,10 +128,18 @@ public final class ModuleManagerImpl implements ModuleManager {
         }
     }
 
+    public void unregisterHostModules() {
+        synchronized (modules) {
+            // Plugin teardown owns these modules, including those still draining at shutdown.
+            modules.stream().filter(module -> !PLUGIN_SCOPES.containsKey(module.getClass().getClassLoader())).toList()
+                    .forEach(this::unregister);
+        }
+    }
+
     public PluginModuleScope openPluginScope(ClassLoader loader) {
         synchronized (modules) {
             var scope = new PluginModuleScope();
-            if (pluginScopes.putIfAbsent(loader, scope) != null) {
+            if (PLUGIN_SCOPES.putIfAbsent(loader, scope) != null) {
                 throw new IllegalStateException("Plugin module scope is already open");
             }
             return scope;
@@ -135,7 +149,8 @@ public final class ModuleManagerImpl implements ModuleManager {
     public void removePluginModules(ClassLoader loader) {
         synchronized (modules) {
             var owned = modules.stream().filter(m -> m.getClass().getClassLoader() == loader).toList();
-            pluginScopes.remove(loader);
+            var scope = PLUGIN_SCOPES.remove(loader);
+            if (scope != null) scope.cancelScheduledTasks();
             modules.removeAll(owned);
             IllegalStateException failure = null;
             for (var module : owned.reversed()) {
@@ -152,7 +167,7 @@ public final class ModuleManagerImpl implements ModuleManager {
     }
 
     private boolean isAvailable(FeatureModule module) {
-        var scope = pluginScopes.get(module.getClass().getClassLoader());
+        var scope = PLUGIN_SCOPES.get(module.getClass().getClassLoader());
         return (scope == null || scope.isActive()) && module.getModuleStatus().getType() == ModuleStatusType.ENABLED;
     }
 
@@ -167,7 +182,7 @@ public final class ModuleManagerImpl implements ModuleManager {
     public <T extends FeatureModule> List<ModuleInvocation<T>> getInvocations(Class<T> type) {
         synchronized (modules) {
             return modules.stream().filter(type::isInstance).map(type::cast).filter(this::isAvailable)
-                    .map(m -> new ModuleInvocation<>(m, m.getName(), pluginScopes.get(m.getClass().getClassLoader())))
+                    .map(m -> new ModuleInvocation<>(m, m.getName(), PLUGIN_SCOPES.get(m.getClass().getClassLoader())))
                     .toList();
         }
     }
@@ -176,7 +191,7 @@ public final class ModuleManagerImpl implements ModuleManager {
     public void reloadModuleStates() {
         synchronized (modules) {
             for (FeatureModule module : List.copyOf(modules)) {
-                var scope = pluginScopes.get(module.getClass().getClassLoader());
+                var scope = PLUGIN_SCOPES.get(module.getClass().getClassLoader());
                 if (scope != null && !scope.isActive()) continue;
                 try {
                     if (module.shouldModuleEnabled()) {

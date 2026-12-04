@@ -17,6 +17,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.bspfsystems.yamlconfiguration.configuration.ConfigurationSection;
 import org.bspfsystems.yamlconfiguration.file.YamlConfiguration;
 import org.jetbrains.annotations.NotNull;
+import org.pf4j.PluginClassLoader;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -45,7 +46,7 @@ public abstract class AbstractFeatureModule implements FeatureModule {
     @Autowired
     JavalinWebContainer javalinWebContainer;
     private final List<ScheduledFuture<?>> scheduledTasks = new ArrayList<>();
-    private PluginModuleScope pluginScope;
+    private volatile PluginModuleScope pluginScope = ModuleManagerImpl.scopeFor(getClass().getClassLoader());
 
     void bindPluginScope(PluginModuleScope pluginScope) {
         this.pluginScope = pluginScope;
@@ -125,13 +126,17 @@ public abstract class AbstractFeatureModule implements FeatureModule {
      * @return ScheduledFuture 对象
      */
     protected ScheduledFuture<?> registerScheduledTask(Runnable task, long initialDelay, long period, TimeUnit unit) {
-        var scope = pluginScope;
-        Runnable callback = scope == null ? task : () -> scope.invoke(task);
-        ScheduledFuture<?> future = CommonUtil.getScheduler().scheduleWithFixedDelay(callback, initialDelay, period, unit);
         synchronized (scheduledTasks) {
+            var scope = pluginScope;
+            if (scope == null && getClass().getClassLoader() instanceof PluginClassLoader) {
+                throw new IllegalStateException("Cannot schedule work outside a plugin activation");
+            }
+            var future = scope == null
+                    ? CommonUtil.getScheduler().scheduleWithFixedDelay(task, initialDelay, period, unit)
+                    : scope.schedule(this, task, initialDelay, period, unit);
             scheduledTasks.add(future);
+            return future;
         }
-        return future;
     }
 
     /**
@@ -171,6 +176,7 @@ public abstract class AbstractFeatureModule implements FeatureModule {
         register = true;
         try {
             onEnable();
+            if (pluginScope != null) pluginScope.startEnabledTasks();
         } catch (RuntimeException | Error failure) {
             try {
                 disable();

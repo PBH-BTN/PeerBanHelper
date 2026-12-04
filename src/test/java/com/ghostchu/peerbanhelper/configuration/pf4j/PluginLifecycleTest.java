@@ -1,6 +1,7 @@
 package com.ghostchu.peerbanhelper.configuration.pf4j;
 
 import com.ghostchu.peerbanhelper.DownloaderServerImpl;
+import com.ghostchu.peerbanhelper.Main;
 import com.ghostchu.peerbanhelper.PeerBanHelper;
 import com.ghostchu.peerbanhelper.alert.AlertManager;
 import com.ghostchu.peerbanhelper.banpipeline.PipelineTask;
@@ -9,30 +10,49 @@ import com.ghostchu.peerbanhelper.banpipeline.data.FetchedPeersBatch;
 import com.ghostchu.peerbanhelper.banpipeline.organ.RunCheckModuleOrgan;
 import com.ghostchu.peerbanhelper.bittorrent.peer.Peer;
 import com.ghostchu.peerbanhelper.bittorrent.torrent.Torrent;
+import com.ghostchu.peerbanhelper.configuration.pf4j.fixture.TimerModule;
+import com.ghostchu.peerbanhelper.databasent.DatabaseDriver;
 import com.ghostchu.peerbanhelper.downloader.Downloader;
+import com.ghostchu.peerbanhelper.downloader.DownloaderManager;
 import com.ghostchu.peerbanhelper.module.*;
+import com.ghostchu.peerbanhelper.module.impl.webapi.PBHPluginController;
+import com.ghostchu.peerbanhelper.util.CommonUtil;
+import com.ghostchu.peerbanhelper.util.ipdb.IPDBManager;
 import com.ghostchu.peerbanhelper.util.rule.ModuleMatchCache;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
+import com.ghostchu.peerbanhelper.web.Role;
+import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
 import com.ghostchu.peerbanhelper.wrapper.PeerAddress;
 import inet.ipaddr.IPAddressString;
 import inet.ipaddr.format.util.DualIPv4v6Tries;
+import io.javalin.config.RoutesConfig;
+import io.javalin.http.Context;
+import io.javalin.http.Handler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
 import org.pf4j.PluginState;
+import org.springframework.beans.DirectFieldAccessor;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 
@@ -185,6 +205,164 @@ class PluginLifecycleTest {
         descriptor("absent", "plugin.description", "Newly installed dependency");
         manager.loadPlugin(plugins.resolve("absent.jar"));
         assertEquals(PluginState.STARTED, manager.startPlugin("missing"));
+    }
+
+    @Test
+    void loadResponseReportsDescriptorFailureForRequestedFilename() throws Exception {
+        descriptor("missing", "plugin.dependencies", "absent");
+        var web = host.getBean(JavalinWebContainer.class);
+        var routes = mock(RoutesConfig.class, RETURNS_SELF);
+        when(web.routes()).thenReturn(routes);
+        host.getAutowireCapableBeanFactory().createBean(PBHPluginController.class).onEnable();
+        var handler = ArgumentCaptor.forClass(Handler.class);
+        verify(routes).post(eq("/api/plugins/operate"), handler.capture(), eq(Role.USER_WRITE));
+        var ctx = mock(Context.class);
+        when(ctx.bodyAsClass(PBHPluginController.OperatePluginDTO.class))
+                .thenReturn(new PBHPluginController.OperatePluginDTO("load", List.of("missing.jar")));
+        try (var main = mockStatic(Main.class, CALLS_REAL_METHODS)) {
+            main.when(Main::getPluginDirectory).thenReturn(plugins.toFile());
+            handler.getValue().handle(ctx);
+        }
+        var response = ArgumentCaptor.forClass(StdResp.class);
+        verify(ctx).json(response.capture());
+        var row = (PBHPluginController.PluginOperateResultDTO) ((List<?>) response.getValue().data()).getFirst();
+        assertEquals("missing.jar", row.getPluginId());
+        assertEquals("missing", row.getValue());
+        assertTrue(row.getMessage().contains("Unresolved dependencies for missing"));
+    }
+
+    @Test
+    void optionalDependencyCanRequireThePluginBeingStarted() throws IOException {
+        descriptor("base", "plugin.dependencies", "downstream?,ordinary?");
+        descriptor("downstream", "plugin.dependencies", "middle");
+        descriptor("middle", "plugin.dependencies", "base");
+        descriptor("ordinary", "plugin.description", "Independent optional dependency");
+        manager.loadPlugins();
+        assertEquals(PluginState.STARTED, manager.startPlugin("base"));
+        var order = manager.getStartedPlugins().stream().map(p -> p.getPluginId()).toList();
+        assertEquals(List.of("ordinary", "base", "middle", "downstream"), order);
+        manager.stopPlugins();
+        manager.startPlugins();
+        for (String id : order) {
+            assertEquals(PluginState.STARTED, manager.getPlugin(id).getPluginState(), id);
+            assertNull(manager.getPlugin(id).getFailedException());
+        }
+    }
+
+    @Test
+    void earlyTimersRunAfterActivationAndStopWaitsForThem() throws Exception {
+        var entered = new CountDownLatch(3);
+        var release = new CountDownLatch(1);
+        var timers = new ConcurrentHashMap<String, ScheduledFuture<?>>();
+        loadTimerPlugin((stage, future) -> {
+            if (future != null) {
+                timers.put(stage, future);
+                return;
+            }
+            entered.countDown();
+            if (!stage.equals("constructor")) return;
+            try {
+                assertTrue(release.await(15, TimeUnit.SECONDS));
+            } catch (InterruptedException e) {
+                throw new AssertionError(e);
+            }
+        });
+        doAnswer(call -> {
+            call.callRealMethod();
+            assertEquals(3, timers.size());
+            assertThrows(TimeoutException.class, () -> timers.get("enable").get(100, TimeUnit.MILLISECONDS));
+            assertEquals(3, entered.getCount(), "A startup timer ran before activation");
+            return null;
+        }).when(modules).register(any(FeatureModule.class), anyString());
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            assertEquals(PluginState.STARTED, manager.startPlugin("timer"));
+            try {
+                assertTrue(entered.await(5, TimeUnit.SECONDS), "Zero-delay timers lost their first run");
+                var stop = executor.submit(() -> manager.stopPlugin("timer"));
+                assertThrows(TimeoutException.class, () -> stop.get(100, TimeUnit.MILLISECONDS));
+                release.countDown();
+                assertEquals(PluginState.STOPPED, stop.get(5, TimeUnit.SECONDS));
+                assertTrue(timers.values().stream().allMatch(ScheduledFuture::isCancelled));
+            } finally {
+                release.countDown();
+            }
+        }
+    }
+
+    @Test
+    void shutdownKeepsBusyPluginAndClosesHostResources() throws Exception {
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        loadTimerPlugin((stage, future) -> {
+            if (future == null && stage.equals("constructor")) {
+                entered.countDown();
+                try {
+                    assertTrue(release.await(30, TimeUnit.SECONDS));
+                } catch (InterruptedException e) {
+                    throw new AssertionError(e);
+                }
+            }
+        });
+        manager.loadPlugin(plugins.resolve("demo.jar"));
+        manager.startPlugins();
+        try {
+            assertTrue(entered.await(5, TimeUnit.SECONDS));
+            var timerModule = (AbstractFeatureModule) modules.getModules().stream()
+                    .filter(module -> module.getName().equals("timer")).findFirst().orElseThrow();
+            var server = mock(PeerBanHelper.class, CALLS_REAL_METHODS);
+            var fields = new DirectFieldAccessor(server);
+            var downloaders = mock(DownloaderManager.class);
+            var database = mock(DatabaseDriver.class);
+            var ipdb = mock(IPDBManager.class);
+            fields.setPropertyValue("downloaderServer", mock(DownloaderServerImpl.class));
+            fields.setPropertyValue("pluginManager", manager);
+            fields.setPropertyValue("moduleManager", modules);
+            fields.setPropertyValue("downloaderManager", downloaders);
+            fields.setPropertyValue("databaseDriver", database);
+            fields.setPropertyValue("iPDBManager", ipdb);
+            var scheduler = mock(ScheduledExecutorService.class);
+            try (var common = mockStatic(CommonUtil.class)) {
+                common.when(CommonUtil::getScheduler).thenReturn(scheduler);
+                server.shutdown();
+            }
+            verify(scheduler).shutdown();
+            verify(downloaders).close();
+            verify(database).close();
+            verify(ipdb).close();
+            assertNull(manager.getPlugin(DEMO));
+            assertEquals(PluginState.STARTED, manager.getPlugin("timer").getPluginState());
+            assertTrue(timerModule.isRegister());
+        } finally {
+            release.countDown();
+        }
+        assertTrue(manager.unloadPlugin("timer"));
+    }
+
+    @Test
+    void registrationFailureCancelsConstructorTimer() throws IOException {
+        var timers = new ConcurrentHashMap<String, ScheduledFuture<?>>();
+        loadTimerPlugin(timers::put);
+        doThrow(new IllegalStateException("before binding")).when(modules).register(any(FeatureModule.class), anyString());
+        assertEquals(PluginState.FAILED, manager.startPlugin("timer"));
+        assertTrue(timers.get("constructor").isCancelled());
+        assertTrue(timers.get("postConstruct").isCancelled());
+    }
+
+    private void loadTimerPlugin(BiConsumer<String, ScheduledFuture<?>> observer) throws IOException {
+        host.getBeanFactory().registerSingleton("timerObserver", observer);
+        var path = plugins.resolve("timer.jar");
+        var name = TimerModule.class.getName();
+        var resource = name.replace('.', '/') + ".class";
+        try (var jar = new JarOutputStream(Files.newOutputStream(path));
+             var bytes = TimerModule.class.getClassLoader().getResourceAsStream(resource)) {
+            jar.putNextEntry(new JarEntry(resource));
+            bytes.transferTo(jar);
+            jar.putNextEntry(new JarEntry("META-INF/extensions.idx"));
+            jar.write(name.getBytes(StandardCharsets.UTF_8));
+            jar.putNextEntry(new JarEntry("plugin.properties"));
+            jar.write("plugin.id=timer\nplugin.version=1.0.0\n".getBytes(StandardCharsets.UTF_8));
+        }
+        manager.loadPlugin(path);
     }
 
     private void descriptor(String id, String key, String value) throws IOException {

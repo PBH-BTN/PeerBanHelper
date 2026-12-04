@@ -11,7 +11,7 @@ import com.ghostchu.peerbanhelper.event.program.webserver.WebServerStartedEvent;
 import com.ghostchu.peerbanhelper.exchange.ExchangeMap;
 import com.ghostchu.peerbanhelper.gui.TaskbarState;
 import com.ghostchu.peerbanhelper.module.FeatureModule;
-import com.ghostchu.peerbanhelper.module.ModuleManager;
+import com.ghostchu.peerbanhelper.module.ModuleManagerImpl;
 import com.ghostchu.peerbanhelper.module.impl.monitor.ActiveMonitoringModule;
 import com.ghostchu.peerbanhelper.module.impl.monitor.PeerRecordingServiceModule;
 import com.ghostchu.peerbanhelper.module.impl.monitor.SessionAnalyseServiceModule;
@@ -57,7 +57,7 @@ public class PeerBanHelper implements Reloadable {
     @Getter
     private int httpdPort;
     @Autowired
-    private ModuleManager moduleManager;
+    private ModuleManagerImpl moduleManager;
     @Autowired
     private PBHSpringPluginManager pluginManager;
     @Autowired
@@ -198,10 +198,20 @@ public class PeerBanHelper implements Reloadable {
         // place some clean code here
         downloaderServer.close();
         synchronized (pluginManager) {
-            pluginManager.stopPlugins();
-            pluginManager.unloadPlugins();
+            try {
+                pluginManager.stopPlugins();
+            } catch (RuntimeException e) {
+                log.warn("Unable to stop all plugins during shutdown", e);
+                Sentry.captureException(e);
+            }
+            try {
+                pluginManager.unloadPlugins();
+            } catch (RuntimeException e) {
+                log.warn("Unable to unload all plugins during shutdown", e);
+                Sentry.captureException(e);
+            }
         }
-        moduleManager.unregisterAll();
+        moduleManager.unregisterHostModules();
         CommonUtil.getScheduler().shutdown();
         if (btnNetwork != null) {
             try {
