@@ -15,7 +15,9 @@ jobs:
       - id: java_info
         uses: YunaBraska/java-info-action@main
       - name: Install dependencies
-        run: sudo apt-get install cifs-utils python3 python3-pip
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cifs-utils python3 python3-pip
       - name: Copy files
         run: |
           mkdir -p ~/toolkit-cache
