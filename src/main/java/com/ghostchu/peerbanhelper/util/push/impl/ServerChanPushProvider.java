@@ -9,6 +9,7 @@ import com.google.gson.JsonObject;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import okhttp3.HttpUrl;
 import okhttp3.MediaType;
 import okhttp3.Request;
 import okhttp3.RequestBody;
@@ -18,8 +19,13 @@ import org.bspfsystems.yamlconfiguration.file.YamlConfiguration;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public final class ServerChanPushProvider extends AbstractPushProvider {
+
+    private static final Pattern MAX_SENDKEY_PATTERN = Pattern.compile("^scx-([1-9][0-9]{0,19})-(.+)$");
+    private static final Pattern SC3_SENDKEY_PATTERN = Pattern.compile("^sctp(\\d+)t");
 
     private final Config config;
     private final String name;
@@ -74,8 +80,39 @@ public final class ServerChanPushProvider extends AbstractPushProvider {
         return new ServerChanPushProvider(name, config, httpUtil);
     }
 
+    static String resolveEndpointUrl(String sendKey) {
+        if (sendKey == null) {
+            throw new IllegalArgumentException("ServerChan SendKey must not be empty");
+        }
+        String trimmed = sendKey.trim();
+        if (trimmed.isEmpty()) {
+            throw new IllegalArgumentException("ServerChan SendKey must not be empty");
+        }
+        if (trimmed.startsWith("scx-")) {
+            Matcher matcher = MAX_SENDKEY_PATTERN.matcher(trimmed);
+            if (!matcher.matches()) {
+                throw new IllegalArgumentException("Invalid ServerChan Max SendKey format");
+            }
+            return "https://" + matcher.group(1) + ".max.ft07.com/" + trimmed + ".send";
+        }
+        if (trimmed.startsWith("sctp")) {
+            Matcher matcher = SC3_SENDKEY_PATTERN.matcher(trimmed);
+            if (!matcher.find()) {
+                throw new IllegalArgumentException("Invalid ServerChan 3 SendKey format");
+            }
+            return "https://" + matcher.group(1) + ".push.ft07.com/send/" + trimmed + ".send";
+        }
+        return "https://sctapi.ftqq.com/" + trimmed + ".send";
+    }
+
     @Override
     public boolean push(String title, String content, AlertLevel level) {
+        String endpointUrl = resolveEndpointUrl(config.getSendKey());
+        HttpUrl parsedUrl = HttpUrl.parse(endpointUrl);
+        if (parsedUrl == null) {
+            throw new IllegalArgumentException("Invalid ServerChan SendKey format");
+        }
+
         Map<String, Object> map = new HashMap<>();
         map.put("title", title);
         map.put("desp", content);
@@ -93,17 +130,27 @@ public final class ServerChanPushProvider extends AbstractPushProvider {
         );
 
         Request request = new Request.Builder()
-                .url("https://sctapi.ftqq.com/" + config.getSendKey() + ".send")
+                .url(parsedUrl)
                 .post(requestBody)
                 .header("Content-Type", "application/json")
                 .build();
 
         try (Response response = httpUtil.newBuilder().build().newCall(request).execute()) {
             if (!response.isSuccessful()) {
-                String responseBody = response.body().string();
-                ServerChanResponse scr = JsonUtil.getGson().fromJson(responseBody, ServerChanResponse.class);
-                throw new IllegalStateException("HTTP Failed while sending push messages to ServerChan: " + scr.getMessage());
+                String responseBody = response.body() != null ? response.body().string() : "";
+                ServerChanResponse scr = null;
+                try {
+                    scr = JsonUtil.getGson().fromJson(responseBody, ServerChanResponse.class);
+                } catch (Exception ignored) {
+                    // Fall back to HTTP status code when response body is not valid JSON
+                }
+                String errorDetail = (scr != null && scr.getMessage() != null && !scr.getMessage().isBlank())
+                        ? scr.getMessage()
+                        : "HTTP " + response.code();
+                throw new IllegalStateException("HTTP Failed while sending push messages to ServerChan: " + errorDetail);
             }
+        } catch (IllegalStateException e) {
+            throw e;
         } catch (Exception e) {
             throw new IllegalStateException("Failed to send push message to ServerChan", e);
         }
