@@ -6,8 +6,6 @@ import com.ghostchu.peerbanhelper.event.program.webserver.WebServerStartedEvent;
 import com.ghostchu.peerbanhelper.gui.PBHGuiBridge;
 import com.ghostchu.peerbanhelper.gui.impl.swing.SwingGuiImpl;
 import com.ghostchu.peerbanhelper.gui.impl.swing.mainwindow.component.*;
-import com.ghostchu.peerbanhelper.util.MiscUtil;
-import com.ghostchu.peerbanhelper.util.SystemInfoProviderWrapper;
 import com.google.common.eventbus.Subscribe;
 import io.sentry.Sentry;
 import lombok.Getter;
@@ -76,34 +74,23 @@ public final class SwingMainWindow extends JFrame {
                 Sentry.captureException(e);
             }
         }
-        //this.webuiTab = new WebUITab(this);
         Main.getEventBus().register(this);
 
     }
 
     private void registerTabs() {
         tabs.add(new LogsTab(this));
-        if (MiscUtil.isClassAvailable("org.eclipse.swt.SWT")
-                && ExternalSwitch.parseBoolean("pbh.swingui.webuiTab", true)) {
-
-            try { // SWT possible be null here on unsupported platform
-                boolean isWindows = System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("windows");
-                if (isWindows) { // SWT 检测到不支持的系统直接就把 JVM 轰飞了，需要先检测系统版本
-                    var buildNumber = SystemInfoProviderWrapper.find()
-                            .map(provider -> provider.getOperatingSystem().getVersionInfo().getBuildNumber())
-                            .orElse(null);
-                    if (buildNumber != null && Long.parseLong(buildNumber) > 14393) {
-                        tabs.add(new WebUITab(this));
-                    }
-                } else {
-                    tabs.add(new WebUITab(this));
+        if (ExternalSwitch.parseBoolean("pbh.swingui.webuiTab", true)) {
+            try {
+                var platform = Main.getPlatform();
+                var factory = platform == null ? null : platform.getWebViewFactory();
+                if (factory != null) {
+                    tabs.add(new WebUITab(this, factory));
                 }
-            } catch (Exception e) {
-                log.error("Unable to create WebUITab or PerfProfilerTab", e);
+            } catch (RuntimeException e) {
+                log.error("Unable to create WebUITab", e);
                 Sentry.captureException(e);
             }
-        } else {
-            log.debug("SWT is not available, WebUITab and PerfProfilerTab will not be created.");
         }
         tabs.forEach(WindowTab::onWindowShow);
     }
@@ -156,7 +143,6 @@ public final class SwingMainWindow extends JFrame {
     @Override
     public void dispose() {
         Main.getEventBus().unregister(this);
-        //this.webuiTab.close();
         super.dispose();
     }
 

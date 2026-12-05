@@ -175,7 +175,6 @@ dependencies {
     runtimeOnly("io.netty:netty-transport-native-kqueue:${nettyVersion}:osx-aarch_64")
 
     // SWT (provided scope - for compilation only)
-    compileOnly("org.eclipse.platform:org.eclipse.swt.win32.win32.x86_64:3.135.0")
 
     // install4j stuff
     compileOnly("com.install4j:install4j-runtime:13.1.3")
@@ -202,8 +201,30 @@ tasks.test {
     useJUnitPlatform()
 }
 
+val webViewOpenPackages = listOf(
+    "java.desktop/java.awt", "java.desktop/sun.awt.windows", "java.desktop/sun.awt.X11",
+    "java.desktop/sun.lwawt", "java.desktop/sun.lwawt.macosx"
+)
+
 application {
+    applicationDefaultJvmArgs = listOf("--enable-native-access=ALL-UNNAMED") +
+            webViewOpenPackages.map { "--add-opens=$it=ALL-UNNAMED" }
+    applicationDistribution.from("platform-natives/windows-x86_64/libraries") { into("lib/libraries") }
+    applicationDistribution.from("platform-natives/windows-aarch64/libraries/webview2/arm64") { into("lib/libraries/webview2/arm64") }
     mainClass.set("com.ghostchu.peerbanhelper.MainJumpLoader")
+}
+
+// Launch through the JAR's manifest class path to keep Windows start scripts below cmd.exe's line limit.
+tasks.startScripts {
+    classpath = files(tasks.jar)
+}
+
+distributions.main {
+    contents.eachFile {
+        if (relativePath.parent?.pathString == "lib" && name.endsWith(".jar") && name != "PeerBanHelper.jar") {
+            path = "lib/libraries/$name"
+        }
+    }
 }
 
 tasks.withType<JavaCompile> {
@@ -262,7 +283,8 @@ tasks.jar {
     manifest {
         attributes(
             "Main-Class" to "com.ghostchu.peerbanhelper.MainJumpLoader",
-            "Class-Path" to configurations.runtimeClasspath.get().files.joinToString(" ") { "libraries/${it.name}" } + " libraries/swt.jar",
+            "Class-Path" to configurations.runtimeClasspath.get().files.joinToString(" ") { "libraries/${it.name}" },
+            "Add-Opens" to webViewOpenPackages.joinToString(" "),
             "Enable-Native-Access" to "ALL-UNNAMED"
         )
     }
