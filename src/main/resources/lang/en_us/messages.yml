@@ -579,3 +579,4 @@ DOWNLOADER_ARIA2NEXT_INCORRECT_PRODUCT: "[Error] The currently connected Aria2 R
 
 MODULE_PCB_RULE_PEER_ABNORMAL_COLD_START: "Peer Abnormal Cold Start"
 MODULE_PCB_PEER_ABNORMAL_COLD_START: "Peer Progress：{}, Actual Progress: {}, Peer start via Cold Start must report at least {} of data after obtaining {} data."
+DOWNLOADER_TR_KNOWN_INCOMPATIBILITY_NEW: "Due to Transmission using a sliding window to calculate the total download amount of Peers, the provided values fluctuate, and we do not know the specific statistical period. This results in completely inaccurate data, and PeerBanHelper may incorrectly ban some Peers. Therefore, support for Transmission has been disabled."

@@ -27,7 +27,6 @@
               <a-option :value="ClientTypeEnum.Deluge">Deluge</a-option>
               <a-option :value="ClientTypeEnum.BitComet">BitComet</a-option>
               <a-option :value="ClientTypeEnum.Aria2Next">Aria2-Next</a-option>
-              <a-option :value="ClientTypeEnum.Transmission">Transmission</a-option>
             </a-select>
             <template v-if="config.downloader.config.type === ClientTypeEnum.BiglyBT" #extra>
               <i18n-t keypath="page.dashboard.editModal.biglybt">
@@ -67,7 +66,7 @@
   </a-space>
 </template>
 <script lang="ts" setup>
-import { ClientTypeEnum } from '@/api/model/downloader'
+import { ClientTypeEnum, configurableClientTypes } from '@/api/model/downloader'
 import type { InitConfig } from '@/api/model/oobe'
 import { SacnDownloader, TestDownloaderConfig } from '@/service/init'
 import GenerateUUID from '@/utils/uuid'
@@ -78,7 +77,6 @@ import scanDownloaderModal from './scanDownloaderModal.vue'
 
 const qbittorrentForm = defineAsyncComponent(() => import('@/components/forms/qbittorrent.vue'))
 const qbittorrentEEForm = defineAsyncComponent(() => import('@/components/forms/qbittorrentee.vue'))
-const transmissionForm = defineAsyncComponent(() => import('@/components/forms/transmission.vue'))
 const biglybtForm = defineAsyncComponent(() => import('@/components/forms/biglybt.vue'))
 const delugeForm = defineAsyncComponent(() => import('@/components/forms/deluge.vue'))
 const bitCometForm = defineAsyncComponent(() => import('@/components/forms/bitcomet.vue'))
@@ -87,7 +85,6 @@ const aria2NextForm = defineAsyncComponent(() => import('@/components/forms/aria
 const formMap = {
   [ClientTypeEnum.qBittorrent]: qbittorrentForm,
   [ClientTypeEnum.qBittorrentEE]: qbittorrentEEForm,
-  [ClientTypeEnum.Transmission]: transmissionForm,
   [ClientTypeEnum.BiglyBT]: biglybtForm,
   [ClientTypeEnum.Deluge]: delugeForm,
   [ClientTypeEnum.BitComet]: bitCometForm,
@@ -117,16 +114,17 @@ const handleTest = async () => {
 }
 const handleScanDownloader = async () => {
   try {
-    const downloader = await SacnDownloader()
-    if (!downloader.data || downloader.data.length === 0) {
+    const { data } = await SacnDownloader()
+    const downloaders = data?.filter((item) => configurableClientTypes.has(item.type))
+    if (!downloaders?.length) {
       Message.warning({
         content: t('page.oobe.addDownloader.scan.noDownloader'),
         resetOnHover: true
       })
       return true
     }
-    if (downloader.data.length === 1) {
-      const item = downloader.data[0]!
+    if (downloaders.length === 1) {
+      const item = downloaders[0]!
       config.value.downloader.config.type = item.type
       config.value.downloader.config.endpoint = `http://${item.host}:${item.port}`
       Message.success({ content: t('page.oobe.addDownloader.scan.one'), resetOnHover: true })
@@ -137,7 +135,7 @@ const handleScanDownloader = async () => {
       width: '60vh',
       content: () =>
         h(scanDownloaderModal, {
-          downloaders: downloader.data,
+          downloaders,
           onSelect: (item) => {
             config.value.downloader.config.type = item.type
             config.value.downloader.config.endpoint = `http://${item.host}:${item.port}`

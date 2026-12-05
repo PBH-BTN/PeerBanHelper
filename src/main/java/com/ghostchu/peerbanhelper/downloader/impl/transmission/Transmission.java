@@ -1,5 +1,6 @@
 package com.ghostchu.peerbanhelper.downloader.impl.transmission;
 
+import com.ghostchu.peerbanhelper.ExternalSwitch;
 import com.ghostchu.peerbanhelper.alert.AlertLevel;
 import com.ghostchu.peerbanhelper.alert.AlertManager;
 import com.ghostchu.peerbanhelper.bittorrent.peer.Peer;
@@ -105,6 +106,9 @@ public final class Transmission extends AbstractDownloader {
 
     @Override
     public DownloaderLoginResult login0() {
+        if (ExternalSwitch.parseBoolean("pbh.downloader.transmission.retired", true)) {
+            return new DownloaderLoginResult(DownloaderLoginResult.Status.EXCEPTION, new TranslationComponent(Lang.DOWNLOADER_TR_KNOWN_INCOMPATIBILITY, "Transmission support has been retired due to known incompatibility issues. Please use a different downloader."));
+        }
         RqSessionGet get = new RqSessionGet();
         TypedResponse<RsSessionGet> resp = client.execute(get); // 执行任意 RPC 操作以刷新 session
         String version = resp.getArgs().getVersion();

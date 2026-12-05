@@ -128,7 +128,7 @@ public final class BtnAbilitySubmitSwarm extends AbstractBtnAbility {
 
 
     private Pair<Long, Long> createSubmitRequest(List<TrackedSwarmEntity> swarmEntities) throws RuntimeException {
-        BtnSwarmPeerPing ping = new BtnSwarmPeerPing(swarmEntities.stream().map(BtnSwarm::from).toList());
+        BtnSwarmPeerPing ping = new BtnSwarmPeerPing(swarmEntities.stream().map(e->BtnSwarm.from(e, btnNetwork.getDownloaderId2TypeMapper())).toList());
         byte[] jsonBytes = JsonUtil.getGson().toJson(ping).getBytes(StandardCharsets.UTF_8);
         RequestBody body = createGzipRequestBody(jsonBytes);
         Request.Builder request = new Request.Builder()

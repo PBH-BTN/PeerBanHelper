@@ -71,8 +71,6 @@ export default {
     'May increase the WebAPI load on versions earlier than qBittorrent 5.x',
   'page.dashboard.editModal.biglybt': 'Please install plugin at {url} first.',
   'page.dashboard.editModal.biglybt.url': 'here',
-  'page.dashboard.editModal.transmission.discourage':
-    'Warning: Support for Transmission is deprecated, support will be removed in the future. https://github.com/PBH-BTN/PeerBanHelper/issues/382',
   'page.dashboard.editModal.aria2next.warning': 'Please note that {url} is {not} original Aria2',
   'page.dashboard.editModal.aria2next.warning.not': 'NOT',
   'page.dashboard.editModal.label.paused': 'Pause',
