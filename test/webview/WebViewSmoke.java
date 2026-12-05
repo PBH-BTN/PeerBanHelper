@@ -22,7 +22,7 @@ public class WebViewSmoke {
             const id=Math.random();
             let seq=0;
             function report() {
-              fetch('/state?'+[location.pathname,id,++seq,theme.matches,innerWidth,field.value,next.value].join(',')).catch(()=>{});
+              fetch('/state?'+[location.pathname,location.search.slice(1),id,++seq,theme.matches,innerWidth,field.value,next.value].join(',')).catch(()=>{});
             }
             theme.addEventListener('change',report);document.addEventListener('input',report);
             addEventListener('resize',report);addEventListener('load',report);
@@ -30,6 +30,17 @@ public class WebViewSmoke {
             """;
     record State(String path, String id, int sequence, boolean dark, int width, String value, String second) {}
     static volatile State state;
+    private static long generation;
+
+    private static synchronized String nextUrl(String path) {
+        return url + path + "?" + ++generation;
+    }
+
+    private static synchronized void report(long pageGeneration, State next) {
+        if (pageGeneration == generation && (state == null || !state.id.equals(next.id) || next.sequence > state.sequence)) {
+            state = next;
+        }
+    }
     static JFrame frame;
     static JTabbedPane tabs;
     static JPanel webPanel;
@@ -49,7 +60,7 @@ public class WebViewSmoke {
     }
 
     static void mount(boolean dark, String path) {
-        web = factory.create(dark, url + path);
+        web = factory.create(dark, nextUrl(path));
         webPanel.add(web.getComponent());
         webPanel.revalidate();
     }
@@ -80,8 +91,8 @@ public class WebViewSmoke {
             try (request) {
                 if (request.getRequestURI().getPath().equals("/state")) {
                     String[] v = request.getRequestURI().getQuery().split(",", -1);
-                    State next = new State(v[0], v[1], Integer.parseInt(v[2]), Boolean.parseBoolean(v[3]), Integer.parseInt(v[4]), v[5], v[6]);
-                    if (state == null || !state.id.equals(next.id) || next.sequence > state.sequence) state = next;
+                    State next = new State(v[0], v[2], Integer.parseInt(v[3]), Boolean.parseBoolean(v[4]), Integer.parseInt(v[5]), v[6], v[7]);
+                    report(Long.parseLong(v[1]), next);
                     request.sendResponseHeaders(204, -1);
                 } else {
                     byte[] body = PAGE.getBytes(StandardCharsets.UTF_8);
@@ -115,7 +126,7 @@ public class WebViewSmoke {
                 frame.setLocation(70, 70);
                 frame.setVisible(true);
                 mount(false, "/startup");
-                web.setUrl(url + "/ready");
+                web.setUrl(nextUrl("/ready"));
             });
             await("navigate after service startup", () -> state != null && state.path.equals("/ready") && !state.dark && state.width > 100);
             String id = state.id;
@@ -152,6 +163,8 @@ public class WebViewSmoke {
                 mount(true, "/restored");
             });
             await("tray lifecycle", () -> state.path.equals("/restored") && state.dark && !state.id.equals(id));
+            long restoredGeneration = generation;
+            State restored = state;
             SwingUtilities.invokeAndWait(() -> {
                 webPanel.remove(web.getComponent());
                 mount(false, "/cancelled");
@@ -159,6 +172,9 @@ public class WebViewSmoke {
                 mount(false, "/final");
             });
             await("remove while initializing", () -> state.path.equals("/final") && !state.dark);
+            report(restoredGeneration, restored);
+            if (!state.path.equals("/final")) throw new AssertionError("A removed page replaced the current report");
+            System.out.println("PASS stale report ignored");
             System.out.println("PASS " + System.getProperty("os.name") + " " + System.getProperty("os.arch") + " " + Runtime.version());
             exit = 0;
         } catch (Throwable failure) {

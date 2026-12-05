@@ -173,8 +173,14 @@ final class WindowsWebView extends NativeWebViewCanvas {
                 types(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS),
                 0, wide(arena, "STATIC"), NIL, 0x56000000, 0, 0, 1, 1, parent, NIL, NIL, NIL);
         if (host.address() == 0) throw new IllegalStateException("Unable to create WebView2 host window");
-        String folder = System.getProperty("org.eclipse.swt.browser.EdgeDataDir",
-                Path.of(System.getenv("LOCALAPPDATA"), "SWT").toString());
+        String folder = System.getProperty("org.eclipse.swt.browser.EdgeDataDir");
+        if (folder == null) {
+            String localAppData = System.getenv("LOCALAPPDATA");
+            if (localAppData == null || localAppData.isBlank()) {
+                throw new IllegalStateException("Set org.eclipse.swt.browser.EdgeDataDir when LOCALAPPDATA is unavailable");
+            }
+            folder = Path.of(localAppData, "SWT").toString();
+        }
         Handler done = new Handler(ENV_DONE);
         try {
             check((int) Win.api("CreateCoreWebView2EnvironmentWithOptions", JAVA_INT,

@@ -16,7 +16,7 @@ final class LinuxWebView extends NativeWebViewCanvas {
         if (!Toolkit.getDefaultToolkit().getClass().getName().equals("sun.awt.X11.XToolkit")) return false;
         try {
             var display = (MemorySegment) Gtk.invoke("gdk_display_get_default", PTR, types());
-            return Gtk.library.find("gtk_plug_new").isPresent() && (display.address() == 0 || Gtk.isX11(display));
+            return !Loop.INSTANCE.failed && Gtk.library.find("gtk_plug_new").isPresent() && (display.address() == 0 || Gtk.isX11(display));
         } catch (LinkageError e) {
             return false;
         }
@@ -44,9 +44,10 @@ final class LinuxWebView extends NativeWebViewCanvas {
         final MemorySegment drain = callback(this, "drain", FunctionDescriptor.of(JAVA_INT, ADDRESS), Arena.global());
         boolean started;
         volatile boolean ready;
-        volatile Throwable initializationError;
+        volatile boolean failed;
 
         synchronized void post(Runnable action) {
+            if (failed) return;
             commands.add(action);
             if (!started) {
                 started = true;
@@ -65,6 +66,7 @@ final class LinuxWebView extends NativeWebViewCanvas {
             return 0;
         }
 
+        @Override
         public void run() {
             try (Arena arena = Arena.ofConfined()) {
                 Gtk.invoke("gdk_set_allowed_backends", null, types(ADDRESS), arena.allocateFrom("x11"));
@@ -74,11 +76,38 @@ final class LinuxWebView extends NativeWebViewCanvas {
                 if (!Gtk.isX11(display))
                     throw new IllegalStateException("GTK is using a non-X11 display");
             } catch (Throwable e) {
-                initializationError = e;
+                synchronized (this) {
+                    failed = true;
+                    commands.clear();
+                }
+                LOG.log(System.Logger.Level.WARNING, "Unable to initialize WebKitGTK", e);
+                return;
             }
             synchronized (this) { ready = true; }
             drain(NIL);
             Gtk.invoke("gtk_main", null, types());
+        }
+    }
+
+    private static final class NewWindow {
+        static final MemorySegment CREATE = callback(new NewWindow(), "create",
+                FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS, ADDRESS), Arena.global());
+
+        MemorySegment create(MemorySegment source, MemorySegment action, MemorySegment data) {
+            try {
+                if ((int) Gtk.invoke("webkit_navigation_action_is_user_gesture", JAVA_INT, types(ADDRESS), action) != 0) {
+                    var request = (MemorySegment) Gtk.invoke("webkit_navigation_action_get_request", PTR, types(ADDRESS), action);
+                    var uri = (MemorySegment) Gtk.invoke("webkit_uri_request_get_uri", PTR, types(ADDRESS), request);
+                    if (uri.address() != 0 && isWebLink(uri.getString(0))) {
+                        int opened = (int) Gtk.invoke("gtk_show_uri_on_window", JAVA_INT,
+                                types(ADDRESS, ADDRESS, JAVA_INT, ADDRESS), NIL, uri, 0, NIL);
+                        if (opened == 0) LOG.log(System.Logger.Level.WARNING, "Unable to open WebUI link");
+                    }
+                }
+            } catch (Throwable e) {
+                LOG.log(System.Logger.Level.WARNING, "Unable to open WebUI link", e);
+            }
+            return NIL;
         }
     }
 
@@ -100,21 +129,25 @@ final class LinuxWebView extends NativeWebViewCanvas {
         }
     }
 
+    @Override public boolean isTerminated() {
+        return super.isTerminated() || Loop.INSTANCE.failed;
+    }
+
     @Override void start() {
         long xid = (long) peerMethod(peer(this), "sun.awt.X11.XBaseWindow", "getWindow");
         Loop loop = Loop.INSTANCE;
         loop.post(() -> {
             if (removed) return;
-            if (loop.initializationError != null) {
-                terminated = true;
-                throw new IllegalStateException(loop.initializationError);
-            }
             plug = (MemorySegment) Gtk.invoke("gtk_plug_new", PTR, types(JAVA_LONG), xid);
             Gtk.invoke("g_object_ref", PTR, types(ADDRESS), plug);
             // Release our context on the GTK thread. The default singleton is destroyed by libc on the JVM exit thread.
             var context = (MemorySegment) Gtk.invoke("webkit_web_context_new", PTR, types());
             web = (MemorySegment) Gtk.invoke("webkit_web_view_new_with_context", PTR, types(ADDRESS), context);
             Gtk.invoke("g_object_unref", null, types(ADDRESS), context);
+            try (Arena arena = Arena.ofConfined()) {
+                Gtk.invoke("g_signal_connect_data", JAVA_LONG, types(ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT),
+                        web, arena.allocateFrom("create"), NewWindow.CREATE, NIL, NIL, 0);
+            }
             Gtk.invoke("gtk_container_add", null, types(ADDRESS, ADDRESS), plug, web);
             Gtk.invoke("gtk_widget_show", null, types(ADDRESS), web);
             apply();

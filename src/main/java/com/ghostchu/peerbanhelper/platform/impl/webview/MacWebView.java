@@ -75,6 +75,52 @@ final class MacWebView extends NativeWebViewCanvas {
         return r;
     }
 
+    // WKWebView keeps a weak UI delegate. All views share this process-lifetime, stateless delegate.
+    private static final class NewWindowDelegate {
+        static final MemorySegment INSTANCE = register();
+
+        private static MemorySegment register() {
+            try (Arena arena = Arena.ofConfined()) {
+                var delegateClass = (MemorySegment) call(symbol(OBJC, "objc_allocateClassPair"), PTR,
+                        types(ADDRESS, ADDRESS, JAVA_LONG), cls("NSObject", arena), arena.allocateFrom("PBHWebViewUIDelegate"), 0L);
+                if (delegateClass.address() == 0) throw new IllegalStateException("Unable to allocate WKWebView UI delegate");
+                var method = selector("webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:");
+                var impl = callback(new NewWindowDelegate(), "create",
+                        FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS), Arena.global());
+                byte added = (byte) call(symbol(OBJC, "class_addMethod"), JAVA_BYTE,
+                        types(ADDRESS, ADDRESS, ADDRESS, ADDRESS), delegateClass, method, impl, arena.allocateFrom("@@:@@@@"));
+                if (added == 0) {
+                    call(symbol(OBJC, "objc_disposeClassPair"), null, types(ADDRESS), delegateClass);
+                    throw new IllegalStateException("Unable to register WKWebView new-window handler");
+                }
+                call(symbol(OBJC, "objc_registerClassPair"), null, types(ADDRESS), delegateClass);
+                return object(delegateClass, "new");
+            }
+        }
+
+        MemorySegment create(MemorySegment self, MemorySegment cmd, MemorySegment source, MemorySegment configuration,
+                             MemorySegment action, MemorySegment features) {
+            try {
+                long type = (long) call(SEND, JAVA_LONG, types(ADDRESS, ADDRESS), action, selector("navigationType"));
+                if (type == 0) { // WKNavigationTypeLinkActivated
+                    var url = object(object(action, "request"), "URL");
+                    var text = object(object(url, "absoluteString"), "UTF8String");
+                    if (text.address() != 0 && isWebLink(text.getString(0))) {
+                        try (Arena arena = Arena.ofConfined()) {
+                            var workspace = object(cls("NSWorkspace", arena), "sharedWorkspace");
+                            byte opened = (byte) call(SEND, JAVA_BYTE, types(ADDRESS, ADDRESS, ADDRESS),
+                                    workspace, selector("openURL:"), url);
+                            if (opened == 0) LOG.log(System.Logger.Level.WARNING, "Unable to open WebUI link");
+                        }
+                    }
+                }
+            } catch (Throwable e) {
+                LOG.log(System.Logger.Level.WARNING, "Unable to open WebUI link", e);
+            }
+            return NIL;
+        }
+    }
+
     private MemorySegment parent = NIL;
     private MemorySegment web = NIL;
     private View applied;
@@ -96,6 +142,7 @@ final class MacWebView extends NativeWebViewCanvas {
                 web = (MemorySegment) call(SEND, PTR, types(ADDRESS, ADDRESS, RECT, ADDRESS),
                         allocated, selector("initWithFrame:configuration:"), rect(arena, 0, 0, 1, 1), config);
                 call(SEND, null, types(ADDRESS, ADDRESS), config, selector("release"));
+                set(web, "setUIDelegate:", NewWindowDelegate.INSTANCE);
                 set(parent, "addSubview:", web);
                 apply();
             }

@@ -83,6 +83,10 @@ abstract class NativeWebViewCanvas extends Canvas implements WebView {
     @Override public void setDarkMode(boolean dark) { this.dark = dark; publish(); }
     @Override public boolean isTerminated() { return terminated; }
 
+    static boolean isWebLink(String url) {
+        return url.regionMatches(true, 0, "https://", 0, 8) || url.regionMatches(true, 0, "http://", 0, 7);
+    }
+
     void traverse(boolean backward) {
         EventQueue.invokeLater(() -> {
             if (removed) return;
