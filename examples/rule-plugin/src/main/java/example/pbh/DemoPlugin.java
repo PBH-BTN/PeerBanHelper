@@ -13,18 +13,20 @@ import java.util.List;
 public final class DemoPlugin extends PBHPlugin {
     private static final Logger LOG = LoggerFactory.getLogger(DemoPlugin.class);
 
+    private final String pluginId;
+
     public DemoPlugin(PluginWrapper wrapper) {
-        super();
+        this.pluginId = wrapper.getPluginId();
     }
 
     @Override
     public void start() {
-        LOG.info("Starting {}", getWrapper().getPluginId());
+        LOG.info("Starting {}", pluginId);
     }
 
     @Override
     public void stop() {
-        LOG.info("Stopping {}", getWrapper().getPluginId());
+        LOG.info("Stopping {}", pluginId);
     }
 
     @Override

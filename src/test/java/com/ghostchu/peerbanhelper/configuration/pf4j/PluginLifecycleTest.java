@@ -82,7 +82,8 @@ class PluginLifecycleTest {
         host.getBeanFactory().registerSingleton("cache", mock(ModuleMatchCache.class));
         host.registerBean(ModuleManagerImpl.class, () -> spy(new ModuleManagerImpl()));
         host.registerBean(PBHSpringPluginManager.class,
-                () -> new PBHSpringPluginManager(plugins, "9.6.0", host.getBean(ModuleManagerImpl.class)));
+                () -> new PBHSpringPluginManager(plugins, System.getProperty("pbh.test.hostVersion"),
+                        host.getBean(ModuleManagerImpl.class)));
         host.refresh();
         manager = host.getBean(PBHSpringPluginManager.class);
         modules = host.getBean(ModuleManagerImpl.class);

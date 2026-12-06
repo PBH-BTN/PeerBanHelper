@@ -208,6 +208,7 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    systemProperty("pbh.test.hostVersion", project.version.toString())
     inputs.files(demoPluginJar)
     doFirst {
         systemProperty("pbh.test.demoJar", demoPluginJar.singleFile.absolutePath)

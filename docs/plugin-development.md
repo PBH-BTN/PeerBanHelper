@@ -35,7 +35,7 @@ plugin.class=example.pbh.DemoPlugin
 plugin.version=1.0.0
 plugin.provider=PeerBanHelper
 plugin.description=Matches a synthetic client name.
-plugin.requires=>=9.6.0 & <9.7.0
+plugin.requires=>=9.7.0 & <9.8.0
 ```
 
 | 字段 | 作者应如何填写 |
