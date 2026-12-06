@@ -252,7 +252,7 @@ const fastPCBTestEnabled = computed({
 const rewindDetectionEnabled = computed({
   get: () => model.value.rewind_maximum_difference !== -1,
   set: (value) => {
-    model.value.rewind_maximum_difference = value ? 7 : -1
+    model.value.rewind_maximum_difference = value ? 0.07 : -1
   }
 })
 
