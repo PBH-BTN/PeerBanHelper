@@ -64,11 +64,7 @@ public final class SwingMainWindow extends JFrame {
         });
         ImageIcon imageIcon = new ImageIcon(Main.class.getResource("/assets/icon.png"));
         setIconImage(imageIcon.getImage());
-        boolean hideToTray = swingGUI.isSilentStart() && trayMenu.getSwingTrayDialog() != null;
-        if (swingGUI.isSilentStart() && !hideToTray) {
-            setExtendedState(getExtendedState() | Frame.ICONIFIED);
-        }
-        setVisible(!hideToTray);
+        setVisible(!swingGUI.isSilentStart());
         if (SwingUtilities.isEventDispatchThread()) {
             registerTabs();
         } else {

@@ -1,7 +1,6 @@
 package com.ghostchu.peerbanhelper.gui.impl.swing.mainwindow.component;
 
 import com.formdev.flatlaf.extras.FlatSVGIcon;
-import com.formdev.flatlaf.util.SystemInfo;
 import com.ghostchu.peerbanhelper.ExternalSwitch;
 import com.ghostchu.peerbanhelper.Main;
 import com.ghostchu.peerbanhelper.downloader.DownloaderLastStatus;
@@ -46,7 +45,7 @@ public class TrayMenu {
     }
 
     private void setupSystemTray() {
-        if (ExternalSwitch.parseBoolean("pbh.gui.system-tray", !SystemInfo.isLinux) && SystemTray.isSupported()) {
+        if (SystemTray.isSupported()) {
             TrayIcon icon = new TrayIcon(Toolkit.getDefaultToolkit().getImage(Main.class.getResource("/assets/icon.png")));
             icon.setImageAutoSize(true);
             SystemTray sysTray = SystemTray.getSystemTray();//获取系统托盘
@@ -57,20 +56,19 @@ public class TrayMenu {
                 this.swingTrayDialog = tray;
             } catch (AWTException e) {
                 Sentry.captureException(e);
+                throw new RuntimeException(e);
             }
         }
     }
 
     public void minimizeToTray() {
-        if (swingTrayDialog == null) {
-            parent.setExtendedState(parent.getExtendedState() | Frame.ICONIFIED);
-            return;
-        }
-        parent.setVisible(false);
-        if (!persistFlagTrayMessageSent) {
-            persistFlagTrayMessageSent = true;
-            if (!ExternalSwitch.parseBoolean("pbh.gui.hide-tray-message", false)) {
-                parent.getSwingGUI().createNotification(Level.INFO, tlUI(Lang.GUI_TRAY_MESSAGE_CAPTION), tlUI(Lang.GUI_TRAY_MESSAGE_DESCRIPTION));
+        if (swingTrayDialog != null) {
+            parent.setVisible(false);
+            if (!persistFlagTrayMessageSent) {
+                persistFlagTrayMessageSent = true;
+                if (!ExternalSwitch.parseBoolean("pbh.gui.hide-tray-message", false)) {
+                    parent.getSwingGUI().createNotification(Level.INFO, tlUI(Lang.GUI_TRAY_MESSAGE_CAPTION), tlUI(Lang.GUI_TRAY_MESSAGE_DESCRIPTION));
+                }
             }
         }
     }
