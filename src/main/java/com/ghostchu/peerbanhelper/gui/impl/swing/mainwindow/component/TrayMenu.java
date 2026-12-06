@@ -12,6 +12,7 @@ import com.ghostchu.peerbanhelper.text.Lang;
 import com.google.common.eventbus.Subscribe;
 import io.sentry.Sentry;
 import lombok.Getter;
+import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.event.Level;
 
@@ -22,6 +23,7 @@ import java.util.List;
 
 import static com.ghostchu.peerbanhelper.text.TextManager.tlUI;
 
+@Slf4j
 public class TrayMenu {
     private final SwingMainWindow parent;
     private boolean persistFlagTrayMessageSent;
@@ -45,7 +47,7 @@ public class TrayMenu {
     }
 
     private void setupSystemTray() {
-        if (SystemTray.isSupported()) {
+        if (ExternalSwitch.parseBoolean("pbh.gui.system-tray", true) && SystemTray.isSupported()) {
             TrayIcon icon = new TrayIcon(Toolkit.getDefaultToolkit().getImage(Main.class.getResource("/assets/icon.png")));
             icon.setImageAutoSize(true);
             SystemTray sysTray = SystemTray.getSystemTray();//获取系统托盘
@@ -56,7 +58,7 @@ public class TrayMenu {
                 this.swingTrayDialog = tray;
             } catch (AWTException e) {
                 Sentry.captureException(e);
-                throw new RuntimeException(e);
+                log.warn("Unable to register system tray icon", e);
             }
         }
     }

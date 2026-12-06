@@ -1,6 +1,7 @@
 package com.ghostchu.peerbanhelper.gui.impl.swing.mainwindow;
 
 import com.ghostchu.peerbanhelper.ExternalSwitch;
+import com.formdev.flatlaf.FlatClientProperties;
 import com.ghostchu.peerbanhelper.Main;
 import com.ghostchu.peerbanhelper.event.program.webserver.WebServerStartedEvent;
 import com.ghostchu.peerbanhelper.gui.PBHGuiBridge;
@@ -55,6 +56,17 @@ public final class SwingMainWindow extends JFrame {
         setContentPane(mainPanel);
         this.windowMenuBar = new WindowMenuBar(this);
         this.trayMenu = new TrayMenu(this);
+        boolean hasTray = trayMenu.getSwingTrayDialog() != null;
+        if (!hasTray) {
+            if (getRootPane().getWindowDecorationStyle() == JRootPane.NONE) {
+                setUndecorated(true);
+                getRootPane().setWindowDecorationStyle(JRootPane.FRAME);
+            }
+            getRootPane().putClientProperty(FlatClientProperties.TITLE_BAR_SHOW_CLOSE, false);
+            if (swingGUI.isSilentStart()) {
+                setExtendedState(Frame.ICONIFIED);
+            }
+        }
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
             @Override
@@ -64,7 +76,7 @@ public final class SwingMainWindow extends JFrame {
         });
         ImageIcon imageIcon = new ImageIcon(Main.class.getResource("/assets/icon.png"));
         setIconImage(imageIcon.getImage());
-        setVisible(!swingGUI.isSilentStart());
+        setVisible(!swingGUI.isSilentStart() || !hasTray);
         if (SwingUtilities.isEventDispatchThread()) {
             registerTabs();
         } else {
