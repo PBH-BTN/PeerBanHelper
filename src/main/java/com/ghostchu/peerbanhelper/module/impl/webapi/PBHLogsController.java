@@ -7,6 +7,7 @@ import com.ghostchu.peerbanhelper.module.impl.webapi.dto.WebUILogEntryDTO;
 import com.ghostchu.peerbanhelper.util.logger.JListAppender;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
 import com.google.common.eventbus.Subscribe;
 import io.javalin.http.Context;
@@ -40,10 +41,9 @@ public final class PBHLogsController extends AbstractSSEFeatureModule {
 
     @Override
     public void onEnable() {
-        webContainer.routes()
-                .get("/api/logs/history", this::handleLogs, Role.USER_WRITE)
-                .sse("/api/logs/live", this::handleLiveConnection, Role.USER_WRITE)
-        ;
+        webContainer.routes().get("/api/logs/history", this::handleLogs, Role.USER_WRITE);
+        webContainer.documentedRoutes().sse("/api/logs/live", this::handleLiveConnection, Role.USER_WRITE,
+                ApiDoc.events("Stream buffered and live log entries", WebUILogEntryDTO.class));
         Main.getEventBus().register(this);
     }
 

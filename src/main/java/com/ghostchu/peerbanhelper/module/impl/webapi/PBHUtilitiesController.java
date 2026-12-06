@@ -10,6 +10,7 @@ import com.ghostchu.peerbanhelper.module.impl.webapi.dto.ReplaceTrackerDTO;
 import com.ghostchu.peerbanhelper.text.Lang;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
 import io.javalin.http.Context;
 import org.jetbrains.annotations.NotNull;
@@ -51,9 +52,10 @@ public final class PBHUtilitiesController extends AbstractFeatureModule {
 
     @Override
     public void onEnable() {
-        webContainer.routes()
-                .post("/api/utilities/replaceTracker", this::handleReplaceTracker, Role.USER_WRITE)
-        ;
+        webContainer.documentedRoutes().post("/api/utilities/replaceTracker", this::handleReplaceTracker, Role.USER_WRITE,
+                ApiDoc.json("Replace tracker URL text and return the number of updated torrents", Integer.class)
+                        .body(ReplaceTrackerDTO.class)
+                        .errors(new ApiDoc.ErrorResponse(400, "The request requires non-empty from and to strings", true)));
     }
 
     private void handleReplaceTracker(Context context) {

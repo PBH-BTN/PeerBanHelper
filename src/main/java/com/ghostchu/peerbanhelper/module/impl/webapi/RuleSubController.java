@@ -13,6 +13,8 @@ import com.ghostchu.peerbanhelper.util.query.PBHPage;
 import com.ghostchu.peerbanhelper.util.query.Pageable;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import com.ghostchu.peerbanhelper.web.openapi.ApiField;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
 import io.javalin.http.Context;
 import io.javalin.http.HttpStatus;
@@ -71,11 +73,15 @@ public final class RuleSubController extends AbstractFeatureModule {
                 .ifPresent(ele -> {
                     ipBlackRuleList = (IPBlackRuleList) ele;
                     // 注册路由
-                    webContainer.routes()
-                            // 查询检查间隔
-                            .get("/api/sub/interval", this::getCheckInterval, Role.USER_READ)
-                            // 修改检查间隔
-                            .patch("/api/sub/interval", this::changeCheckInterval, Role.USER_WRITE)
+                    var routes = webContainer.routes();
+                    // 查询检查间隔
+                    routes.get("/api/sub/interval", this::getCheckInterval, Role.USER_READ);
+                    // 修改检查间隔
+                    webContainer.documentedRoutes().patch("/api/sub/interval", this::changeCheckInterval, Role.USER_WRITE,
+                            ApiDoc.json("Update the IP rule subscription check interval", Void.class)
+                                    .body(CheckIntervalRequest.class)
+                                    .errors(new ApiDoc.ErrorResponse(400, "The check interval could not be updated", false)));
+                    routes
                             // 新增订阅规则
                             .put("/api/sub/rule", ctx -> save(ctx, null, true), Role.USER_WRITE)
                             // 更新订阅规则
@@ -124,6 +130,12 @@ public final class RuleSubController extends AbstractFeatureModule {
             ctx.status(HttpStatus.BAD_REQUEST);
             ctx.json(new StdResp(false, tl(locale(ctx), Lang.IP_BAN_RULE_CHECK_INTERVAL_WRONG_PARAM), null));
         }
+    }
+
+    public record CheckIntervalRequest(
+            @ApiField(value = "Positive delay in milliseconds between IP rule subscription checks", required = true)
+            long checkInterval
+    ) {
     }
 
     /**

@@ -16,6 +16,7 @@ import com.ghostchu.peerbanhelper.util.HTTPUtil;
 import com.ghostchu.peerbanhelper.util.StrUtil;
 import com.ghostchu.peerbanhelper.util.json.JsonUtil;
 import com.ghostchu.peerbanhelper.util.traversal.NatAddressProvider;
+import com.ghostchu.peerbanhelper.web.openapi.ApiField;
 import com.ghostchu.peerbanhelper.wrapper.BanMetadata;
 import com.ghostchu.peerbanhelper.wrapper.PeerAddress;
 import com.google.common.collect.ImmutableList;
@@ -327,14 +328,23 @@ public final class Deluge extends AbstractDownloader {
     @NoArgsConstructor
     @Data
     public static class Config {
+        @ApiField(value = "Display name used to identify the downloader in PeerBanHelper", nullable = true)
         private String name;
+        @ApiField(value = "Downloader type. Both deluge and raccoonfink/deluge are accepted case-insensitively", required = true)
         private String type;
+        @ApiField(value = "Base URL of the Deluge Web UI, before the RPC path", nullable = true)
         private String endpoint;
+        @ApiField(value = "Password for the downloader Web UI or RPC service", nullable = true)
         private String password;
+        @ApiField("Verify TLS certificates for HTTPS connections")
         private boolean verifySsl;
+        @ApiField(value = "RPC path appended to the endpoint, typically /json", nullable = true)
         private String rpcUrl;
+        @ApiField("Apply individual new bans when an incremental update is possible")
         private boolean incrementBan;
+        @ApiField("Private-torrent filtering preference stored with the configuration")
         private boolean ignorePrivate;
+        @ApiField("Pause PeerBanHelper monitoring for this downloader")
         private boolean paused;
 
         public static Config readFromYaml(ConfigurationSection section, String alternativeName) {

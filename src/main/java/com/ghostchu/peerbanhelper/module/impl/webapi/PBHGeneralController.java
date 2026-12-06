@@ -18,6 +18,7 @@ import com.ghostchu.peerbanhelper.util.rule.ModuleMatchCache;
 import com.ghostchu.peerbanhelper.util.traversal.btstun.StunManager;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
 import com.ghostchu.simplereloadlib.ReloadStatus;
 import com.ghostchu.simplereloadlib.Reloadable;
@@ -90,13 +91,14 @@ public final class PBHGeneralController extends AbstractFeatureModule {
 
     @Override
     public void onEnable() {
-        webContainer.routes()
-                .get("/api/general/status", this::handleStatusGet, Role.USER_READ)
+        var routes = webContainer.routes();
+        routes.get("/api/general/status", this::handleStatusGet, Role.USER_READ)
                 .post("/api/general/refreshNatStatus", this::handleRefreshNatStatus, Role.USER_WRITE)
                 .get("/api/general/checkModuleAvailable", this::handleModuleAvailable, Role.USER_READ)
-                .get("/api/general/stacktrace", this::handleDumpStackTrace, Role.USER_READ)
-                .get("/api/general/heapdump", this::handleHeapDump, Role.USER_WRITE)
-                .post("/api/general/reload", this::handleReloading, Role.USER_WRITE)
+                .get("/api/general/stacktrace", this::handleDumpStackTrace, Role.USER_READ);
+        webContainer.documentedRoutes().get("/api/general/heapdump", this::handleHeapDump, Role.USER_WRITE,
+                ApiDoc.attachment("Download a gzip-compressed JVM heap dump in HPROF format", "application/octet-stream"));
+        routes.post("/api/general/reload", this::handleReloading, Role.USER_WRITE)
                 .get("/api/general/global", this::handleGlobalConfigRead, Role.USER_READ)
                 .patch("/api/general/global", this::handleGlobalConfig, Role.USER_WRITE)
                 .get("/api/general/{configName}", this::handleConfigGet, Role.USER_READ)
