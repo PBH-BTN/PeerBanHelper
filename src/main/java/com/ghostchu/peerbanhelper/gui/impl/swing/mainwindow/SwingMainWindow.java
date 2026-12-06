@@ -7,6 +7,7 @@ import com.ghostchu.peerbanhelper.gui.PBHGuiBridge;
 import com.ghostchu.peerbanhelper.gui.impl.swing.SwingGuiImpl;
 import com.ghostchu.peerbanhelper.gui.impl.swing.mainwindow.component.*;
 import com.google.common.eventbus.Subscribe;
+import com.formdev.flatlaf.util.SystemInfo;
 import io.sentry.Sentry;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
@@ -80,7 +81,7 @@ public final class SwingMainWindow extends JFrame {
 
     private void registerTabs() {
         tabs.add(new LogsTab(this));
-        if (ExternalSwitch.parseBoolean("pbh.swingui.webuiTab", true)) {
+        if (ExternalSwitch.parseBoolean("pbh.swingui.webuiTab", !SystemInfo.isLinux && !SystemInfo.isMacOS)) {
             try {
                 var platform = Main.getPlatform();
                 var factory = platform == null ? null : platform.getWebViewFactory();
