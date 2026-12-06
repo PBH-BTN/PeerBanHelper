@@ -10,10 +10,18 @@ import com.ghostchu.peerbanhelper.module.PeerAction;
 import com.ghostchu.peerbanhelper.text.TranslationComponent;
 import com.ghostchu.peerbanhelper.wrapper.StructuredData;
 import org.pf4j.Extension;
+import org.springframework.context.annotation.Import;
 
 @Extension
+@Import(DemoStats.class)
 public final class DemoClientRule extends AbstractRuleFeatureModule {
     private static final String DEMO_CLIENT = "PeerBanHelper-Demo/1.0";
+
+    private final DemoStats stats;
+
+    public DemoClientRule(DemoStats stats) {
+        this.stats = stats;
+    }
 
     @Override
     public String getName() {
@@ -32,7 +40,8 @@ public final class DemoClientRule extends AbstractRuleFeatureModule {
 
     @Override
     public CheckResult shouldBanPeer(Torrent torrent, Peer peer, Downloader downloader, PipelineTask<?> task) {
-        if (!DEMO_CLIENT.equals(peer.getClientName())) return pass();
+        if (!DEMO_CLIENT.equals(peer.getClientName())) return OK_CHECK_RESULT;
+        stats.recordMatch();
         return new CheckResult(getClass(), PeerAction.BAN, 60_000,
                 new TranslationComponent("Demo client rule"), new TranslationComponent("Matched " + DEMO_CLIENT),
                 StructuredData.create().add("client", DEMO_CLIENT));

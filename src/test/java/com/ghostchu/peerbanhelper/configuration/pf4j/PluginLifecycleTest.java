@@ -25,7 +25,10 @@ import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
 import com.ghostchu.peerbanhelper.wrapper.PeerAddress;
 import inet.ipaddr.IPAddressString;
 import inet.ipaddr.format.util.DualIPv4v6Tries;
+import com.google.gson.JsonParser;
+import io.javalin.Javalin;
 import io.javalin.config.RoutesConfig;
+import io.javalin.json.JsonMapper;
 import io.javalin.http.Context;
 import io.javalin.http.Handler;
 import org.junit.jupiter.api.AfterEach;
@@ -38,6 +41,11 @@ import org.springframework.beans.DirectFieldAccessor;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 
 import java.io.IOException;
+import java.lang.reflect.Type;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -118,6 +126,60 @@ class PluginLifecycleTest {
         invocation.invoke(rule -> fail("A queued callback survived restart"));
         assertTrue(manager.unloadPlugin(DEMO));
         assertTrue(modules.getModules().isEmpty());
+    }
+
+    @Test
+    void packagedStatusRouteFollowsRuleActivation() throws Exception {
+        var web = host.getBean(JavalinWebContainer.class);
+        when(web.reqLocale(any(Context.class))).thenReturn("en_us");
+        var app = Javalin.create(config -> config.jsonMapper(new JsonMapper() {
+            @Override
+            public String toJsonString(Object value, Type type) {
+                return com.ghostchu.peerbanhelper.util.json.JsonUtil.standard().toJson(value, type);
+            }
+        }));
+        try (var client = HttpClient.newHttpClient()) {
+            when(web.routes()).thenReturn(app.unsafe.routes);
+            new DirectFieldAccessor(web).setPropertyValue("token", "demo");
+            when(web.isContextAuthorized(any())).thenCallRealMethod();
+            app.unsafe.routes.beforeMatched(ctx -> {
+                if (ctx.routeRoles().contains(Role.USER_READ)
+                        && web.isContextAuthorized(ctx) != JavalinWebContainer.TokenAuthResult.SUCCESS) {
+                    throw new io.javalin.http.UnauthorizedResponse();
+                }
+            });
+            host.getAutowireCapableBeanFactory().createBean(PBHPluginController.class).onEnable();
+            app.start("127.0.0.1", 0);
+            var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + app.port()
+                    + "/api/plugins/demo-client-rule/routes/status"));
+            manager.loadPlugins();
+            manager.startPlugins();
+            var body = HttpResponse.BodyHandlers.ofString();
+            assertEquals(401, client.send(request.build(), body).statusCode());
+            var authorized = request.header("Authorization", "Bearer demo").build();
+            var peer = mock(Peer.class);
+            when(peer.getClientName()).thenReturn("PeerBanHelper-Demo/1.0");
+            modules.getInvocations(RuleFeatureModule.class).getFirst()
+                    .invoke(rule -> rule.shouldBanPeer(null, peer, null, null));
+            var response = client.send(authorized, body);
+            assertEquals(200, response.statusCode(), response.body());
+            var status = JsonParser.parseString(response.body()).getAsJsonObject().getAsJsonObject("data");
+            assertEquals(DEMO, status.get("pluginId").getAsString());
+            assertEquals("1.0.0", status.get("version").getAsString());
+            assertEquals("en_us", status.get("locale").getAsString());
+            assertEquals(1, status.get("matches").getAsLong());
+            manager.stopPlugin(DEMO);
+            assertEquals(404, client.send(authorized, body).statusCode());
+            manager.startPlugin(DEMO);
+            var restarted = client.send(authorized, body);
+            assertEquals(200, restarted.statusCode());
+            assertEquals(0, JsonParser.parseString(restarted.body()).getAsJsonObject()
+                    .getAsJsonObject("data").get("matches").getAsLong());
+            assertTrue(manager.unloadPlugin(DEMO));
+            assertEquals(404, client.send(authorized, body).statusCode());
+        } finally {
+            app.stop();
+        }
     }
 
     @Test

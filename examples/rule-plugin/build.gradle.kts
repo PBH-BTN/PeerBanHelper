@@ -8,22 +8,34 @@ java {
     toolchain.languageVersion.set(JavaLanguageVersion.of(25))
 }
 
-// Use a PBH distribution when this example is copied out of the repository.
 val distribution = providers.gradleProperty("pbhHome").orNull?.let { file(it) }
-val hostJar = distribution?.resolve("PeerBanHelper.jar") ?: file("../../build/libs/PeerBanHelper.jar")
-val libraries = distribution?.resolve("libraries") ?: file("../../build/libraries")
+
+val hostClasspath = objects.fileCollection()
+val hostLibraries = objects.fileCollection()
+if (project != rootProject && distribution == null) {
+    val host = rootProject.extensions.getByType<SourceSetContainer>().named("main").get()
+    hostClasspath.from(host.output)
+    hostLibraries.from(host.compileClasspath)
+} else {
+    val directory = requireNotNull(distribution) {
+        "Set -PpbhHome to a PeerBanHelper distribution containing PeerBanHelper.jar and libraries/."
+    }
+    val hostJar = directory.resolve("PeerBanHelper.jar")
+    val libraries = directory.resolve("libraries")
+    require(hostJar.isFile && libraries.isDirectory) {
+        "Expected ${hostJar.absolutePath} and ${libraries.absolutePath} in the target distribution"
+    }
+    hostClasspath.from(hostJar)
+    hostLibraries.from(fileTree(libraries) { include("*.jar") })
+}
 
 dependencies {
-    compileOnly(files(hostJar))
-    compileOnly(fileTree(libraries) { include("*.jar") })
-    annotationProcessor(fileTree(libraries) {
-        include("pf4j-*.jar")
-        exclude("pf4j-spring-*.jar")
-    })
+    compileOnly(hostClasspath)
+    compileOnly(hostLibraries)
+    annotationProcessor(hostLibraries.filter { it.name.matches(Regex("pf4j-[0-9].*\\.jar")) })
 }
 
 tasks.compileJava {
-    if (project != rootProject && distribution == null) dependsOn(":jar")
     options.encoding = "UTF-8"
     options.release.set(25)
 }

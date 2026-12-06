@@ -53,6 +53,11 @@ public class PBHPluginController extends AbstractFeatureModule {
     public void onEnable() {
         javalinWebContainer.routes()
                 .get("/api/plugins", this::listPlugins, Role.USER_READ)
+                .get("/api/plugins/{id}/routes/{name}", ctx -> {
+                    if (!pluginManager.handleReadRoute(ctx.pathParam("id"), ctx.pathParam("name"), ctx)) {
+                        ctx.status(404).json(new StdResp(false, null, null));
+                    }
+                }, Role.USER_READ)
                 .post("/api/plugins/operate", this::operatePlugins, Role.USER_WRITE);
     }
 

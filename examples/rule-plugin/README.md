@@ -4,6 +4,15 @@
 
 这个插件匹配客户端名称恰好为 `PeerBanHelper-Demo/1.0` 的 Peer，返回 60 秒封禁。对其他客户端和缺失名称的 Peer 返回放行检查结果（`NO_ACTION`），后续规则仍可正常判断。
 
+## 从哪里看起
+
+| 文件 | 可以看到的 API 用法 |
+| --- | --- |
+| [DemoPlugin.java](src/main/java/example/pbh/DemoPlugin.java) | PF4J 根据描述符的 `plugin.class` 创建入口，调用 `start()` 和 `stop()`，PBH 读取显示名和说明。入口启动之后，宿主才创建扩展的 Spring 上下文。 |
+| [DemoClientRule.java](src/main/java/example/pbh/DemoClientRule.java) | `@Extension` 将规则写入扩展索引，宿主发现后注册模块。`@Import(DemoStats.class)` 把计数服务注册为插件 Bean，规则通过构造器注入该服务。 |
+| [DemoStats.java](src/main/java/example/pbh/DemoStats.java) | 用线程安全的计数器记录本次启动以来的规则命中次数。同一个 Peer 再次命中会再次计数。 |
+| [DemoRoutes.java](src/main/java/example/pbh/DemoRoutes.java) | 构造器接收 `PluginWrapper`、插件上下文和宿主的 `JavalinWebContainer`。通过 `getBean(DemoStats.class)` 获取规则使用的同一实例，通过宿主服务解析请求语言。`readRoutes()` 注册只读的 `status` 处理器。 |
+
 ## 构建和安装
 
 在 PeerBanHelper 仓库根目录使用 JDK 25 和 Gradle Wrapper。Windows 使用 `gradlew.bat`。
@@ -14,7 +23,7 @@
 
 将 `examples/rule-plugin/build/libs/rule-plugin-demo-1.0.0.jar` 复制到目标实例的 `data/plugins/` 后启动 PBH。请使用包含此次插件改动的宿主构建。首次扫描前日志会显示 `Started plugin demo-client-rule@1.0.0`。
 
-也可以将本目录单独复制出去，在示例目录使用 Gradle 构建。将 `pbhHome` 指向包含 `PeerBanHelper.jar` 和 `libraries/` 的目标发行目录。
+也可以将本目录单独复制出去，在示例目录使用 Gradle 9.9.1 和 JDK 25 构建。将 `pbhHome` 指向包含 `PeerBanHelper.jar` 和 `libraries/` 的目标发行目录。
 
 ```sh
 gradle jar -PpbhHome=/path/to/PeerBanHelper
@@ -32,11 +41,14 @@ gradle jar -PpbhHome=/path/to/PeerBanHelper
 
 ```sh
 curl -H "Authorization: Bearer $PBH_TOKEN" http://127.0.0.1:9898/api/plugins
+curl -H "Authorization: Bearer $PBH_TOKEN" http://127.0.0.1:9898/api/plugins/demo-client-rule/routes/status
 curl -H "Authorization: Bearer $PBH_TOKEN" -H 'Content-Type: application/json' \
   -d '{"action":"stop","identifiers":["demo-client-rule"]}' http://127.0.0.1:9898/api/plugins/operate
 curl -H "Authorization: Bearer $PBH_TOKEN" -H 'Content-Type: application/json' \
   -d '{"action":"start","identifiers":["demo-client-rule"]}' http://127.0.0.1:9898/api/plugins/operate
 ```
+
+状态响应的 `data` 包含 `pluginId`、`version`、`locale` 和 `matches`。停用后再次请求状态接口会得到 HTTP 404，重新启动后 `matches` 从零开始。要卸载插件，将操作请求中的 `action` 改为 `unload`；宿主会释放插件实例并保留磁盘上的 JAR。
 
 ## 写自己的插件
 

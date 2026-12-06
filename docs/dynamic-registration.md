@@ -27,7 +27,7 @@
 
 以“页面显示任务进度”为例，一条请求链有三处登记，三处的撤销时机不同。
 
-1. **路由。** 控制器在 `onEnable()` 中通过 `JavalinWebContainer.routes()` 登记 HTTP 或 SSE handler，并传入访问角色。例如后台任务流使用 `/api/tasks/live` 和 `Role.USER_READ`。容器直接返回 Javalin 的路由配置，PBH 没有提供按插件撤销路由的句柄。把插件实例方法直接交给长寿命路由会留下引用，重复启用也可能与已登记的路径冲突。需要热替换时，可将路由放在宿主侧，由 handler 每次解析当前可用的服务。[JavalinWebContainer](../src/main/java/com/ghostchu/peerbanhelper/web/JavalinWebContainer.java)
+1. **路由。** 控制器在 `onEnable()` 中通过 `JavalinWebContainer.routes()` 登记 HTTP 或 SSE handler，并传入访问角色。例如后台任务流使用 `/api/tasks/live` 和 `Role.USER_READ`。容器直接返回 Javalin 的路由配置，PBH 没有提供按插件撤销路由的句柄。把插件实例方法直接交给长寿命路由会留下引用，重复启用也可能与已登记的路径冲突。插件提供同步只读接口时，可通过 `PluginReadRoutes` 登记处理器，由宿主管理认证、分派和停用。[规则插件路由示例](../examples/rule-plugin/src/main/java/example/pbh/DemoRoutes.java) · [JavalinWebContainer](../src/main/java/com/ghostchu/peerbanhelper/web/JavalinWebContainer.java)
 2. **连接。** SSE handler 先给新客户端发当前任务，再用 `registerSseManagement(client)` 加入广播列表并保持连接。基类在连接关闭时移除该客户端。前端切换 endpoint 或离开页面时应关闭旧流。验证断开后重连能收到初始快照，旧连接不再收取消息。[SSE 基类](../src/main/java/com/ghostchu/peerbanhelper/module/AbstractSSEFeatureModule.java) · [前端连接封装](../webui/src/service/eventstream.ts)
 3. **生产事件的监听器。** `BackgroundTaskManager.addStatusListener(listener)` 订阅状态变化。控制器把监听器存在字段里，停用时用这个字段调用 `removeStatusListener`。这样解绑只影响这个订阅，其他客户端与后台工作可以继续。[后台任务控制器](../src/main/java/com/ghostchu/peerbanhelper/module/impl/webapi/PBHBackgroundTaskController.kt)
 

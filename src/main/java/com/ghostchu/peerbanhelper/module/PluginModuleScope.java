@@ -112,10 +112,16 @@ public final class PluginModuleScope {
     }
 
     void invoke(Runnable call) {
-        if (!isActive()) return;
+        tryInvoke(call);
+    }
+
+    public boolean tryInvoke(Runnable call) {
+        if (!isActive()) return false;
         calls.readLock().lock();
         try {
-            if (isActive()) call.run();
+            if (!isActive()) return false;
+            call.run();
+            return true;
         } finally {
             calls.readLock().unlock();
         }

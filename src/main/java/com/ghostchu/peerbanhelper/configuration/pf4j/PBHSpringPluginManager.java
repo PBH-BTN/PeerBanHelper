@@ -5,6 +5,7 @@ import com.ghostchu.peerbanhelper.module.FeatureModule;
 import com.ghostchu.peerbanhelper.module.ModuleManagerImpl;
 import com.ghostchu.peerbanhelper.module.PluginModuleScope;
 import com.ghostchu.peerbanhelper.text.Lang;
+import io.javalin.http.Context;
 import io.sentry.Sentry;
 import lombok.extern.slf4j.Slf4j;
 import org.pf4j.*;
@@ -18,6 +19,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 import static com.ghostchu.peerbanhelper.text.TextManager.tlUI;
 
@@ -42,6 +44,17 @@ public class PBHSpringPluginManager extends SpringPluginManager {
     public synchronized PluginDisplay getDisplay(String id) {
         var activation = activations.get(id);
         return activation == null ? null : activation.display;
+    }
+
+    public boolean handleReadRoute(String id, String name, Context request) {
+        Activation activation;
+        Consumer<Context> handler;
+        synchronized (this) {
+            activation = activations.get(id);
+            if (activation == null) return false;
+            handler = activation.routes.get(name);
+        }
+        return handler != null && activation.scope.tryInvoke(() -> handler.accept(request));
     }
 
     @Override
@@ -150,6 +163,14 @@ public class PBHSpringPluginManager extends SpringPluginManager {
             registerExtensions(plugin, context);
             context.refresh();
             context.getBeansOfType(FeatureModule.class).forEach((name, module) -> modules.register(module, name));
+            for (var extension : context.getBeansOfType(PluginReadRoutes.class).values()) {
+                extension.readRoutes().forEach((name, handler) -> {
+                    if (!name.matches("[A-Za-z0-9_-]+") || activation.routes.containsKey(name)) {
+                        throw new IllegalArgumentException("Invalid or duplicate plugin route: " + name);
+                    }
+                    activation.routes.put(name, Objects.requireNonNull(handler));
+                });
+            }
             activation.display = PluginDisplay.capture(entry);
             plugin.setPluginState(PluginState.STARTED);
             plugin.setFailedException(null);
@@ -313,6 +334,7 @@ public class PBHSpringPluginManager extends SpringPluginManager {
     private static final class Activation {
         final PluginModuleScope scope;
         final AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
+        final Map<String, Consumer<Context>> routes = new HashMap<>();
         Plugin entry;
         PluginDisplay display;
 

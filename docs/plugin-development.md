@@ -31,6 +31,7 @@ gradle jar "-PpbhHome=/path/to/PeerBanHelper"
 
 ```properties
 plugin.id=demo-client-rule
+plugin.class=example.pbh.DemoPlugin
 plugin.version=1.0.0
 plugin.provider=PeerBanHelper
 plugin.description=Matches a synthetic client name.
@@ -89,6 +90,8 @@ module:
 在模块构造器、`@PostConstruct` 或 `onEnable()` 中登记的受管定时任务，会等到插件激活且模块启用后才开始计算首次延迟。首次延迟为零时即可执行。启动失败会取消已登记的任务；插件可以在首次执行前通过返回的 `ScheduledFuture` 取消任务。
 
 停用时，宿主先停止分派新的规则、监控和受管定时回调，再等待在途调用退出。等待超过五秒会报告超时，保留旧实例的资源；待回调结束后重试停止或卸载。重启后的插件获得新的激活范围，旧扫描队列中的任务无法通过旧注册调用新实例。自行向宿主注册的原始 HTTP 路由、外部监听器或线程需要作者提供对应的撤销机制。
+
+插件可通过 `@Extension` 实现 `PluginReadRoutes`，在 `readRoutes()` 中返回名称到同步处理器的映射。宿主以 `Role.USER_READ` 注册 `GET /api/plugins/{插件ID}/routes/{名称}`。名称只接受 ASCII 字母、数字、下划线和连字符，同一插件内重名会导致启动失败。处理器只能提供只读操作，必须在回调返回前完成响应。停用会等待在途调用，已停用、已卸载或未知的路由返回 HTTP 404。[状态接口示例](../examples/rule-plugin/src/main/java/example/pbh/DemoRoutes.java)
 
 需要自定义管理端展示时，可以继承 `PBHPlugin` 提供显示名、说明和菜单。宿主在启动时保存这些信息，在列表请求时按请求语言翻译。菜单中的相对端点需要插件另外实现。
 
