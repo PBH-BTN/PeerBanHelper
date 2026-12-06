@@ -1,16 +1,20 @@
 package example.pbh;
 
 import com.ghostchu.peerbanhelper.configuration.pf4j.PBHPlugin;
+import com.ghostchu.peerbanhelper.configuration.pf4j.menu.PBHPluginMenu;
 import com.ghostchu.peerbanhelper.text.TranslationComponent;
+import org.jetbrains.annotations.NotNull;
 import org.pf4j.PluginWrapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import java.util.List;
 
 public final class DemoPlugin extends PBHPlugin {
     private static final Logger LOG = LoggerFactory.getLogger(DemoPlugin.class);
 
     public DemoPlugin(PluginWrapper wrapper) {
-        super(wrapper);
+        super();
     }
 
     @Override
@@ -21,6 +25,11 @@ public final class DemoPlugin extends PBHPlugin {
     @Override
     public void stop() {
         LOG.info("Stopping {}", getWrapper().getPluginId());
+    }
+
+    @Override
+    public @NotNull List<PBHPluginMenu> getPluginMenu() {
+        return List.of();
     }
 
     @Override

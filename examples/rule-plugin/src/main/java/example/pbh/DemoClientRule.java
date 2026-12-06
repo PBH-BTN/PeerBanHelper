@@ -34,6 +34,16 @@ public final class DemoClientRule extends AbstractRuleFeatureModule {
     }
 
     @Override
+    public void onEnable() {
+
+    }
+
+    @Override
+    public void onDisable() {
+
+    }
+
+    @Override
     public boolean isThreadSafe() {
         return true;
     }
@@ -45,5 +55,10 @@ public final class DemoClientRule extends AbstractRuleFeatureModule {
         return new CheckResult(getClass(), PeerAction.BAN, 60_000,
                 new TranslationComponent("Demo client rule"), new TranslationComponent("Matched " + DEMO_CLIENT),
                 StructuredData.create().add("client", DEMO_CLIENT));
+    }
+
+    @Override
+    public boolean isConfigurable() {
+        return false;
     }
 }
