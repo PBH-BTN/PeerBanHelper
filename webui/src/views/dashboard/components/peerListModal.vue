@@ -114,41 +114,12 @@
     <template #title
       >{{ t('page.dashboard.peerList.debug') }} {{ selected?.peer.address.ip }}</template
     >
-    <a-collapse class="check-results" :default-active-key="[0]" destroy-on-hide>
-      <a-collapse-item v-for="(result, index) in selected?.checkResults" :key="index">
-        <template #header>
-          <div>
-            <strong>{{ result.moduleContext }}</strong>
-            <div>
-              <a-space size="mini">
-                <a-tag size="small" :color="result.action === 'BAN' ? 'red' : undefined">
-                  {{ result.action }}
-                </a-tag>
-                <a-tag size="small" :title="t('page.dashboard.peerList.banDuration')">
-                  {{ result.duration }} ms
-                </a-tag>
-              </a-space>
-            </div>
-          </div>
-        </template>
-        <div>
-          <span class="check-label">{{ t('page.dashboard.peerList.rule') }}</span>{{ result.rule }}
-        </div>
-        <div>
-          <span class="check-label">{{ t('page.dashboard.peerList.reason') }}</span
-          >{{ result.reason }}
-        </div>
-        <pre><code><span
-          v-for="(token, i) in jsonTokens(result.structuredData)"
-          :key="i"
-          :class="{ 'json-string': token.startsWith('&quot;'), 'json-key': token.endsWith(':') }"
-        >{{ token }}</span></code></pre>
-      </a-collapse-item>
-    </a-collapse>
+    <PeerCheckResults v-if="selected?.checkResults" :results="selected.checkResults" />
   </a-modal>
 </template>
 <script setup lang="ts">
 import type { PeerInfo } from '@/api/model/downloader'
+import PeerCheckResults from '@/components/peerCheckResults.vue'
 import CountryFlag from '@/components/countryFlag.vue'
 import queryIpLink from '@/components/queryIpLink.vue'
 import { getPeer } from '@/service/downloaders'
@@ -160,8 +131,6 @@ import { useRequest } from 'vue-request'
 const { t } = useI18n()
 const visible = ref(false)
 const selected = ref<PeerInfo>()
-const jsonTokens = (value: Record<string, unknown>) =>
-  JSON.stringify(value, null, 2).split(/("(?:\\.|[^"\\])*":?)/g)
 const downloader = ref('')
 const tid = ref('')
 const tname = ref('')
@@ -259,34 +228,8 @@ const parseFlags = (flags: string) =>
   }
 }
 
-.peer-address,
-.check-results {
+.peer-address {
   overflow-wrap: anywhere;
-}
-
-.check-results {
-  max-height: 65vh;
-  overflow: auto;
-}
-
-.check-label {
-  color: var(--color-text-3);
-  margin-inline-end: 8px;
-}
-
-.check-results pre {
-  margin: 8px 0 0;
-  padding: 8px;
-  background: var(--color-fill-2);
-  white-space: pre-wrap;
-}
-
-.json-string {
-  color: rgb(var(--green-7));
-}
-
-.json-key {
-  color: rgb(var(--arcoblue-6));
 }
 
 .red {

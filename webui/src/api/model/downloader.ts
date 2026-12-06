@@ -72,15 +72,17 @@ export interface Torrent {
   rtUploadSpeed: number
 }
 
+export interface PeerCheckResult {
+  moduleContext: string
+  action: string
+  duration: number
+  rule: string
+  reason: string
+  structuredData?: Record<string, unknown> | null
+}
+
 export interface PeerInfo {
-  checkResults?: {
-    moduleContext: string
-    action: string
-    duration: number
-    rule: string
-    reason: string
-    structuredData: Record<string, unknown>
-  }[]
+  checkResults?: PeerCheckResult[]
   /**
    * Peer 的 IP 的 ASN 信息
    */

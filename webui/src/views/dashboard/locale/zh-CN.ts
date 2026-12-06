@@ -84,6 +84,7 @@ export default {
   'page.dashboard.peerList.rule': '规则',
   'page.dashboard.peerList.reason': '原因',
   'page.dashboard.peerList.banDuration': '封禁时长',
+  'page.dashboard.peerList.noDebugData': '无调试数据',
   'page.dashboard.peerList.debug': '调试',
   'page.dashboard.peerList.column.progress': '进度',
   'page.dashboard.peerList.column.flags.P': 'μtp',

@@ -44,6 +44,15 @@
                 {{ t('page.banlist.banlist.listItem.unban') }}
               </a-button>
             </AsyncMethod>
+            <a-tooltip :content="t('page.banlist.banlist.listItem.debug')">
+              <a-button
+                type="outline"
+                :aria-label="t('page.banlist.banlist.listItem.debug')"
+                @click="emits('debug', item)"
+              >
+                <template #icon><icon-bug style="color: var(--color-text-1)" /></template>
+              </a-button>
+            </a-tooltip>
             <a-tooltip :content="t('page.banlist.banlist.listItem.threatAnalyse')">
               <a-button
                 type="outline"
@@ -184,6 +193,7 @@ const descriptionLayout = useResponsiveState(
   0
 )
 const emits = defineEmits<{
+  (e: 'debug', item: BanList): void
   (e: 'unban', address: string): void
 }>()
 const handleUnban = async (address: string) => {
