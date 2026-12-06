@@ -4,16 +4,19 @@
     hide-cancel
     closable
     unmount-on-close
-    width="auto"
+    width="min(1640px, 96vw)"
     @ok="handleOk"
     @close="cancel()"
   >
-    <template #title> {{ t('page.dashboard.peerList.title') + tname }} </template>
+    <template #title>
+      <span class="peer-title">{{ t('page.dashboard.peerList.title') + tname }}</span>
+    </template>
     <a-table
       :columns="columns"
       :data="data?.data"
       :loading="!loading && !data"
-      style="width: 1600px"
+      table-layout-fixed
+      class="peer-table"
       :virtual-list-props="{ height: 500 }"
       :pagination="false"
     >
@@ -30,7 +33,7 @@
             }}
           </div>
           <div>
-            <a-typography-text copyable code style="white-space: nowrap">
+            <a-typography-text copyable code class="peer-address">
               <queryIpLink :ip="record.peer.address.ip" style="color: var(--color-text-2)">
                 {{ formatIPAddressPort(record.peer.address.ip, record.peer.address.port) }}
               </queryIpLink>
@@ -74,6 +77,17 @@
           </a-typography-text>
         </a-space>
       </template>
+      <template #debug="{ record }">
+        <a-button
+          size="mini"
+          :title="t('page.dashboard.peerList.debug')"
+          :aria-label="t('page.dashboard.peerList.debug')"
+          :disabled="!record.checkResults?.length"
+          @click="selected = record"
+        >
+          <template #icon><icon-bug /></template>
+        </a-button>
+      </template>
       <template #flags="{ record }">
         <p>
           {{ record.peer.flags }}
@@ -89,8 +103,52 @@
       </template>
     </a-table>
   </a-modal>
+  <a-modal
+    :visible="!!selected"
+    width="min(760px, 96vw)"
+    hide-cancel
+    unmount-on-close
+    @cancel="selected = undefined"
+    @ok="selected = undefined"
+  >
+    <template #title
+      >{{ t('page.dashboard.peerList.debug') }} {{ selected?.peer.address.ip }}</template
+    >
+    <a-collapse class="check-results" :default-active-key="[0]" destroy-on-hide>
+      <a-collapse-item v-for="(result, index) in selected?.checkResults" :key="index">
+        <template #header>
+          <div>
+            <strong>{{ result.moduleContext }}</strong>
+            <div>
+              <a-space size="mini">
+                <a-tag size="small" :color="result.action === 'BAN' ? 'red' : undefined">
+                  {{ result.action }}
+                </a-tag>
+                <a-tag size="small" :title="t('page.dashboard.peerList.banDuration')">
+                  {{ result.duration }} ms
+                </a-tag>
+              </a-space>
+            </div>
+          </div>
+        </template>
+        <div>
+          <span class="check-label">{{ t('page.dashboard.peerList.rule') }}</span>{{ result.rule }}
+        </div>
+        <div>
+          <span class="check-label">{{ t('page.dashboard.peerList.reason') }}</span
+          >{{ result.reason }}
+        </div>
+        <pre><code><span
+          v-for="(token, i) in jsonTokens(result.structuredData)"
+          :key="i"
+          :class="{ 'json-string': token.startsWith('&quot;'), 'json-key': token.endsWith(':') }"
+        >{{ token }}</span></code></pre>
+      </a-collapse-item>
+    </a-collapse>
+  </a-modal>
 </template>
 <script setup lang="ts">
+import type { PeerInfo } from '@/api/model/downloader'
 import CountryFlag from '@/components/countryFlag.vue'
 import queryIpLink from '@/components/queryIpLink.vue'
 import { getPeer } from '@/service/downloaders'
@@ -101,6 +159,9 @@ import { useI18n } from 'vue-i18n'
 import { useRequest } from 'vue-request'
 const { t } = useI18n()
 const visible = ref(false)
+const selected = ref<PeerInfo>()
+const jsonTokens = (value: Record<string, unknown>) =>
+  JSON.stringify(value, null, 2).split(/("(?:\\.|[^"\\])*":?)/g)
 const downloader = ref('')
 const tid = ref('')
 const tname = ref('')
@@ -126,38 +187,38 @@ const { data, loading, run, cancel } = useRequest(getPeer, {
 const columns = [
   {
     title: () => t('page.dashboard.peerList.column.address'),
-    slotName: 'peerAddress',
-    width: 320
+    slotName: 'peerAddress'
   },
   {
     title: () => t('page.dashboard.peerList.column.flag'),
-    slotName: 'flags',
-    width: 110
+    slotName: 'flags'
   },
   {
     title: 'Peer ID',
-    dataIndex: 'peer.id',
-    width: 100
+    dataIndex: 'peer.id'
   },
   {
     title: () => t('page.dashboard.peerList.column.clientName'),
-    dataIndex: 'peer.clientName',
-    width: 300
+    dataIndex: 'peer.clientName'
   },
   {
     title: () => t('page.dashboard.peerList.column.speed'),
-    slotName: 'speed',
-    width: 140
+    slotName: 'speed'
   },
   {
     title: () => t('page.dashboard.peerList.column.uploadedDownloaded'),
-    slotName: 'uploadDownload',
-    width: 140
+    slotName: 'uploadDownload'
   },
   {
     title: () => t('page.dashboard.peerList.column.progress'),
-    slotName: 'progress',
-    width: 100
+    slotName: 'progress'
+  },
+  {
+    title: () => t('page.dashboard.peerList.debug'),
+    dataIndex: 'checkResults',
+    slotName: 'debug',
+    align: 'center' as const,
+    width: 72
   }
 ]
 const parseFlags = (flags: string) =>
@@ -167,6 +228,67 @@ const parseFlags = (flags: string) =>
 </script>
 
 <style scoped>
+.peer-title {
+  max-width: min(1540px, calc(96vw - 88px));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.peer-table :deep(.arco-table-header),
+.peer-table :deep(.arco-table-body) {
+  scrollbar-width: auto;
+  scrollbar-gutter: stable;
+}
+
+.peer-table :deep(col:first-child) {
+  width: 25%;
+}
+
+.peer-table :deep(col:nth-child(4)) {
+  width: 18%;
+}
+
+.peer-table :deep(.arco-table-cell) {
+  overflow: hidden;
+}
+
+@media (max-width: 640px) {
+  .peer-table :deep(.arco-table-cell) {
+    padding-inline: 2px;
+  }
+}
+
+.peer-address,
+.check-results {
+  overflow-wrap: anywhere;
+}
+
+.check-results {
+  max-height: 65vh;
+  overflow: auto;
+}
+
+.check-label {
+  color: var(--color-text-3);
+  margin-inline-end: 8px;
+}
+
+.check-results pre {
+  margin: 8px 0 0;
+  padding: 8px;
+  background: var(--color-fill-2);
+  white-space: pre-wrap;
+}
+
+.json-string {
+  color: rgb(var(--green-7));
+}
+
+.json-key {
+  color: rgb(var(--arcoblue-6));
+}
+
 .red {
   color: rgb(var(--red-5));
 }

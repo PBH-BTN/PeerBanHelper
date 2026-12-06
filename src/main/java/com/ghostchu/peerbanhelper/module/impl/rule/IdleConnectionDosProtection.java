@@ -100,7 +100,7 @@ public final class IdleConnectionDosProtection extends AbstractRuleFeatureModule
             return pass(structuredData);
         }
         var flags = peer.getFlags();
-        structuredData.add("flags", flags);
+        structuredData.add("flags", flags == null ? null : flags.getLtStdString());
         if (protectionMode == ProtectionMode.DETERMINED_BY_PEER_FLAGS) {
             // 如果是做种种子，那么无论如何都要保护
             if (!torrent.isSeeding()) {

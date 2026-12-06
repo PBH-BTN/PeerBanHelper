@@ -234,18 +234,19 @@ public final class PBHDownloaderController extends AbstractFeatureModule {
         }
         boolean ptr = Main.getMainConfig().getBoolean("lookup.dns-reverse-lookup");
 
+        String locale = locale(ctx);
         List<PopulatedPeerDTO> peerWrappers = new ArrayList<>();
         for (BanDetail detail : getLivePeerDetails(downloaderId)) {
             if (torrentId.equals(detail.torrent().getId())) {
-                peerWrappers.add(populatePeerDTO(new PeerWrapper(detail.peer()), ptr, detail.results()));
+                peerWrappers.add(populatePeerDTO(new PeerWrapper(detail.peer()), ptr, detail.results(), locale));
             }
         }
         ctx.json(new StdResp(true, null, peerWrappers));
     }
 
-    private PopulatedPeerDTO populatePeerDTO(PeerWrapper p, boolean resolvePTR, CheckResults checkResults) {
+    private PopulatedPeerDTO populatePeerDTO(PeerWrapper p, boolean resolvePTR, CheckResults checkResults, String locale) {
         PopulatedPeerDTO dto = new PopulatedPeerDTO(p, null, null,
-                checkResults.stream().map(PopulatedPeerDTO.CheckResultDTO::new).toList());
+                checkResults.stream().map(result -> new PopulatedPeerDTO.CheckResultDTO(result, locale)).toList());
         IPDBManager.IPDBResponse response = iPDBManager.queryIPDB(p.getAddress().getAddress().toInetAddress());
         IPGeoData geoData = response.geoData().get();
         if (geoData != null) {
