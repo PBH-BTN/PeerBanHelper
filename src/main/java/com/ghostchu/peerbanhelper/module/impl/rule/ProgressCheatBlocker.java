@@ -164,7 +164,7 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
 
     @Override
     public boolean isThreadSafe() {
-        return true;
+        return false;
     }
 
     @Override
