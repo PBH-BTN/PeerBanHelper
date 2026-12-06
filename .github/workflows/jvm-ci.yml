@@ -11,11 +11,22 @@ name: Java CI (push)
 on:
   push:
   workflow_dispatch:
+    inputs:
+      verify_embedded_gui:
+        description: Exercise the built JAR on all six desktop targets
+        type: boolean
+        default: false
 jobs:
   Build_Executable:
     name: Build JAR Files
     uses: ./.github/workflows/build_gradle.yml
     secrets: inherit
+  Embedded_GUI:
+    if: inputs.verify_embedded_gui
+    needs: Build_Portable
+    uses: ./.github/workflows/webview.yml
+    with:
+      packaged: true
   Build_Installers:
     name: Generate Installers
     needs: Build_Executable
