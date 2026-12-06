@@ -223,22 +223,34 @@ val webViewOpenPackages = listOf(
 application {
     applicationDefaultJvmArgs = listOf("--enable-native-access=ALL-UNNAMED") +
             webViewOpenPackages.map { "--add-opens=$it=ALL-UNNAMED" }
-    applicationDistribution.from("platform-natives/windows-x86_64/libraries") { into("lib/libraries") }
-    applicationDistribution.from("platform-natives/windows-aarch64/libraries/webview2/arm64") { into("lib/libraries/webview2/arm64") }
+    applicationDistribution.from("platform-natives/windows-x86_64/libraries") { into("libraries") }
+    applicationDistribution.from("platform-natives/windows-aarch64/libraries/webview2/arm64") { into("libraries/webview2/arm64") }
     mainClass.set("com.ghostchu.peerbanhelper.MainJumpLoader")
 }
 
 // Launch through the JAR's manifest class path to keep Windows start scripts below cmd.exe's line limit.
 tasks.startScripts {
     classpath = files(tasks.jar)
+    doLast {
+        unixScript.writeText(unixScript.readText().replace("/lib/PeerBanHelper.jar", "/PeerBanHelper.jar"))
+        windowsScript.writeText(windowsScript.readText().replace("\\lib\\PeerBanHelper.jar", "\\PeerBanHelper.jar"))
+    }
 }
 
 distributions.main {
     contents.eachFile {
-        if (relativePath.parent?.pathString == "lib" && name.endsWith(".jar") && name != "PeerBanHelper.jar") {
-            path = "lib/libraries/$name"
+        val parent = relativePath.parent
+        if (parent?.lastName == "lib" && name.endsWith(".jar")) {
+            val root = parent.parent!!
+            relativePath = if (name == "PeerBanHelper.jar") root.append(true, name)
+                else root.append(true, "libraries", name)
         }
     }
+}
+
+// Gradle checks for bin/ and lib/ before it will update an existing installation.
+tasks.installDist {
+    doLast { destinationDir.resolve("lib").mkdirs() }
 }
 
 tasks.withType<JavaCompile> {

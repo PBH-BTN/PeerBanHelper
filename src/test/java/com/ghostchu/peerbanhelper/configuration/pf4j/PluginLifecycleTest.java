@@ -326,6 +326,33 @@ class PluginLifecycleTest {
     }
 
     @Test
+    void incompatibleOptionalDependencyIsSkipped() throws IOException {
+        descriptor("base", "plugin.dependencies", "optional?@>=2.0.0");
+        descriptor("optional", "plugin.description", "Installed version is 1.0.0");
+        manager.loadPlugins();
+        assertEquals(PluginState.STARTED, manager.startPlugin("base"));
+        assertFalse(manager.getPlugin("optional").getPluginState().isStarted());
+    }
+
+    @Test
+    void failedCleanupBlocksRestartAndUnloadUntilRetrySucceeds() {
+        manager.loadPlugins();
+        var entry = mock(org.pf4j.Plugin.class);
+        var wrapper = manager.getPlugin(DEMO);
+        wrapper.setPluginFactory(ignored -> entry);
+        assertEquals(PluginState.STARTED, manager.startPlugin(DEMO));
+        doThrow(new IllegalStateException("busy")).doThrow(new IllegalStateException("still busy"))
+                .doNothing().when(entry).stop();
+        assertEquals(PluginState.FAILED, manager.stopPlugin(DEMO));
+        assertEquals(PluginState.FAILED, manager.startPlugin(DEMO));
+        assertFalse(manager.unloadPlugin(DEMO));
+        assertEquals(PluginState.STOPPED, manager.stopPlugin(DEMO));
+        assertTrue(manager.unloadPlugin(DEMO));
+        verify(modules).removePluginModules(wrapper.getPluginClassLoader());
+        verify(entry, times(3)).stop();
+    }
+
+    @Test
     void optionalDependencyCanRequireThePluginBeingStarted() throws IOException {
         descriptor("base", "plugin.dependencies", "downstream?,ordinary?");
         descriptor("downstream", "plugin.dependencies", "middle");

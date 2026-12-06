@@ -132,14 +132,14 @@ public class PBHSpringPluginManager extends SpringPluginManager {
         checkPluginId(id);
         var plugin = getPlugin(id);
         var before = plugin.getPluginState();
-        if (before.isStarted() || failures.contains(id) || !resolvedPlugins.contains(plugin)) return before;
+        if (before.isStarted() || activations.containsKey(id) || failures.contains(id) || !resolvedPlugins.contains(plugin)) return before;
         if (before.isDisabled() && !enablePlugin(id)) return before;
         if (!starting.add(id)) throw new PluginRuntimeException("Recursive plugin start: {}", id);
         try {
             for (var dependency : plugin.getDescriptor().getDependencies()) {
                 var required = getPlugin(dependency.getPluginId());
                 if (dependency.isOptional()) {
-                    if (required == null || required.getPluginState().isDisabled()) continue;
+                    if (required == null || required.getPluginState().isDisabled() || !versionMatches(required, dependency)) continue;
                     if (needsStartingPlugin(required, new HashSet<>())) {
                         deferred.add(required.getPluginId());
                         continue;
@@ -151,7 +151,7 @@ public class PBHSpringPluginManager extends SpringPluginManager {
                 }
             }
             var loader = plugin.getPluginClassLoader();
-            var activation = new Activation(modules.openPluginScope(loader));
+            var activation = new Activation(modules.openPluginScope(loader), () -> modules.removePluginModules(loader));
             activations.put(id, activation);
             var entry = Objects.requireNonNull(plugin.getPlugin(), "PF4J could not construct the plugin entry");
             activation.entry = entry;
@@ -190,6 +190,10 @@ public class PBHSpringPluginManager extends SpringPluginManager {
         return plugin.getPluginState();
     }
 
+    private boolean versionMatches(PluginWrapper plugin, PluginDependency dependency) {
+        return versionManager.checkVersionConstraint(plugin.getDescriptor().getVersion(), dependency.getPluginVersionSupport());
+    }
+
     private boolean needsStartingPlugin(PluginWrapper plugin, Set<String> visited) {
         if (starting.contains(plugin.getPluginId())) return true;
         if (plugin.getPluginState().isStarted() || !visited.add(plugin.getPluginId())) return false;
@@ -210,7 +214,9 @@ public class PBHSpringPluginManager extends SpringPluginManager {
             // Inspect before loading: an optional extension may reference classes from an absent plugin.
             var extension = reader.getMetadataReader(name).getAnnotationMetadata().getAnnotations().get(Extension.class);
             if (extension.isPresent() && !Arrays.stream(extension.getStringArray("plugins"))
-                    .allMatch(id -> getPlugin(id) != null && getPlugin(id).getPluginState().isStarted())) continue;
+                    .allMatch(id -> getPlugin(id) != null && getPlugin(id).getPluginState().isStarted()
+                            && plugin.getDescriptor().getDependencies().stream()
+                            .filter(dep -> dep.getPluginId().equals(id)).allMatch(dep -> versionMatches(getPlugin(id), dep)))) continue;
             int ordinal = extension.isPresent() ? extension.getInt("ordinal") : 0;
             ordered.computeIfAbsent(ordinal, ignored -> new ArrayList<>()).add(name);
         }
@@ -252,7 +258,9 @@ public class PBHSpringPluginManager extends SpringPluginManager {
     @Override
     public synchronized void stopPlugins() {
         PluginRuntimeException failure = null;
-        for (var plugin : List.copyOf(startedPlugins).reversed()) {
+        var pending = new LinkedHashSet<>(startedPlugins);
+        activations.keySet().forEach(id -> pending.add(getPlugin(id)));
+        for (var plugin : pending.reversed()) {
             try {
                 stopPlugin(plugin.getPluginId());
             } catch (PluginRuntimeException e) {
@@ -267,10 +275,12 @@ public class PBHSpringPluginManager extends SpringPluginManager {
     protected synchronized PluginState stopPlugin(String id, boolean stopDependents) {
         checkPluginId(id);
         var plugin = getPlugin(id);
-        if (!plugin.getPluginState().isStarted()) return plugin.getPluginState();
+        var before = plugin.getPluginState();
+        if (!activations.containsKey(id)) return before;
         if (stopDependents) {
             for (String dependent : dependencyResolver.getDependents(id)) {
-                if (stopPlugin(dependent, true).isStarted()) return PluginState.STARTED;
+                stopPlugin(dependent, true);
+                if (activations.containsKey(dependent)) return before;
             }
         }
         var scope = activations.get(id).scope;
@@ -288,24 +298,22 @@ public class PBHSpringPluginManager extends SpringPluginManager {
         startedPlugins.remove(plugin);
         plugin.setFailedException(failure);
         plugin.setPluginState(failure == null ? PluginState.STOPPED : PluginState.FAILED);
-        firePluginStateEvent(new PluginStateEvent(this, plugin, PluginState.STARTED));
+        firePluginStateEvent(new PluginStateEvent(this, plugin, before));
         return plugin.getPluginState();
     }
 
     private Throwable release(PluginWrapper plugin, Throwable failure) {
-        var activation = activations.remove(plugin.getPluginId());
-        // Attempt every cleanup step, including after a partially completed start().
-        for (Runnable cleanup : List.<Runnable>of(
-                () -> modules.removePluginModules(plugin.getPluginClassLoader()),
-                () -> { if (activation.entry != null) activation.entry.stop(); },
-                activation.context::close)) {
-            try {
-                cleanup.run();
-            } catch (Exception | LinkageError | AssertionError e) {
-                if (failure == null) failure = e;
-                else if (failure != e) failure.addSuppressed(e);
-                log.error("Could not clean up plugin {}", plugin.getPluginId(), e);
+        var activation = activations.get(plugin.getPluginId());
+        try {
+            while (!activation.cleanup.isEmpty()) {
+                activation.cleanup.getFirst().run();
+                activation.cleanup.removeFirst();
             }
+            activations.remove(plugin.getPluginId());
+        } catch (Exception | LinkageError | AssertionError e) {
+            if (failure == null) failure = e;
+            else if (failure != e) failure.addSuppressed(e);
+            log.error("Could not clean up plugin {}", plugin.getPluginId(), e);
         }
         return failure;
     }
@@ -313,7 +321,9 @@ public class PBHSpringPluginManager extends SpringPluginManager {
     @Override
     public synchronized boolean unloadPlugin(String id) {
         // PF4J's unload catches stop failures and still closes the classloader.
-        if (getPlugin(id) == null || stopPlugin(id).isStarted()) return false;
+        if (getPlugin(id) == null) return false;
+        stopPlugin(id);
+        if (activations.containsKey(id)) return false;
         return super.unloadPlugin(id);
     }
 
@@ -338,8 +348,13 @@ public class PBHSpringPluginManager extends SpringPluginManager {
         Plugin entry;
         PluginDisplay display;
 
-        Activation(PluginModuleScope scope) {
+        final Deque<Runnable> cleanup = new ArrayDeque<>();
+
+        Activation(PluginModuleScope scope, Runnable removeModules) {
             this.scope = scope;
+            cleanup.add(removeModules);
+            cleanup.add(() -> { if (entry != null) entry.stop(); });
+            cleanup.add(context::close);
         }
     }
 

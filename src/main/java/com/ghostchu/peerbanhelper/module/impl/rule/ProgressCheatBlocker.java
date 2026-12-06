@@ -317,7 +317,7 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
             // 检查异常冷启动
             {
                 task.setComment(false, "Run abnormalColdStartTest for " + prefix);
-                CheckResult result = abnormalColdStart(peer, structuredData, rangeEntity, addressEntity, clientReportedProgress, computedUploaded, torrentSize);
+                CheckResult result = abnormalColdStart(peer, structuredData, rangeEntity, addressEntity, clientReportedProgress, torrentSize);
                 if (result != null) return result;
             }
 
@@ -339,7 +339,7 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
     }
 
     private @Nullable CheckResult abnormalColdStart(Peer peer, StructuredData<String, Object> structuredData, PCBRangeEntity rangeEntity,
-                                                   PCBAddressEntity addressEntity, double clientReportedProgress, long computedUploaded, long torrentSize) {
+                                                   PCBAddressEntity addressEntity, double clientReportedProgress, long torrentSize) {
         if (!blockAbnormalColdStart) {
             structuredData.add("blockAbnormalColdStartEndReason", "Cold start detection is disabled.");
             return null;
@@ -360,7 +360,9 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
         long actualDetectionSize = Math.max(calcDetectionSize, blockAbnormalColdStartDetectionSize);
         structuredData.add("calcDetectionSize", calcDetectionSize);
         structuredData.add("actualDetectionSize", actualDetectionSize);
-        if (computedUploaded < actualDetectionSize) {
+        long addressUploaded = Math.max(peer.getUploaded(), addressEntity.getTrackingUploadedIncreaseTotal());
+        structuredData.add("coldStartAddressUploaded", addressUploaded);
+        if (addressUploaded < actualDetectionSize) {
             structuredData.add("blockAbnormalColdStartEndReason", "Uploaded bytes are below the cold start threshold.");
             return null; // 还没有达到检测阈值
         }
@@ -382,7 +384,7 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
             return new CheckResult(getClass(), PeerAction.BAN, banDuration, new TranslationComponent(Lang.MODULE_PCB_RULE_PEER_ABNORMAL_COLD_START),
                     new TranslationComponent(Lang.MODULE_PCB_PEER_ABNORMAL_COLD_START,
                             percent(clientReportedProgress),
-                            percent((double) computedUploaded / torrentSize),
+                            percent((double) addressUploaded / torrentSize),
                             actualDetectionSize,
                             percent(blockAbnormalColdStartMinimumProgress)),
                     structuredData.add("type", "abnormalColdStart"));
