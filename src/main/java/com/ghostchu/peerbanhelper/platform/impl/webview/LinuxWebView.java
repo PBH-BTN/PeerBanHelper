@@ -1,5 +1,6 @@
 package com.ghostchu.peerbanhelper.platform.impl.webview;
 
+import java.awt.Taskbar;
 import java.awt.Toolkit;
 import java.awt.event.FocusEvent;
 import java.lang.foreign.*;
@@ -14,6 +15,9 @@ final class LinuxWebView extends NativeWebViewCanvas {
 
     static boolean availableOnDisplay() {
         if (!Toolkit.getDefaultToolkit().getClass().getName().equals("sun.awt.X11.XToolkit")) return false;
+        // On XToolkit, successful Unity taskbar initialization starts the JDK's own gtk_main.
+        // Leave that loop to AWT and use the external WebUI entry point in this session.
+        if (Taskbar.isTaskbarSupported()) return false;
         try {
             var display = (MemorySegment) Gtk.invoke("gdk_display_get_default", PTR, types());
             return !Loop.INSTANCE.failed && Gtk.library.find("gtk_plug_new").isPresent() && (display.address() == 0 || Gtk.isX11(display));
@@ -83,8 +87,10 @@ final class LinuxWebView extends NativeWebViewCanvas {
                 LOG.log(System.Logger.Level.WARNING, "Unable to initialize WebKitGTK", e);
                 return;
             }
-            synchronized (this) { ready = true; }
-            drain(NIL);
+            synchronized (this) {
+                ready = true;
+                Gtk.invoke("g_idle_add", JAVA_INT, types(ADDRESS, ADDRESS), drain, NIL);
+            }
             Gtk.invoke("gtk_main", null, types());
         }
     }
