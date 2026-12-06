@@ -78,7 +78,10 @@ public final class PBHBanController extends AbstractFeatureModule {
     @Override
     public void onEnable() {
         var routes = webContainer.routes();
-        routes.get("/api/bans", this::handleBans, Role.USER_READ);
+        webContainer.documentedRoutes().get("/api/bans", this::handleBans, Role.USER_READ,
+                ApiDoc.paged("List current bans with their triggering rule snapshots, newest first", BanDTO.class)
+                        .query(ApiDoc.Query.PAGE, ApiDoc.Query.BAN_FILTERS)
+                        .errors(new ApiDoc.ErrorResponse(400, "Invalid pagination or search parameter", String.class)));
         webContainer.documentedRoutes().get("/api/bans/logs", this::handleLogs, Role.USER_READ,
                 ApiDoc.paged("List ban history", BanLogDTO.class)
                         .query(ApiDoc.Query.PAGE, ApiDoc.Query.ORDER_BY)

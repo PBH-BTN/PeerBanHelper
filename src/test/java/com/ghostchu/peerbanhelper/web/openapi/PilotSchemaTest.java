@@ -1,7 +1,9 @@
 package com.ghostchu.peerbanhelper.web.openapi;
 
+import com.ghostchu.peerbanhelper.module.impl.webapi.dto.BanDTO;
 import com.ghostchu.peerbanhelper.module.impl.webapi.dto.BanLogDTO;
 import com.ghostchu.peerbanhelper.module.impl.webapi.dto.DownloaderStatusDTO;
+import com.ghostchu.peerbanhelper.module.impl.webapi.dto.PopulatedPeerDTO;
 import com.ghostchu.peerbanhelper.module.impl.webapi.dto.ReplaceTrackerDTO;
 import com.ghostchu.peerbanhelper.module.impl.webapi.dto.WebUILogEntryDTO;
 import com.ghostchu.peerbanhelper.util.query.PBHPage;
@@ -25,6 +27,8 @@ class PilotSchemaTest {
     void describesLogLevelsAndFieldsInPilotSchemas() {
         SchemaGenerator schemas = new SchemaGenerator();
         schemas.schema(TypeToken.getParameterized(PBHPage.class, BanLogDTO.class).getType());
+        schemas.schema(TypeToken.getParameterized(PBHPage.class, BanDTO.class).getType());
+        schemas.schema(PopulatedPeerDTO[].class);
         schemas.schema(DownloaderStatusDTO.class);
         schemas.schema(ReplaceTrackerDTO.class);
         JsonObject log = schemas.inline(WebUILogEntryDTO.class);

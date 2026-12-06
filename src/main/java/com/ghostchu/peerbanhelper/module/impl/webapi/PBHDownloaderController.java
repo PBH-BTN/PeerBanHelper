@@ -98,8 +98,11 @@ public final class PBHDownloaderController extends AbstractFeatureModule {
                 ApiDoc.json("Get downloader status", DownloaderStatusDTO.class)
                         .errors(new ApiDoc.ErrorResponse(404, "Unknown downloader ID", false)));
         webContainer.routes()
-                .get("/api/downloaders/{downloaderId}/torrents", ctx -> handleDownloaderTorrents(ctx, ctx.pathParam("downloaderId")), Role.USER_READ)
-                .get("/api/downloaders/{downloaderId}/torrent/{torrentId}/peers", ctx -> handlePeersInTorrentOnDownloader(ctx, ctx.pathParam("downloaderId"), ctx.pathParam("torrentId")), Role.USER_READ);
+                .get("/api/downloaders/{downloaderId}/torrents", ctx -> handleDownloaderTorrents(ctx, ctx.pathParam("downloaderId")), Role.USER_READ);
+        webContainer.documentedRoutes().get("/api/downloaders/{downloaderId}/torrent/{torrentId}/peers",
+                ctx -> handlePeersInTorrentOnDownloader(ctx, ctx.pathParam("downloaderId"), ctx.pathParam("torrentId")), Role.USER_READ,
+                ApiDoc.json("List active peers and their rule check results for a torrent", PopulatedPeerDTO[].class)
+                        .errors(new ApiDoc.ErrorResponse(404, "Unknown downloader ID", false)));
     }
 
     private void handleDownloaderScan(@NotNull Context ctx) {

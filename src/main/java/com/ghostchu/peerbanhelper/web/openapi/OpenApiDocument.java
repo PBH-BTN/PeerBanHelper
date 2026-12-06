@@ -76,6 +76,14 @@ public final class OpenApiDocument {
             parameters.add(parameter("page", "query", false, "Page number, starting at 1.", page));
             parameters.add(parameter("pageSize", "query", false, "Number of results per page.", pageSize));
         }
+        if (doc.query().contains(ApiDoc.Query.BAN_FILTERS)) {
+            parameters.add(parameter("search", "query", false,
+                    "Case-insensitive substring of the banned address or ban metadata.", type("string")));
+            var ignoreDisconnect = type("boolean");
+            ignoreDisconnect.addProperty("default", true);
+            parameters.add(parameter("ignoreBanForDisconnect", "query", false,
+                    "Exclude disconnect-only bans. Bans marked hidden are always excluded.", ignoreDisconnect));
+        }
         if (doc.query().contains(ApiDoc.Query.ORDER_BY)) {
             var orderBy = type("array");
             orderBy.add("items", type("string"));

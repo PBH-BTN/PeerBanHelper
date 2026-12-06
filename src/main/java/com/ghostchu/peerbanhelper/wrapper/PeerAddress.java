@@ -1,6 +1,7 @@
 package com.ghostchu.peerbanhelper.wrapper;
 
 import com.ghostchu.peerbanhelper.util.IPAddressUtil;
+import com.ghostchu.peerbanhelper.web.openapi.ApiField;
 import inet.ipaddr.IPAddress;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -17,25 +18,35 @@ import java.util.Objects;
 @Slf4j
 public final class PeerAddress implements Comparable<PeerAddress>, Serializable {
 
+    @ApiField(value = "Original downloader-reported IP address", nullable = true)
     private String downloaderRawIp;
+    @ApiField(value = "Original downloader-reported port", nullable = true)
     private Integer downloaderRawPort;
 
+    @ApiField(value = "Decoded Teredo client IP, if available", nullable = true)
     private String teredoClientIp;
+    @ApiField("Decoded Teredo client UDP port")
     private int teredoClientUdpPort;
 
+    @ApiField(value = "Translated NAT client IP, if available", nullable = true)
     private String nattedClientIp;
+    @ApiField("Translated NAT client port")
     private int nattedClientPort;
 
 
+    @ApiField("Effective peer IP address")
     private String ip;
 
     private transient IPAddress address;
     /**
      * 端口可能为 0 （代表未设置）
      */
+    @ApiField("Effective peer port, or zero when unspecified")
     private int port;
 
+    @ApiField("Whether NAT translation was applied")
     private boolean natTranslated;
+    @ApiField("Whether Teredo translation was applied")
     private boolean teredoTranslated;
 
     public PeerAddress(String ip, int port, String rawIp) {

@@ -16,7 +16,7 @@ public record ApiDoc(String summary, int status, ResponseKind responseKind, Type
         errors = List.copyOf(errors);
     }
 
-    public enum Query { PAGE, ORDER_BY }
+    public enum Query { PAGE, ORDER_BY, BAN_FILTERS }
 
     public enum ResponseKind { STD_RESP, EVENTS, ATTACHMENT }
 
