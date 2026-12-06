@@ -187,6 +187,37 @@ class PluginLifecycleTest {
     }
 
     @Test
+    void timedOutStopLeavesRulesCallableAndCanBeRetried() throws Exception {
+        manager.loadPlugins();
+        manager.startPlugins();
+        var invocation = modules.getInvocations(RuleFeatureModule.class).getFirst();
+        var entered = new CountDownLatch(1);
+        var finish = new CountDownLatch(1);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var call = executor.submit(() -> invocation.invoke(rule -> {
+                entered.countDown();
+                try {
+                    finish.await();
+                } catch (InterruptedException e) {
+                    throw new AssertionError(e);
+                }
+            }));
+            try {
+                assertTrue(entered.await(5, TimeUnit.SECONDS));
+                assertThrows(org.pf4j.PluginRuntimeException.class, () -> manager.stopPlugin(DEMO));
+                assertEquals(PluginState.STARTED, manager.getPlugin(DEMO).getPluginState());
+                var resumed = new CountDownLatch(1);
+                modules.getInvocations(RuleFeatureModule.class).getFirst().invoke(rule -> resumed.countDown());
+                assertEquals(0, resumed.getCount());
+            } finally {
+                finish.countDown();
+            }
+            call.get(5, TimeUnit.SECONDS);
+            assertEquals(PluginState.STOPPED, manager.stopPlugin(DEMO));
+        }
+    }
+
+    @Test
     void brokenPluginsDoNotPreventHealthyRulesFromStarting() throws IOException {
         descriptor("missing", "plugin.dependencies", "absent");
         descriptor("cycle-a", "plugin.dependencies", "cycle-b");

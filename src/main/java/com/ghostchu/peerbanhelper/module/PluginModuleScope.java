@@ -123,7 +123,13 @@ public final class PluginModuleScope {
 
     public boolean drain(long timeout, TimeUnit unit) throws InterruptedException {
         closing = true;
-        if (!calls.writeLock().tryLock(timeout, unit)) return false;
+        boolean drained = false;
+        try {
+            drained = calls.writeLock().tryLock(timeout, unit);
+        } finally {
+            if (!drained) closing = false;
+        }
+        if (!drained) return false;
         calls.writeLock().unlock();
         return true;
     }
