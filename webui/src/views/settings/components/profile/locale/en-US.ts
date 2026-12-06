@@ -1,4 +1,16 @@
 export default {
+  'page.settings.tab.profile.module.progressCheatBlocker.coldStart':
+    'Block abnormal cold-start peers',
+  'page.settings.tab.profile.module.progressCheatBlocker.coldStartTorrentSize':
+    'Minimum torrent size for cold-start detection',
+  'page.settings.tab.profile.module.progressCheatBlocker.coldStartDetectionProgress':
+    'Upload threshold (% of torrent)',
+  'page.settings.tab.profile.module.progressCheatBlocker.coldStartDetectionSize':
+    'Upload threshold (bytes)',
+  'page.settings.tab.profile.module.progressCheatBlocker.coldStartMinimumProgress':
+    'Minimum progress reported by the peer',
+  'page.settings.tab.profile.module.progressCheatBlocker.coldStartThresholdTip':
+    'Detection starts once the uploaded data reaches the larger of the two upload thresholds.',
   'page.settings.tab.profile.save': 'Save',
   'page.settings.tab.profile.base.title': 'Global Config',
   'page.settings.tab.profile.form.checkInterval': 'Check Interval',
