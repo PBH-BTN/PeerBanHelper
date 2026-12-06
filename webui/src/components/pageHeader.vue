@@ -233,13 +233,10 @@ const isDark = useDark({
   valueLight: 'light',
   storageKey: 'dark-theme-config'
 })
-darkStore.setDark(isDark.value)
+watchEffect(() => darkStore.setDark(isDark.value))
 const settingsModalRef = ref<InstanceType<typeof settingsModal>>()
 const toggleTheme = useToggle(isDark)
-const handleToggleTheme = () => {
-  toggleTheme()
-  darkStore.setDark(isDark.value)
-}
+const handleToggleTheme = () => toggleTheme()
 
 const props = withDefaults(
   defineProps<{
