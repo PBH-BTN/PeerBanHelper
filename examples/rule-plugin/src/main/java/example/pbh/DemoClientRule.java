@@ -50,7 +50,7 @@ public final class DemoClientRule extends AbstractRuleFeatureModule {
 
     @Override
     public CheckResult shouldBanPeer(Torrent torrent, Peer peer, Downloader downloader, PipelineTask<?> task) {
-        if (!DEMO_CLIENT.equals(peer.getClientName())) return OK_CHECK_RESULT;
+        if (!DEMO_CLIENT.equals(peer.getClientName())) return pass(StructuredData.create().add("nothing", "is wrong :)"));
         stats.recordMatch();
         return new CheckResult(getClass(), PeerAction.BAN, 60_000,
                 new TranslationComponent("Demo client rule"), new TranslationComponent("Matched " + DEMO_CLIENT),
