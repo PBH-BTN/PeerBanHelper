@@ -10,8 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - id: java_info
-        uses: YunaBraska/java-info-action@main
+      - id: project_version
+        uses: ./.github/actions/project-version
       - uses: actions/download-artifact@v8
         with:
           name: gradle-dist
@@ -30,7 +30,7 @@ jobs:
             install4j-13-${{ hashFiles('**/*.install4j') }}
       - name: Make installers
         run: |
-          /opt/install4j/bin/install4jc -L ${{ secrets.INSTALL4J_LICENSE }} -r ${{ steps.java_info.outputs.x_version }} -d build/media -D librariesPath=$(pwd)/build/libraries install4j/project.install4j
+          /opt/install4j/bin/install4jc -L ${{ secrets.INSTALL4J_LICENSE }} -r ${{ steps.project_version.outputs.version }} -d build/media -D librariesPath=$(pwd)/build/libraries install4j/project.install4j
       - name: Delete garbages
         run: |
           rm -rf build/media/debug*

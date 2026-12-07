@@ -1,0 +1,23 @@
+name: Read project version
+description: Read only the root project version and validate release tags
+outputs:
+  version:
+    description: Root project version
+    value: ${{ steps.version.outputs.version }}
+runs:
+  using: composite
+  steps:
+    - id: version
+      shell: bash
+      run: |
+        mapfile -t versions < <(sed -nE 's/^[[:space:]]*version[[:space:]]*=[[:space:]]*"([^"]+)"[[:space:]]*$/\1/p' build.gradle.kts)
+        if [[ ${#versions[@]} -ne 1 || ! ${versions[0]} =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+          echo "::error::Expected one literal project version in root build.gradle.kts"
+          exit 1
+        fi
+        version="${versions[0]}"
+        if [[ "$GITHUB_REF_TYPE" == tag && "${GITHUB_REF_NAME#v}" != "$version" ]]; then
+          echo "::error::Release tag $GITHUB_REF_NAME does not match project version $version"
+          exit 1
+        fi
+        echo "version=$version" >> "$GITHUB_OUTPUT"

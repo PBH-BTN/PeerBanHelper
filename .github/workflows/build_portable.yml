@@ -7,8 +7,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - id: java_info
-        uses: YunaBraska/java-info-action@main
+      - id: project_version
+        uses: ./.github/actions/project-version
       - uses: actions/download-artifact@v8
         with:
           name: gradle-dist
@@ -40,7 +40,7 @@ jobs:
           (cd pkg/portable && zip -r java/PeerBanHelper_Windows_${{ env.PBH_VERSION }}_Portable.zip PeerBanHelper)
         # 上面那个文件名需要符合收集条件
         env:
-          PBH_VERSION: ${{ steps.java_info.outputs.x_version }}
+          PBH_VERSION: ${{ steps.project_version.outputs.version }}
       - name: Upload build artifacts raw
         uses: actions/upload-artifact@v7
         with:
