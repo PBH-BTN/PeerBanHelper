@@ -4,7 +4,7 @@ export default {
   'page.settings.tab.profile.module.progressCheatBlocker.coldStartTorrentSize':
     'Minimum torrent size for cold-start detection',
   'page.settings.tab.profile.module.progressCheatBlocker.coldStartDetectionProgress':
-    'Upload threshold (% of torrent)',
+    'Upload threshold (%)',
   'page.settings.tab.profile.module.progressCheatBlocker.coldStartDetectionSize':
     'Upload threshold (bytes)',
   'page.settings.tab.profile.module.progressCheatBlocker.coldStartMinimumProgress':

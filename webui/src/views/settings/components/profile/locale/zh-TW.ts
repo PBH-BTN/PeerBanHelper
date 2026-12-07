@@ -3,7 +3,7 @@ export default {
   'page.settings.tab.profile.module.progressCheatBlocker.coldStartTorrentSize':
     '冷啟動偵測的最小種子大小',
   'page.settings.tab.profile.module.progressCheatBlocker.coldStartDetectionProgress':
-    '偵測起點（占種子大小的百分比）',
+    '偵測起點（百分比）',
   'page.settings.tab.profile.module.progressCheatBlocker.coldStartDetectionSize':
     '偵測起點（上傳位元組數）',
   'page.settings.tab.profile.module.progressCheatBlocker.coldStartMinimumProgress':
