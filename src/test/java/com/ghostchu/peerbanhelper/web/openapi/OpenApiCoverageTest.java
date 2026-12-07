@@ -32,7 +32,7 @@ import java.util.regex.Pattern;
 
 class OpenApiCoverageTest {
     @Test
-    void everyBuiltInRouteKeepsDocumentationAtItsRegistration() throws Exception {
+    void everyBuiltInRouteHasInlineOrMethodDocumentation() throws Exception {
         var registration =
                 Pattern.compile(
                         "\\.(?:get|post|put|patch|delete|sse)\\(\\s*\"/(?:api/|blocklist/|openapi\\.)");
@@ -50,9 +50,53 @@ class OpenApiCoverageTest {
                     int lineStart = source.lastIndexOf('\n', matches.start()) + 1;
                     if (source.substring(lineStart, matches.start()).contains("//")) continue;
                     String call = balancedCall(source, source.indexOf('(', matches.start()));
-                    assertTrue(
-                            call.contains("ApiDoc."), path + " has an undocumented route: " + call);
-                    assertTrue(call.contains(".tag("), path + " has an ungrouped route: " + call);
+                    if (call.contains("ApiDoc.")) {
+                        assertTrue(
+                                call.contains(".tag("), path + " has an ungrouped route: " + call);
+                    } else {
+                        var reference = Pattern.compile("this::(\\w+)").matcher(call);
+                        assertTrue(reference.find(), path + " has an undocumented route: " + call);
+                        var packageName = Pattern.compile("package ([\\w.]+)").matcher(source);
+                        assertTrue(packageName.find());
+                        var owner =
+                                Class.forName(
+                                        packageName.group(1)
+                                                + "."
+                                                + path.getFileName()
+                                                        .toString()
+                                                        .replace(".java", ""));
+                        var method =
+                                java.util.Arrays.stream(owner.getDeclaredMethods())
+                                        .filter(
+                                                candidate ->
+                                                        candidate
+                                                                .getName()
+                                                                .equals(reference.group(1)))
+                                        .filter(
+                                                candidate ->
+                                                        candidate.getParameterCount() == 1
+                                                                && (candidate.getParameterTypes()[0]
+                                                                                == io.javalin.http
+                                                                                        .Context
+                                                                                        .class
+                                                                        || candidate
+                                                                                        .getParameterTypes()[
+                                                                                        0]
+                                                                                == io.javalin.http
+                                                                                        .sse
+                                                                                        .SseClient
+                                                                                        .class))
+                                        .filter(
+                                                candidate ->
+                                                        candidate.isAnnotationPresent(
+                                                                ApiOperation.class))
+                                        .findFirst()
+                                        .orElseThrow(
+                                                () ->
+                                                        new AssertionError(
+                                                                "Missing @ApiOperation: " + call));
+                        assertFalse(ApiAnnotations.read(method).options().tag().isBlank());
+                    }
                     count++;
                 }
             }

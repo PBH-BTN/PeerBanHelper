@@ -240,7 +240,11 @@ public record ApiDoc(
     }
 
     public ApiDoc body(String mediaType, Type value) {
-        return body(value)
+        return body(mediaType, schemas -> schemas.schema(value));
+    }
+
+    public ApiDoc body(String mediaType, BodySchema schema) {
+        return body(schema)
                 .options(
                         new Options(
                                 options.tag,
@@ -275,8 +279,12 @@ public record ApiDoc(
     }
 
     public ApiDoc nullablePayload() {
-        return payload(s -> ApiSchemas.nullable(options.responseSchema == null
-                ? s.schema(responseType) : options.responseSchema.render(s)));
+        return payload(
+                s ->
+                        ApiSchemas.nullable(
+                                options.responseSchema == null
+                                        ? s.schema(responseType)
+                                        : options.responseSchema.render(s)));
     }
 
     public ApiDoc alsoJsonString() {

@@ -1,7 +1,6 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
-import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
-import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+import static com.ghostchu.peerbanhelper.text.TextManager.tl;
 
 import com.ghostchu.peerbanhelper.module.AbstractFeatureModule;
 import com.ghostchu.peerbanhelper.module.impl.webapi.body.EnabledConfigBody;
@@ -11,9 +10,18 @@ import com.ghostchu.peerbanhelper.util.lab.Experiments;
 import com.ghostchu.peerbanhelper.util.lab.Laboratory;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
+import com.ghostchu.peerbanhelper.web.openapi.ApiOperation;
+import com.ghostchu.peerbanhelper.web.openapi.ApiParameter;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemaProvider;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+import com.ghostchu.peerbanhelper.web.openapi.SchemaGenerator;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
+import com.google.gson.JsonObject;
+
 import io.javalin.http.Context;
+
 import lombok.extern.slf4j.Slf4j;
+
 import org.jetbrains.annotations.NotNull;
 import org.springframework.stereotype.Component;
 
@@ -21,8 +29,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-
-import static com.ghostchu.peerbanhelper.text.TextManager.tl;
 
 @Slf4j
 @Component
@@ -56,67 +62,43 @@ public final class PBHLabController extends AbstractFeatureModule {
     public void onEnable() {
         javalinWebContainer
                 .documentedRoutes()
-                .post(
-                        "/api/laboratory/config",
-                        this::handleConfig,
-                        Role.USER_WRITE,
-                        ApiDoc.json("Set laboratory enablement", Boolean.class)
-                                .tag("Laboratory")
-                                .body(EnabledConfigBody.class))
-                .get(
-                        "/api/laboratory/config",
-                        this::handleConfigGet,
-                        Role.USER_WRITE,
-                        ApiDoc.json("Read laboratory enablement", EnabledConfigBody.class)
-                                .tag("Laboratory"))
-                .get(
-                        "/api/laboratory/experiments",
-                        this::handleExperiments,
-                        Role.USER_READ,
-                        ApiDoc.json("List experiment states and assigned group", Object.class)
-                                .tag("Laboratory")
-                                .payload(
-                                        s ->
-                                                ApiSchemas.object(
-                                                        "experiments",
-                                                        ApiSchemas.array(
-                                                                s.schema(
-                                                                        ExperimentRecordDTO.class)),
-                                                        "mygroup",
-                                                        ApiSchemas.type("integer"),
-                                                        "labEnabled",
-                                                        ApiSchemas.type("boolean"))))
+                .post("/api/laboratory/config", this::handleConfig, Role.USER_WRITE)
+                .get("/api/laboratory/config", this::handleConfigGet, Role.USER_WRITE)
+                .get("/api/laboratory/experiments", this::handleExperiments, Role.USER_READ)
                 .get(
                         "/api/laboratory/isExperimentActivated",
                         this::handleExperimentActivated,
-                        Role.USER_READ,
-                        ApiDoc.json("Read an experiment activation state", Boolean.class).nullablePayload()
-                                .tag("Laboratory")
-                                .query("id", true, "Experiment identifier.", String.class)
-                                .description(
-                                        "Unknown identifiers return success=false and null data."))
-                .put(
-                        "/api/laboratory/experiment/{id}",
-                        this::handleExperimentSet,
-                        Role.USER_WRITE,
-                        ApiDoc.json("Override an experiment activation state", String.class)
-                                .tag("Laboratory")
-                                .body(ExperimentPutBody.class)
-                                .description(
-                                        "status is a string: true or false forces the state; any"
-                                            + " other value restores the assigned default."));
+                        Role.USER_READ)
+                .put("/api/laboratory/experiment/{id}", this::handleExperimentSet, Role.USER_WRITE);
     }
 
+    @ApiOperation(
+            summary = "Read laboratory enablement",
+            response = EnabledConfigBody.class,
+            tag = "Laboratory")
     private void handleConfigGet(Context context) {
         context.json(new StdResp(true, null, new EnabledConfigBody(laboratory.isEnabled())));
     }
 
+    @ApiOperation(
+            summary = "Set laboratory enablement",
+            response = Boolean.class,
+            tag = "Laboratory",
+            requestBody = EnabledConfigBody.class)
     private void handleConfig(Context context) {
         var configBody = context.bodyAsClass(EnabledConfigBody.class);
         laboratory.setEnabled(configBody.isEnabled());
         context.json(new StdResp(true, null, configBody.isEnabled()));
     }
 
+    @ApiOperation(
+            summary = "Override an experiment activation state",
+            response = String.class,
+            tag = "Laboratory",
+            requestBody = ExperimentPutBody.class,
+            description =
+                    "status is a string: true or false forces the state; any other value restores"
+                        + " the assigned default.")
     private void handleExperimentSet(@NotNull Context context) {
         var id = context.pathParam("id");
         var activated = context.bodyAsClass(ExperimentPutBody.class);
@@ -130,6 +112,19 @@ public final class PBHLabController extends AbstractFeatureModule {
         context.json(new StdResp(true, null, activated.getStatus()));
     }
 
+    @ApiOperation(
+            summary = "Read an experiment activation state",
+            response = Boolean.class,
+            nullablePayload = true,
+            tag = "Laboratory",
+            description = "Unknown identifiers return success=false and null data.",
+            parameters = {
+                @ApiParameter(
+                        name = "id",
+                        required = true,
+                        description = "Experiment identifier.",
+                        type = String.class)
+            })
     private void handleExperimentActivated(@NotNull Context context) {
         var id = context.queryParam("id");
         for (Experiments value : Experiments.values()) {
@@ -141,6 +136,11 @@ public final class PBHLabController extends AbstractFeatureModule {
         context.json(new StdResp(false, "Experiment not found", null));
     }
 
+    @ApiOperation(
+            summary = "List experiment states and assigned group",
+            response = Object.class,
+            tag = "Laboratory",
+            responseSchema = HandleExperimentsResponseSchema.class)
     private void handleExperiments(@NotNull Context context) {
         List<ExperimentRecordDTO> availableExperiments = new ArrayList<>();
         for (Experiments value : Experiments.values()) {
@@ -165,4 +165,17 @@ public final class PBHLabController extends AbstractFeatureModule {
 
     }
 
+
+    private static final class HandleExperimentsResponseSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            return ApiSchemas.object(
+                    "experiments",
+                    ApiSchemas.array(s.schema(ExperimentRecordDTO.class)),
+                    "mygroup",
+                    ApiSchemas.type("integer"),
+                    "labEnabled",
+                    ApiSchemas.type("boolean"));
+        }
+    }
 }

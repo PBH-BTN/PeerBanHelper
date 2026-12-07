@@ -1,12 +1,10 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
-import com.ghostchu.peerbanhelper.databasent.dto.PeerBanCount;
-import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
-
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.ghostchu.peerbanhelper.BanList;
 import com.ghostchu.peerbanhelper.DownloaderServer;
+import com.ghostchu.peerbanhelper.databasent.dto.PeerBanCount;
 import com.ghostchu.peerbanhelper.databasent.service.HistoryService;
 import com.ghostchu.peerbanhelper.databasent.service.TorrentService;
 import com.ghostchu.peerbanhelper.databasent.table.HistoryEntity;
@@ -24,13 +22,24 @@ import com.ghostchu.peerbanhelper.util.query.Pageable;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
 import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import com.ghostchu.peerbanhelper.web.openapi.ApiError;
+import com.ghostchu.peerbanhelper.web.openapi.ApiOperation;
+import com.ghostchu.peerbanhelper.web.openapi.ApiParameter;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemaProvider;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+import com.ghostchu.peerbanhelper.web.openapi.SchemaGenerator;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
 import com.ghostchu.peerbanhelper.wrapper.BakedBanMetadata;
 import com.ghostchu.peerbanhelper.wrapper.PeerAddress;
 import com.ghostchu.peerbanhelper.wrapper.PeerWrapper;
+import com.google.gson.JsonObject;
+
 import inet.ipaddr.IPAddress;
+
 import io.javalin.http.Context;
+
 import lombok.extern.slf4j.Slf4j;
+
 import org.jetbrains.annotations.NotNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -81,73 +90,22 @@ public final class PBHBanController extends AbstractFeatureModule {
     @Override
     public void onEnable() {
         var routes = webContainer.documentedRoutes();
-        webContainer
-                .documentedRoutes()
-                .get(
-                        "/api/bans",
-                        this::handleBans,
-                        Role.USER_READ,
-                        ApiDoc.paged(
-                                        "List current bans with their triggering rule snapshots,"
-                                            + " newest first",
-                                        BanDTO.class)
-                                .query(ApiDoc.Query.PAGE, ApiDoc.Query.BAN_FILTERS)
-                                .errors(
-                                        new ApiDoc.ErrorResponse(
-                                                400,
-                                                "Invalid pagination or search parameter",
-                                                String.class))
-                                .tag("Bans"));
-        webContainer
-                .documentedRoutes()
-                .get(
-                        "/api/bans/logs",
-                        this::handleLogs,
-                        Role.USER_READ,
-                        ApiDoc.paged("List ban history", BanLogDTO.class)
-                                .query(ApiDoc.Query.PAGE, ApiDoc.Query.ORDER_BY)
-                                .errors(
-                                        new ApiDoc.ErrorResponse(
-                                                400,
-                                                "Invalid pagination or sorting parameter.",
-                                                String.class))
-                                .tag("Bans"));
-        routes.get(
-                        "/api/bans/ranks",
-                        this::handleRanks,
-                        Role.USER_READ,
-                        ApiDoc.paged("Rank addresses by historical ban count", PeerBanCount.class)
-                                .tag("Bans")
-                                .query(ApiDoc.Query.PAGE)
-                                .query("filter", false, "Optional address filter.", String.class))
-                .delete(
-                        "/api/bans",
-                        this::handleBanDelete,
-                        Role.USER_WRITE,
-                        ApiDoc.json("Schedule unbans", Object.class)
-                                .tag("Bans")
-                                .body(String[].class)
-                                .payload(
-                                        s -> ApiSchemas.object("count", ApiSchemas.type("integer")))
-                                .description(
-                                        "Returns the number of scheduled entries; application to"
-                                            + " downloaders is asynchronous. A list containing"
-                                            + " \"*\" schedules removal of every current ban."))
-                .put(
-                        "/api/bans",
-                        this::handleBanAdd,
-                        Role.USER_WRITE,
-                        ApiDoc.json("Schedule manual bans", Object.class)
-                                .tag("Bans")
-                                .body(String[].class)
-                                .payload(
-                                        s -> ApiSchemas.object("count", ApiSchemas.type("integer")))
-                                .description(
-                                        "Returns the number of scheduled entries; application to"
-                                            + " downloaders is asynchronous. Supply IP"
-                                            + " addresses."));
+        webContainer.documentedRoutes().get("/api/bans", this::handleBans, Role.USER_READ);
+        webContainer.documentedRoutes().get("/api/bans/logs", this::handleLogs, Role.USER_READ);
+        routes.get("/api/bans/ranks", this::handleRanks, Role.USER_READ)
+                .delete("/api/bans", this::handleBanDelete, Role.USER_WRITE)
+                .put("/api/bans", this::handleBanAdd, Role.USER_WRITE);
     }
 
+    @ApiOperation(
+            summary = "Schedule manual bans",
+            response = Object.class,
+            tag = "Bans",
+            requestBody = String[].class,
+            responseSchema = HandleBanDeleteResponseSchema.class,
+            description =
+                    "Returns the number of scheduled entries; application to downloaders is"
+                        + " asynchronous. Supply IP addresses.")
     private void handleBanAdd(@NotNull Context context) {
         String[] request = context.bodyAsClass(String[].class);
         int size = 0;
@@ -158,6 +116,16 @@ public final class PBHBanController extends AbstractFeatureModule {
         context.json(new StdResp(true, null, Map.of("count", size)));
     }
 
+    @ApiOperation(
+            summary = "Schedule unbans",
+            response = Object.class,
+            tag = "Bans",
+            requestBody = String[].class,
+            responseSchema = HandleBanDeleteResponseSchema.class,
+            description =
+                    "Returns the number of scheduled entries; application to downloaders is"
+                        + " asynchronous. A list containing \"*\" schedules removal of every"
+                        + " current ban.")
     private void handleBanDelete(Context context) {
         List<String> request = Arrays.asList(context.bodyAsClass(String[].class));
         List<IPAddress> pendingRemovals = new ArrayList<>();
@@ -173,12 +141,37 @@ public final class PBHBanController extends AbstractFeatureModule {
         context.json(new StdResp(true, null, Map.of("count", pendingRemovals.size())));
     }
 
+    @ApiOperation(
+            summary = "Rank addresses by historical ban count",
+            response = PeerBanCount.class,
+            container = ApiOperation.Container.PAGE,
+            tag = "Bans",
+            query = {ApiDoc.Query.PAGE},
+            parameters = {
+                @ApiParameter(
+                        name = "filter",
+                        required = false,
+                        description = "Optional address filter.",
+                        type = String.class)
+            })
     private void handleRanks(Context ctx) {
         Pageable pageable = new Pageable(ctx);
         String filter = ctx.queryParam("filter");
         ctx.json(new StdResp(true, null, PBHPage.from(historyService.getBannedIps(pageable.toPage(), filter))));
     }
 
+    @ApiOperation(
+            summary = "List ban history",
+            response = BanLogDTO.class,
+            container = ApiOperation.Container.PAGE,
+            query = {ApiDoc.Query.PAGE, ApiDoc.Query.ORDER_BY},
+            tag = "Bans",
+            errors = {
+                @ApiError(
+                        status = 400,
+                        description = "Invalid pagination or sorting parameter.",
+                        payload = String.class)
+            })
     private void handleLogs(Context ctx) {
         persistMetrics.flush();
         Pageable pageable = new Pageable(ctx);
@@ -209,6 +202,18 @@ public final class PBHBanController extends AbstractFeatureModule {
         ctx.json(new StdResp(true, null, new PBHPage<>(pageResult.getCurrent(), pageResult.getSize(), pageResult.getTotal(), result)));
     }
 
+    @ApiOperation(
+            summary = "List current bans with their triggering rule snapshots, newest first",
+            response = BanDTO.class,
+            container = ApiOperation.Container.PAGE,
+            query = {ApiDoc.Query.PAGE, ApiDoc.Query.BAN_FILTERS},
+            tag = "Bans",
+            errors = {
+                @ApiError(
+                        status = 400,
+                        description = "Invalid pagination or search parameter",
+                        payload = String.class)
+            })
     private void handleBans(Context ctx) {
         /*
          * Two modes are supported here for backward-compatibility:
@@ -270,5 +275,12 @@ public final class PBHBanController extends AbstractFeatureModule {
             }
         });
         return banResponseList;
+    }
+
+    private static final class HandleBanDeleteResponseSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            return ApiSchemas.object("count", ApiSchemas.type("integer"));
+        }
     }
 }

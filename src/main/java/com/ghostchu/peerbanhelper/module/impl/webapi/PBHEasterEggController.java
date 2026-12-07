@@ -1,11 +1,14 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
-import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
-
 import com.ghostchu.peerbanhelper.module.AbstractFeatureModule;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import com.ghostchu.peerbanhelper.web.openapi.ApiOperation;
+
 import io.javalin.http.Context;
+
 import lombok.extern.slf4j.Slf4j;
+
 import org.jetbrains.annotations.NotNull;
 import org.springframework.stereotype.Component;
 
@@ -64,16 +67,15 @@ public final class PBHEasterEggController extends AbstractFeatureModule {
 
     @Override
     public void onEnable() {
-        javalinWebContainer
-                .documentedRoutes()
-                .get(
-                        "/api/egg",
-                        this::handleEgg,
-                        ApiDoc.empty("Redirect to a random Easter egg", 302)
-                                .tag("Utilities")
-                                .description("Location contains the external destination URL."));
+        javalinWebContainer.documentedRoutes().get("/api/egg", this::handleEgg);
     }
 
+    @ApiOperation(
+            summary = "Redirect to a random Easter egg",
+            kind = ApiDoc.ResponseKind.EMPTY,
+            status = 302,
+            tag = "Utilities",
+            description = "Location contains the external destination URL.")
     private void handleEgg(Context context) {
         int index = ThreadLocalRandom.current().nextInt(urls.size());
         context.redirect(urls.get(index));

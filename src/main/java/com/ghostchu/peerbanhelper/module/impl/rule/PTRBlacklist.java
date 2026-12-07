@@ -1,8 +1,5 @@
 package com.ghostchu.peerbanhelper.module.impl.rule;
 
-import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
-import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
-
 import com.ghostchu.peerbanhelper.Main;
 import com.ghostchu.peerbanhelper.banpipeline.PipelineTask;
 import com.ghostchu.peerbanhelper.bittorrent.peer.Peer;
@@ -20,12 +17,19 @@ import com.ghostchu.peerbanhelper.util.rule.RuleMatchResult;
 import com.ghostchu.peerbanhelper.util.rule.RuleParser;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
+import com.ghostchu.peerbanhelper.web.openapi.ApiOperation;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemaProvider;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+import com.ghostchu.peerbanhelper.web.openapi.SchemaGenerator;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
 import com.ghostchu.peerbanhelper.wrapper.StructuredData;
 import com.ghostchu.simplereloadlib.ReloadResult;
 import com.ghostchu.simplereloadlib.Reloadable;
+import com.google.gson.JsonObject;
+
 import io.javalin.http.Context;
 import io.sentry.Sentry;
+
 import org.jetbrains.annotations.NotNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -69,18 +73,7 @@ public final class PTRBlacklist extends AbstractRuleFeatureModule implements Rel
         reloadConfig();
         webContainer
                 .documentedRoutes()
-                .get(
-                        "/api/modules/" + getConfigName(),
-                        this::handleWebAPI,
-                        Role.USER_READ,
-                        ApiDoc.json("Read printable ptr-blacklist rules", Object.class)
-                                .tag("Rules")
-                                .payload(
-                                        s ->
-                                                ApiSchemas.object(
-                                                        "ptr-rules",
-                                                        ApiSchemas.array(
-                                                                ApiSchemas.type("string")))));
+                .get("/api/modules/" + getConfigName(), this::handleWebAPI, Role.USER_READ);
         Main.getReloadManager().register(this);
     }
 
@@ -89,6 +82,11 @@ public final class PTRBlacklist extends AbstractRuleFeatureModule implements Rel
         return true;
     }
 
+    @ApiOperation(
+            summary = "Read printable ptr-blacklist rules",
+            response = Object.class,
+            tag = "Rules",
+            responseSchema = HandleWebAPIResponseSchema.class)
     private void handleWebAPI(Context ctx) {
         String locale = locale(ctx);
         ctx.json(new StdResp(true, null, Map.of("ptr-rules", ptrRules.stream().map(r -> r.toPrintableText(locale)).toList())));
@@ -147,4 +145,11 @@ public final class PTRBlacklist extends AbstractRuleFeatureModule implements Rel
         }, true);
     }
 
+
+    private static final class HandleWebAPIResponseSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            return ApiSchemas.object("ptr-rules", ApiSchemas.array(ApiSchemas.type("string")));
+        }
+    }
 }

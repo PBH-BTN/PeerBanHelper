@@ -1,7 +1,6 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
-import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
-import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+import static com.ghostchu.peerbanhelper.text.TextManager.tl;
 
 import com.ghostchu.peerbanhelper.alert.AlertLevel;
 import com.ghostchu.peerbanhelper.module.AbstractFeatureModule;
@@ -11,13 +10,21 @@ import com.ghostchu.peerbanhelper.util.push.PushManagerImpl;
 import com.ghostchu.peerbanhelper.util.push.PushProvider;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
+import com.ghostchu.peerbanhelper.web.openapi.ApiError;
+import com.ghostchu.peerbanhelper.web.openapi.ApiOperation;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemaProvider;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+import com.ghostchu.peerbanhelper.web.openapi.SchemaGenerator;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+
 import io.javalin.http.Context;
 import io.javalin.http.HttpStatus;
 import io.sentry.Sentry;
+
 import lombok.extern.slf4j.Slf4j;
+
 import org.jetbrains.annotations.NotNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -25,8 +32,6 @@ import org.springframework.stereotype.Component;
 import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
-
-import static com.ghostchu.peerbanhelper.text.TextManager.tl;
 
 @Component
 @Slf4j
@@ -55,107 +60,25 @@ public final class PBHPushController extends AbstractFeatureModule {
     public void onEnable() {
         webContainer
                 .documentedRoutes()
-                .get(
-                        "/api/push",
-                        this::handlePushProviderList,
-                        Role.USER_READ,
-                        ApiDoc.list("List configured push providers", PushWrapperDTO.class)
-                                .tag("Push notifications"))
-                .put(
-                        "/api/push",
-                        this::handlePushProviderPut,
-                        Role.USER_WRITE,
-                        ApiDoc.json("Create and persist a push provider", Void.class)
-                                .tag("Push notifications")
-                                .body(
-                                        s ->
-                                                ApiSchemas.required(
-                                                        "name",
-                                                        ApiSchemas.described(
-                                                                ApiSchemas.type("string"),
-                                                                "Provider name; dots are not"
-                                                                    + " allowed."),
-                                                        "type",
-                                                        ApiSchemas.described(
-                                                                ApiSchemas.type("string"),
-                                                                "Push provider type."),
-                                                        "config",
-                                                        ApiSchemas.described(
-                                                                s.schema(JsonObject.class),
-                                                                "Provider-specific"
-                                                                    + " configuration.")))
-                                .status(201)
-                                .errors(
-                                        new ApiDoc.ErrorResponse(
-                                                400,
-                                                "Unsupported provider or duplicate name.",
-                                                Void.class)))
-                .patch(
-                        "/api/push/{pushName}",
-                        ctx -> handlePushProviderPatch(ctx, ctx.pathParam("pushName")),
-                        Role.USER_WRITE,
-                        ApiDoc.json("Replace, rename and persist a push provider", Void.class)
-                                .tag("Push notifications")
-                                .body(
-                                        s ->
-                                                ApiSchemas.required(
-                                                        "name",
-                                                        ApiSchemas.described(
-                                                                ApiSchemas.type("string"),
-                                                                "Provider name; dots are not"
-                                                                    + " allowed."),
-                                                        "type",
-                                                        ApiSchemas.described(
-                                                                ApiSchemas.type("string"),
-                                                                "Push provider type."),
-                                                        "config",
-                                                        ApiSchemas.described(
-                                                                s.schema(JsonObject.class),
-                                                                "Provider-specific"
-                                                                    + " configuration.")))
-                                .errors(
-                                        new ApiDoc.ErrorResponse(
-                                                400,
-                                                "Unsupported provider or duplicate name.",
-                                                Void.class)))
-                .post(
-                        "/api/push/test",
-                        this::handlePushProviderTest,
-                        Role.USER_WRITE,
-                        ApiDoc.json("Send a real test notification without saving", Void.class)
-                                .tag("Push notifications")
-                                .body(
-                                        s ->
-                                                ApiSchemas.required(
-                                                        "name",
-                                                        ApiSchemas.described(
-                                                                ApiSchemas.type("string"),
-                                                                "Provider name; dots are not"
-                                                                    + " allowed."),
-                                                        "type",
-                                                        ApiSchemas.described(
-                                                                ApiSchemas.type("string"),
-                                                                "Push provider type."),
-                                                        "config",
-                                                        ApiSchemas.described(
-                                                                s.schema(JsonObject.class),
-                                                                "Provider-specific"
-                                                                    + " configuration.")))
-                                .description(
-                                        "Sends to the supplied provider immediately. Delivery"
-                                            + " failure may return HTTP 200 with success=false."))
-                .delete(
-                        "/api/push/{pushName}",
-                        ctx -> handlePushProviderDelete(ctx, ctx.pathParam("pushName")),
-                        Role.USER_WRITE,
-                        ApiDoc.json("Remove and persist a push provider", Void.class)
-                                .tag("Push notifications")
-                                .errors(
-                                        new ApiDoc.ErrorResponse(
-                                                404, "Provider not found.", Void.class)));
+                .get("/api/push", this::handlePushProviderList, Role.USER_READ)
+                .put("/api/push", this::handlePushProviderPut, Role.USER_WRITE)
+                .patch("/api/push/{pushName}", this::handlePushProviderPatch, Role.USER_WRITE)
+                .post("/api/push/test", this::handlePushProviderTest, Role.USER_WRITE)
+                .delete("/api/push/{pushName}", this::handlePushProviderDelete, Role.USER_WRITE);
     }
 
 
+    @ApiOperation(
+            summary = "Create and persist a push provider",
+            tag = "Push notifications",
+            requestSchema = HandlePushProviderPutRequestSchema.class,
+            status = 201,
+            errors = {
+                @ApiError(
+                        status = 400,
+                        description = "Unsupported provider or duplicate name.",
+                        payload = Void.class)
+            })
     private void handlePushProviderPut(Context ctx) {
         JsonObject draftPushProvider = JsonParser.parseString(ctx.body()).getAsJsonObject();
         String name = draftPushProvider.get("name").getAsString();
@@ -186,7 +109,18 @@ public final class PBHPushController extends AbstractFeatureModule {
         }
     }
 
-    private void handlePushProviderPatch(Context ctx, String pushProviderName) {
+    @ApiOperation(
+            summary = "Replace, rename and persist a push provider",
+            tag = "Push notifications",
+            requestSchema = HandlePushProviderPatchRequestSchema.class,
+            errors = {
+                @ApiError(
+                        status = 400,
+                        description = "Unsupported provider or duplicate name.",
+                        payload = Void.class)
+            })
+    private void handlePushProviderPatch(Context ctx) {
+        String pushProviderName = ctx.pathParam("pushName");
         JsonObject draftProvider = JsonParser.parseString(ctx.body()).getAsJsonObject();
         String name = draftProvider.get("name").getAsString();
         if (name.contains(".")) {
@@ -219,6 +153,13 @@ public final class PBHPushController extends AbstractFeatureModule {
         }
     }
 
+    @ApiOperation(
+            summary = "Send a real test notification without saving",
+            tag = "Push notifications",
+            requestSchema = HandlePushProviderPutRequestSchema.class,
+            description =
+                    "Sends to the supplied provider immediately. Delivery failure may return HTTP"
+                        + " 200 with success=false.")
     private void handlePushProviderTest(Context ctx) {
         JsonObject draftPushProvider = JsonParser.parseString(ctx.body()).getAsJsonObject();
         String name = draftPushProvider.get("name").getAsString();
@@ -246,7 +187,14 @@ public final class PBHPushController extends AbstractFeatureModule {
         }
     }
 
-    private void handlePushProviderDelete(Context ctx, String pushProviderName) {
+    @ApiOperation(
+            summary = "Remove and persist a push provider",
+            tag = "Push notifications",
+            errors = {
+                @ApiError(status = 404, description = "Provider not found.", payload = Void.class)
+            })
+    private void handlePushProviderDelete(Context ctx) {
+        String pushProviderName = ctx.pathParam("pushName");
         Optional<PushProvider> selected = pushManager.getProviderList().stream().filter(d -> d.getName().equals(pushProviderName)).findFirst();
         if (selected.isEmpty()) {
             ctx.status(HttpStatus.NOT_FOUND);
@@ -265,6 +213,11 @@ public final class PBHPushController extends AbstractFeatureModule {
         }
     }
 
+    @ApiOperation(
+            summary = "List configured push providers",
+            response = PushWrapperDTO.class,
+            container = ApiOperation.Container.LIST,
+            tag = "Push notifications")
     private void handlePushProviderList(@NotNull Context ctx) {
         List<PushWrapperDTO> pushProviders = pushManager.getProviderList()
                 .stream().map(d -> new PushWrapperDTO(d.getName(), d.getConfigType(), d.saveJson()))
@@ -278,4 +231,34 @@ public final class PBHPushController extends AbstractFeatureModule {
 
     }
 
+
+    private static final class HandlePushProviderPutRequestSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            return ApiSchemas.required(
+                    "name",
+                    ApiSchemas.described(
+                            ApiSchemas.type("string"), "Provider name; dots are not" + " allowed."),
+                    "type",
+                    ApiSchemas.described(ApiSchemas.type("string"), "Push provider type."),
+                    "config",
+                    ApiSchemas.described(
+                            s.schema(JsonObject.class), "Provider-specific" + " configuration."));
+        }
+    }
+
+    private static final class HandlePushProviderPatchRequestSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            return ApiSchemas.required(
+                    "name",
+                    ApiSchemas.described(
+                            ApiSchemas.type("string"), "Provider name; dots are not" + " allowed."),
+                    "type",
+                    ApiSchemas.described(ApiSchemas.type("string"), "Push provider type."),
+                    "config",
+                    ApiSchemas.described(
+                            s.schema(JsonObject.class), "Provider-specific" + " configuration."));
+        }
+    }
 }

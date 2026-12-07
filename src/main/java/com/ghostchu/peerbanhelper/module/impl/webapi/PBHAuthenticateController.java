@@ -1,7 +1,6 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
-import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
-import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+import static com.ghostchu.peerbanhelper.text.TextManager.tl;
 
 import com.ghostchu.peerbanhelper.ExternalSwitch;
 import com.ghostchu.peerbanhelper.module.AbstractFeatureModule;
@@ -12,15 +11,23 @@ import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
 import com.ghostchu.peerbanhelper.web.exception.IPAddressBannedException;
 import com.ghostchu.peerbanhelper.web.exception.NeedInitException;
+import com.ghostchu.peerbanhelper.web.openapi.ApiError;
+import com.ghostchu.peerbanhelper.web.openapi.ApiOperation;
+import com.ghostchu.peerbanhelper.web.openapi.ApiParameter;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemaProvider;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+import com.ghostchu.peerbanhelper.web.openapi.SchemaGenerator;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
+import com.google.gson.JsonObject;
+
 import io.javalin.http.Context;
 import io.javalin.http.HttpStatus;
+
 import lombok.extern.slf4j.Slf4j;
+
 import org.jetbrains.annotations.NotNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-
-import static com.ghostchu.peerbanhelper.text.TextManager.tl;
 
 @Component
 @Slf4j
@@ -47,53 +54,45 @@ public final class PBHAuthenticateController extends AbstractFeatureModule {
     public void onEnable() {
         webContainer
                 .documentedRoutes()
-                .post(
-                        "/api/auth/login",
-                        this::handleLogin,
-                        Role.ANYONE,
-                        ApiDoc.json("Authenticate and establish a browser session", Void.class)
-                                .tag("Authentication")
-                                .body(
-                                        s ->
-                                                ApiSchemas.required(
-                                                        "token",
-                                                        ApiSchemas.described(
-                                                                ApiSchemas.type("string"),
-                                                                "Configured server token.")))
-                                .query(
-                                        "silentLogin",
-                                        false,
-                                        "Internal desktop login marker; does not replace the"
-                                            + " token.",
-                                        String.class)
-                                .description(
-                                        "Establishes an authenticated JSESSIONID cookie. No"
-                                            + " previous login is required.")
-                                .errors(
-                                        new ApiDoc.ErrorResponse(
-                                                400, "Missing login body.", Void.class),
-                                        new ApiDoc.ErrorResponse(
-                                                401, "Invalid or empty token.", Void.class),
-                                        new ApiDoc.ErrorResponse(
-                                                303,
-                                                "Initialization required; Location points to"
-                                                    + " /init.",
-                                                Object.class),
-                                        new ApiDoc.ErrorResponse(
-                                                429, "Too many login attempts.", Void.class)))
-                .post(
-                        "/api/auth/logout",
-                        this::handleLogout,
-                        Role.ANYONE,
-                        ApiDoc.json("Clear session authentication", Void.class)
-                                .tag("Authentication"));
+                .post("/api/auth/login", this::handleLogin, Role.ANYONE)
+                .post("/api/auth/logout", this::handleLogout, Role.ANYONE);
     }
 
+    @ApiOperation(summary = "Clear session authentication", tag = "Authentication")
     private void handleLogout(Context ctx) {
         ctx.sessionAttribute("authenticated", null);
         ctx.json(new StdResp(true, "success", null));
     }
 
+    @ApiOperation(
+            summary = "Authenticate and establish a browser session",
+            tag = "Authentication",
+            requestSchema = HandleLoginRequestSchema.class,
+            description =
+                    "Establishes an authenticated JSESSIONID cookie. No previous login is"
+                        + " required.",
+            parameters = {
+                @ApiParameter(
+                        name = "silentLogin",
+                        required = false,
+                        description = "Internal desktop login marker; does not replace the token.",
+                        type = String.class)
+            },
+            errors = {
+                @ApiError(status = 400, description = "Missing login body.", payload = Void.class),
+                @ApiError(
+                        status = 401,
+                        description = "Invalid or empty token.",
+                        payload = Void.class),
+                @ApiError(
+                        status = 303,
+                        description = "Initialization required; Location points to /init.",
+                        payload = Object.class),
+                @ApiError(
+                        status = 429,
+                        description = "Too many login attempts.",
+                        payload = Void.class)
+            })
     private void handleLogin(Context ctx) throws NeedInitException, IPAddressBannedException {
 //        if (webContainer.getToken() == null || webContainer.getToken().isBlank()) {
 //            ctx.status(HttpStatus.OK);
@@ -141,4 +140,13 @@ public final class PBHAuthenticateController extends AbstractFeatureModule {
 
     }
 
+
+    private static final class HandleLoginRequestSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            return ApiSchemas.required(
+                    "token",
+                    ApiSchemas.described(ApiSchemas.type("string"), "Configured server token."));
+        }
+    }
 }

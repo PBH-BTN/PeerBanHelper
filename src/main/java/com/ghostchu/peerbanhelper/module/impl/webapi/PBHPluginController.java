@@ -1,7 +1,6 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
-import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
-import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+import static com.ghostchu.peerbanhelper.text.TextManager.tl;
 
 import com.ghostchu.peerbanhelper.Main;
 import com.ghostchu.peerbanhelper.configuration.pf4j.PBHSpringPluginManager;
@@ -11,12 +10,21 @@ import com.ghostchu.peerbanhelper.text.Lang;
 import com.ghostchu.peerbanhelper.util.MiscUtil;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import com.ghostchu.peerbanhelper.web.openapi.ApiOperation;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemaProvider;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+import com.ghostchu.peerbanhelper.web.openapi.SchemaGenerator;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
+import com.google.gson.JsonObject;
+
 import io.javalin.http.Context;
+
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+
 import org.jetbrains.annotations.NotNull;
 import org.pf4j.*;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,8 +34,6 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-
-import static com.ghostchu.peerbanhelper.text.TextManager.tl;
 
 @Slf4j
 @Component
@@ -56,14 +62,7 @@ public class PBHPluginController extends AbstractFeatureModule {
     public void onEnable() {
         javalinWebContainer
                 .documentedRoutes()
-                .get(
-                        "/api/plugins",
-                        this::listPlugins,
-                        Role.USER_READ,
-                        ApiDoc.list("List plugins and their lifecycle state", PluginDTO.class)
-                                .tag("Plugins")
-                                .description(
-                                        "Available only when the plugin controller is enabled."))
+                .get("/api/plugins", this::listPlugins, Role.USER_READ)
                 .get(
                         "/api/plugins/{id}/routes/{name}",
                         ctx -> {
@@ -73,10 +72,7 @@ public class PBHPluginController extends AbstractFeatureModule {
                             }
                         },
                         Role.USER_READ,
-                        ApiDoc.raw(
-                                        "Invoke a plugin-defined read route",
-                                        "*/*",
-                                        Object.class)
+                        ApiDoc.raw("Invoke a plugin-defined read route", "*/*", Object.class)
                                 .tag("Plugins")
                                 .description(
                                         "Response media type and payload are defined by the"
@@ -85,32 +81,19 @@ public class PBHPluginController extends AbstractFeatureModule {
                                 .errors(
                                         new ApiDoc.ErrorResponse(
                                                 404, "Plugin route not found.", Void.class)))
-                .post(
-                        "/api/plugins/operate",
-                        this::operatePlugins,
-                        Role.USER_WRITE,
-                        ApiDoc.list(
-                                        "Apply lifecycle operations to installed plugins",
-                                        PluginOperateResultDTO.class)
-                                .tag("Plugins")
-                                .body(
-                                        s ->
-                                                ApiSchemas.required(
-                                                        "action",
-                                                        ApiSchemas.enumeration(
-                                                                "start", "stop", "enable",
-                                                                "disable", "load", "unload",
-                                                                "delete"),
-                                                        "identifiers",
-                                                        ApiSchemas.array(
-                                                                ApiSchemas.type("string"))))
-                                .description(
-                                        "Returns one result per identifier. For load, identifiers"
-                                            + " are installed plugin filenames. delete removes the"
-                                            + " installed plugin. Individual failures are reported"
-                                            + " in each result."));
+                .post("/api/plugins/operate", this::operatePlugins, Role.USER_WRITE);
     }
 
+    @ApiOperation(
+            summary = "Apply lifecycle operations to installed plugins",
+            response = PluginOperateResultDTO.class,
+            container = ApiOperation.Container.LIST,
+            tag = "Plugins",
+            requestSchema = OperatePluginsRequestSchema.class,
+            description =
+                    "Returns one result per identifier. For load, identifiers are installed plugin"
+                        + " filenames. delete removes the installed plugin. Individual failures are"
+                        + " reported in each result.")
     private void operatePlugins(@NotNull Context context) {
         OperatePluginDTO dto = context.bodyAsClass(OperatePluginDTO.class);
         List<PluginOperateResultDTO> result = new ArrayList<>();
@@ -149,6 +132,12 @@ public class PBHPluginController extends AbstractFeatureModule {
         return path;
     }
 
+    @ApiOperation(
+            summary = "List plugins and their lifecycle state",
+            response = PluginDTO.class,
+            container = ApiOperation.Container.LIST,
+            tag = "Plugins",
+            description = "Available only when the plugin controller is enabled.")
     private void listPlugins(@NotNull Context context) {
         synchronized (pluginManager) {
             context.json(new StdResp(true, null, pluginManager.getPlugins().stream()
@@ -253,6 +242,18 @@ public class PBHPluginController extends AbstractFeatureModule {
             this.id = pluginDependency.getPluginId();
             this.optional = pluginDependency.isOptional();
             this.versionSupport = pluginDependency.getPluginVersionSupport();
+        }
+    }
+
+    private static final class OperatePluginsRequestSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            return ApiSchemas.required(
+                    "action",
+                    ApiSchemas.enumeration(
+                            "start", "stop", "enable", "disable", "load", "unload", "delete"),
+                    "identifiers",
+                    ApiSchemas.array(ApiSchemas.type("string")));
         }
     }
 }

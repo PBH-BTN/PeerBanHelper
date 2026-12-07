@@ -140,7 +140,7 @@ public final class OpenApiDocument {
                             "query",
                             false,
                             "Repeat to sort by multiple fields. Use field|desc for descending"
-                                + " order.",
+                                    + " order.",
                             orderBy);
             parameter.addProperty("style", "form");
             parameter.addProperty("explode", true);
@@ -270,7 +270,7 @@ public final class OpenApiDocument {
                                         "Server-sent events with JSON in each data field."));
                 response.getAsJsonObject("content")
                         .getAsJsonObject(doc.mediaType())
-                        .add("x-sse-data-schema", schemas.schema(doc.responseType()));
+                        .add("x-sse-data-schema", payload);
                 yield response;
             }
             case ATTACHMENT -> {

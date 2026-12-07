@@ -1,9 +1,10 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
-import com.ghostchu.peerbanhelper.databasent.table.RuleSubLogEntity;
-import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+import static com.ghostchu.peerbanhelper.text.TextManager.tl;
+import static com.ghostchu.peerbanhelper.text.TextManager.tlUI;
 
 import com.ghostchu.peerbanhelper.databasent.table.RuleSubInfoEntity;
+import com.ghostchu.peerbanhelper.databasent.table.RuleSubLogEntity;
 import com.ghostchu.peerbanhelper.module.AbstractFeatureModule;
 import com.ghostchu.peerbanhelper.module.IPBanRuleUpdateType;
 import com.ghostchu.peerbanhelper.module.ModuleManagerImpl;
@@ -17,11 +18,20 @@ import com.ghostchu.peerbanhelper.util.query.Pageable;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
 import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import com.ghostchu.peerbanhelper.web.openapi.ApiError;
 import com.ghostchu.peerbanhelper.web.openapi.ApiField;
+import com.ghostchu.peerbanhelper.web.openapi.ApiOperation;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemaProvider;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+import com.ghostchu.peerbanhelper.web.openapi.SchemaGenerator;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
+import com.google.gson.JsonObject;
+
 import io.javalin.http.Context;
 import io.javalin.http.HttpStatus;
+
 import lombok.extern.slf4j.Slf4j;
+
 import org.bspfsystems.yamlconfiguration.configuration.ConfigurationSection;
 import org.jetbrains.annotations.NotNull;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,9 +42,6 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
-
-import static com.ghostchu.peerbanhelper.text.TextManager.tl;
-import static com.ghostchu.peerbanhelper.text.TextManager.tlUI;
 
 /**
  * 规则订阅控制器，支持 IP 规则和 PeerName 规则
@@ -79,34 +86,14 @@ public final class RuleSubController extends AbstractFeatureModule {
                             // 注册路由
                             var routes = webContainer.documentedRoutes();
                             // 查询检查间隔
-                            routes.get(
-                                    "/api/sub/interval",
-                                    this::getCheckInterval,
-                                    Role.USER_READ,
-                                    ApiDoc.json(
-                                                    "Read subscription check interval in"
-                                                        + " milliseconds",
-                                                    Long.class)
-                                            .tag("Subscriptions"));
+                            routes.get("/api/sub/interval", this::getCheckInterval, Role.USER_READ);
                             // 修改检查间隔
                             webContainer
                                     .documentedRoutes()
                                     .patch(
                                             "/api/sub/interval",
                                             this::changeCheckInterval,
-                                            Role.USER_WRITE,
-                                            ApiDoc.json(
-                                                            "Update the IP rule subscription check"
-                                                                + " interval",
-                                                            Void.class)
-                                                    .body(CheckIntervalRequest.class)
-                                                    .errors(
-                                                            new ApiDoc.ErrorResponse(
-                                                                    400,
-                                                                    "The check interval could not"
-                                                                        + " be updated",
-                                                                    false))
-                                                    .tag("Subscriptions"));
+                                            Role.USER_WRITE);
                             routes
                                     // 新增订阅规则
                                     .put(
@@ -115,7 +102,7 @@ public final class RuleSubController extends AbstractFeatureModule {
                                             Role.USER_WRITE,
                                             ApiDoc.json(
                                                             "Create a subscription and fetch its"
-                                                                + " rules",
+                                                                    + " rules",
                                                             Void.class)
                                                     .tag("Subscriptions")
                                                     .body(
@@ -134,8 +121,8 @@ public final class RuleSubController extends AbstractFeatureModule {
                                                             new ApiDoc.ErrorResponse(
                                                                     400,
                                                                     "Invalid or duplicate"
-                                                                        + " subscription, or"
-                                                                        + " fetching failed.",
+                                                                            + " subscription, or"
+                                                                            + " fetching failed.",
                                                                     Void.class)))
                                     // 更新订阅规则
                                     .post(
@@ -157,11 +144,12 @@ public final class RuleSubController extends AbstractFeatureModule {
                                             Role.USER_READ,
                                             ApiDoc.json(
                                                             "Read a subscription",
-                                                            RuleSubInfoEntity.class).nullablePayload()
+                                                            RuleSubInfoEntity.class)
+                                                    .nullablePayload()
                                                     .tag("Subscriptions")
                                                     .description(
                                                             "Unknown identifiers return null"
-                                                                + " data."))
+                                                                    + " data."))
                                     // 修改订阅规则
                                     .post(
                                             "/api/sub/rule/{ruleId}",
@@ -169,7 +157,7 @@ public final class RuleSubController extends AbstractFeatureModule {
                                             Role.USER_WRITE,
                                             ApiDoc.json(
                                                             "Update subscription metadata and fetch"
-                                                                + " rules",
+                                                                    + " rules",
                                                             Void.class)
                                                     .tag("Subscriptions")
                                                     .body(
@@ -183,49 +171,20 @@ public final class RuleSubController extends AbstractFeatureModule {
                                                                                     "string")))
                                                     .description(
                                                             "Omitted ruleName and subUrl preserve"
-                                                                + " their existing values.")
+                                                                    + " their existing values.")
                                                     .errors(
                                                             new ApiDoc.ErrorResponse(
                                                                     400,
                                                                     "Invalid subscription or"
-                                                                        + " fetching failed.",
+                                                                            + " fetching failed.",
                                                                     Void.class)))
                                     // 删除订阅规则
-                                    .delete(
-                                            "/api/sub/rule/{ruleId}",
-                                            this::delete,
-                                            Role.USER_WRITE,
-                                            ApiDoc.json(
-                                                            "Delete a subscription and its active"
-                                                                + " matchers",
-                                                            Void.class)
-                                                    .tag("Subscriptions")
-                                                    .errors(
-                                                            new ApiDoc.ErrorResponse(
-                                                                    400,
-                                                                    "Subscription not found.",
-                                                                    Void.class)))
+                                    .delete("/api/sub/rule/{ruleId}", this::delete, Role.USER_WRITE)
                                     // 启用/禁用订阅规则
                                     .patch(
                                             "/api/sub/rule/{ruleId}",
                                             this::switcher,
-                                            Role.USER_WRITE,
-                                            ApiDoc.json(
-                                                            "Enable or disable a subscription",
-                                                            Void.class)
-                                                    .tag("Subscriptions")
-                                                    .body(
-                                                            s ->
-                                                                    ApiSchemas.required(
-                                                                            "enabled",
-                                                                            ApiSchemas.type(
-                                                                                    "boolean")))
-                                                    .errors(
-                                                            new ApiDoc.ErrorResponse(
-                                                                    400,
-                                                                    "Invalid body or subscription"
-                                                                        + " not found.",
-                                                                    Void.class)))
+                                            Role.USER_WRITE)
                                     // 查询订阅规则列表
                                     .get(
                                             "/api/sub/rules",
@@ -288,6 +247,10 @@ public final class RuleSubController extends AbstractFeatureModule {
     /**
      * 查询检查间隔
      */
+    @ApiOperation(
+            summary = "Read subscription check interval in milliseconds",
+            response = Long.class,
+            tag = "Subscriptions")
     private void getCheckInterval(Context ctx) {
         ctx.json(new StdResp(true, tl(locale(ctx), Lang.IP_BAN_RULE_CHECK_INTERVAL_QUERY_SUCCESS), ipBlackRuleList.getCheckInterval()));
     }
@@ -295,6 +258,13 @@ public final class RuleSubController extends AbstractFeatureModule {
     /**
      * 修改检查间隔
      */
+    @ApiOperation(
+            summary = "Update the IP rule subscription check interval",
+            requestBody = CheckIntervalRequest.class,
+            tag = "Subscriptions",
+            errors = {
+                @ApiError(status = 400, description = "The check interval could not be updated")
+            })
     private void changeCheckInterval(Context ctx) {
         try {
             long interval = JsonUtil.readObject(ctx.body()).get("checkInterval").getAsLong();
@@ -364,6 +334,16 @@ public final class RuleSubController extends AbstractFeatureModule {
     /**
      * 启用/禁用订阅规则
      */
+    @ApiOperation(
+            summary = "Enable or disable a subscription",
+            tag = "Subscriptions",
+            requestSchema = SwitcherRequestSchema.class,
+            errors = {
+                @ApiError(
+                        status = 400,
+                        description = "Invalid body or subscription not found.",
+                        payload = Void.class)
+            })
     private void switcher(Context ctx) throws IOException {
         String ruleId = ctx.pathParam("ruleId");
         boolean enabled;
@@ -401,6 +381,15 @@ public final class RuleSubController extends AbstractFeatureModule {
     /**
      * 删除订阅规则
      */
+    @ApiOperation(
+            summary = "Delete a subscription and its active matchers",
+            tag = "Subscriptions",
+            errors = {
+                @ApiError(
+                        status = 400,
+                        description = "Subscription not found.",
+                        payload = Void.class)
+            })
     private void delete(Context ctx) throws IOException {
         String ruleId = ctx.pathParam("ruleId");
         deleteIpRule(ctx, ruleId);
@@ -508,5 +497,12 @@ public final class RuleSubController extends AbstractFeatureModule {
             data.add(ipBlackRuleList.getRuleSubInfo(s));
         }
         return new StdResp(true, tl(locale, Lang.IP_BAN_RULE_INFO_QUERY_SUCCESS), data);
+    }
+
+    private static final class SwitcherRequestSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            return ApiSchemas.required("enabled", ApiSchemas.type("boolean"));
+        }
     }
 }

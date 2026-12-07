@@ -1,21 +1,23 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
-import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import static com.ghostchu.peerbanhelper.text.TextManager.tl;
 
 import com.ghostchu.peerbanhelper.databasent.service.AlertService;
 import com.ghostchu.peerbanhelper.module.AbstractFeatureModule;
 import com.ghostchu.peerbanhelper.module.impl.webapi.dto.AlertDTO;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
+import com.ghostchu.peerbanhelper.web.openapi.ApiError;
+import com.ghostchu.peerbanhelper.web.openapi.ApiOperation;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
+
 import io.javalin.http.Context;
+
 import org.jetbrains.annotations.NotNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.time.OffsetDateTime;
-
-import static com.ghostchu.peerbanhelper.text.TextManager.tl;
 
 @Component
 public final class PBHAlertController extends AbstractFeatureModule {
@@ -43,40 +45,24 @@ public final class PBHAlertController extends AbstractFeatureModule {
     public void onEnable() {
         webContainer
                 .documentedRoutes()
-                .get(
-                        "/api/alerts",
-                        this::handleListing,
-                        Role.USER_READ,
-                        ApiDoc.list("List unread alerts", AlertDTO.class).tag("Alerts"))
-                .patch(
-                        "/api/alert/{id}/dismiss",
-                        this::handleRead,
-                        Role.USER_WRITE,
-                        ApiDoc.json("Mark an alert as read", Void.class)
-                                .tag("Alerts")
-                                .errors(
-                                        new ApiDoc.ErrorResponse(
-                                                404,
-                                                "Alert does not exist or has expired.",
-                                                Void.class)))
-                .post(
-                        "/api/alert/dismissAll",
-                        this::handleAllRead,
-                        Role.USER_WRITE,
-                        ApiDoc.json("Mark all alerts as read", Void.class).tag("Alerts"))
-                .delete(
-                        "/api/alert/{id}",
-                        this::handleDelete,
-                        Role.USER_WRITE,
-                        ApiDoc.json("Delete an alert", Void.class).tag("Alerts"));
+                .get("/api/alerts", this::handleListing, Role.USER_READ)
+                .patch("/api/alert/{id}/dismiss", this::handleRead, Role.USER_WRITE)
+                .post("/api/alert/dismissAll", this::handleAllRead, Role.USER_WRITE)
+                .delete("/api/alert/{id}", this::handleDelete, Role.USER_WRITE);
     }
 
+    @ApiOperation(summary = "Mark all alerts as read", tag = "Alerts")
     private void handleAllRead(Context context) {
         alertDao.markAllAsRead();
         context.json(new StdResp(true, "OK!", null));
     }
 
 
+    @ApiOperation(
+            summary = "List unread alerts",
+            response = AlertDTO.class,
+            container = ApiOperation.Container.LIST,
+            tag = "Alerts")
     private void handleListing(Context ctx) {
         ctx.status(200);
         ctx.json(new StdResp(true, null, alertDao.getUnreadAlerts()
@@ -94,6 +80,15 @@ public final class PBHAlertController extends AbstractFeatureModule {
         ));
     }
 
+    @ApiOperation(
+            summary = "Mark an alert as read",
+            tag = "Alerts",
+            errors = {
+                @ApiError(
+                        status = 404,
+                        description = "Alert does not exist or has expired.",
+                        payload = Void.class)
+            })
     private void handleRead(Context ctx) {
         var id = Long.parseLong(ctx.pathParam("id"));
         var entity = alertDao.getById(id);
@@ -108,6 +103,7 @@ public final class PBHAlertController extends AbstractFeatureModule {
         ctx.json(new StdResp(true, "OK", null));
     }
 
+    @ApiOperation(summary = "Delete an alert", tag = "Alerts")
     private void handleDelete(Context ctx) {
         alertDao.removeById(Long.parseLong(ctx.pathParam("id")));
         ctx.status(200);

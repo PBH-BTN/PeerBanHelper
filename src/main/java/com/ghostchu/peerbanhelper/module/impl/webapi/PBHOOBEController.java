@@ -1,8 +1,6 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
-import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
-import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
-import com.ghostchu.peerbanhelper.web.openapi.DownloaderCreateBody;
+import static com.ghostchu.peerbanhelper.text.TextManager.tl;
 
 import com.ghostchu.peerbanhelper.Main;
 import com.ghostchu.peerbanhelper.databasent.driver.h2.H2DatabaseDriver;
@@ -19,14 +17,24 @@ import com.ghostchu.peerbanhelper.text.TranslationComponent;
 import com.ghostchu.peerbanhelper.util.DownloaderDiscovery;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import com.ghostchu.peerbanhelper.web.openapi.ApiError;
+import com.ghostchu.peerbanhelper.web.openapi.ApiOperation;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemaProvider;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+import com.ghostchu.peerbanhelper.web.openapi.DownloaderCreateBody;
+import com.ghostchu.peerbanhelper.web.openapi.SchemaGenerator;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
 import com.ghostchu.simplereloadlib.ReloadStatus;
 import com.ghostchu.simplereloadlib.Reloadable;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+
 import io.javalin.http.Context;
 import io.javalin.http.HttpStatus;
+
 import lombok.extern.slf4j.Slf4j;
+
 import org.bspfsystems.yamlconfiguration.configuration.ConfigurationSection;
 import org.bspfsystems.yamlconfiguration.configuration.MemoryConfiguration;
 import org.bspfsystems.yamlconfiguration.file.YamlConfiguration;
@@ -38,8 +46,6 @@ import org.springframework.stereotype.Component;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
-
-import static com.ghostchu.peerbanhelper.text.TextManager.tl;
 
 /*
    :(
@@ -76,67 +82,8 @@ public final class PBHOOBEController extends AbstractFeatureModule {
         }
         webContainer
                 .documentedRoutes()
-                .post(
-                        "/api/oobe/init",
-                        this::handleOOBERequest,
-                        Role.ANYONE,
-                        ApiDoc.list(
-                                        "Initialize server token, downloader and optional services",
-                                        ReloadEntryDTO.class)
-                                .tag("Initialization")
-                                .status(201)
-                                .body(
-                                        s -> {
-                                            var schema =
-                                                    ApiSchemas.required(
-                                                            "token",
-                                                            ApiSchemas.type("string"),
-                                                            "downloader",
-                                                            DownloaderCreateBody.schema(s));
-                                            schema.getAsJsonObject("properties")
-                                                    .add(
-                                                            "btn",
-                                                            ApiSchemas.object(
-                                                                    "enabled",
-                                                                    ApiSchemas.type("boolean"),
-                                                                    "submit",
-                                                                    ApiSchemas.type("boolean"),
-                                                                    "app_id",
-                                                                    ApiSchemas.type("string"),
-                                                                    "app_secret",
-                                                                    ApiSchemas.type("string")));
-                                            schema.getAsJsonObject("properties")
-                                                    .add(
-                                                            "database",
-                                                            s.schema(DatabaseNtConfigDTO.class));
-                                            return schema;
-                                        })
-                                .description(
-                                        "Registered only before initialization. Persists settings"
-                                            + " and returns reload results. Database changes may"
-                                            + " require a manual restart. Use the test endpoints"
-                                            + " first.")
-                                .errors(
-                                        new ApiDoc.ErrorResponse(
-                                                400,
-                                                "Invalid downloader or duplicate identifier.",
-                                                Void.class),
-                                        new ApiDoc.ErrorResponse(
-                                                403, "Already initialized.", Void.class)))
-                .post(
-                        "/api/oobe/scanDownloader",
-                        this::handleOOBEScanDownloader,
-                        Role.ANYONE,
-                        ApiDoc.list(
-                                        "Discover local downloaders",
-                                        DownloaderDiscovery.DiscoveredDownloader.class)
-                                .tag("Initialization")
-                                .description(
-                                        "Registered only before initialization; returns 403 if"
-                                            + " initialization has already completed.")
-                                .errors(
-                                        new ApiDoc.ErrorResponse(
-                                                403, "Already initialized.", Void.class)))
+                .post("/api/oobe/init", this::handleOOBERequest, Role.ANYONE)
+                .post("/api/oobe/scanDownloader", this::handleOOBEScanDownloader, Role.ANYONE)
                 .post(
                         "/api/oobe/testDownloader",
                         ctx ->
@@ -147,26 +94,25 @@ public final class PBHOOBEController extends AbstractFeatureModule {
                                 .tag("Initialization")
                                 .description(
                                         "Registered only before initialization; returns 403 if"
-                                            + " initialization has already completed.")
+                                                + " initialization has already completed.")
                                 .errors(
                                         new ApiDoc.ErrorResponse(
                                                 403, "Already initialized.", Void.class))
                                 .body(DownloaderCreateBody::schema)) // 指定 ANYONE，否则会被鉴权代码拉取鉴权
-                .post(
-                        "/api/oobe/testDatabaseConfig",
-                        this::handleDatabaseNtTest,
-                        Role.ANYONE,
-                        ApiDoc.json("Test database connectivity", Boolean.class)
-                                .tag("Initialization")
-                                .description(
-                                        "Registered only before initialization; returns 403 if"
-                                            + " initialization has already completed.")
-                                .errors(
-                                        new ApiDoc.ErrorResponse(
-                                                403, "Already initialized.", Void.class))
-                                .body(DatabaseNtConfigDTO.class));
+                .post("/api/oobe/testDatabaseConfig", this::handleDatabaseNtTest, Role.ANYONE);
     }
 
+    @ApiOperation(
+            summary = "Discover local downloaders",
+            response = DownloaderDiscovery.DiscoveredDownloader.class,
+            container = ApiOperation.Container.LIST,
+            tag = "Initialization",
+            description =
+                    "Registered only before initialization; returns 403 if initialization has"
+                        + " already completed.",
+            errors = {
+                @ApiError(status = 403, description = "Already initialized.", payload = Void.class)
+            })
     private void handleOOBEScanDownloader(@NotNull Context ctx) {
         if (isInitialized(ctx)) {
             return;
@@ -175,6 +121,24 @@ public final class PBHOOBEController extends AbstractFeatureModule {
         ctx.json(new StdResp(true, null, downloaders));
     }
 
+    @ApiOperation(
+            summary = "Initialize server token, downloader and optional services",
+            response = ReloadEntryDTO.class,
+            container = ApiOperation.Container.LIST,
+            tag = "Initialization",
+            status = 201,
+            requestSchema = HandleOOBERequestRequestSchema.class,
+            description =
+                    "Registered only before initialization. Persists settings and returns reload"
+                        + " results. Database changes may require a manual restart. Use the test"
+                        + " endpoints first.",
+            errors = {
+                @ApiError(
+                        status = 400,
+                        description = "Invalid downloader or duplicate identifier.",
+                        payload = Void.class),
+                @ApiError(status = 403, description = "Already initialized.", payload = Void.class)
+            })
     private void handleOOBERequest(Context ctx) throws IOException {
         if (isInitialized(ctx)) {
             return;
@@ -310,6 +274,17 @@ public final class PBHOOBEController extends AbstractFeatureModule {
         }
     }
 
+    @ApiOperation(
+            summary = "Test database connectivity",
+            response = Boolean.class,
+            tag = "Initialization",
+            description =
+                    "Registered only before initialization; returns 403 if initialization has"
+                        + " already completed.",
+            requestBody = DatabaseNtConfigDTO.class,
+            errors = {
+                @ApiError(status = 403, description = "Already initialized.", payload = Void.class)
+            })
     private void handleDatabaseNtTest(@NotNull Context context) {
         if (isInitialized(context)) {
             return;
@@ -391,5 +366,32 @@ public final class PBHOOBEController extends AbstractFeatureModule {
     @Override
     public void onDisable() {
 
+    }
+
+    private static final class HandleOOBERequestRequestSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            var schema =
+                    ApiSchemas.required(
+                            "token",
+                            ApiSchemas.type("string"),
+                            "downloader",
+                            DownloaderCreateBody.schema(s));
+            schema.getAsJsonObject("properties")
+                    .add(
+                            "btn",
+                            ApiSchemas.object(
+                                    "enabled",
+                                    ApiSchemas.type("boolean"),
+                                    "submit",
+                                    ApiSchemas.type("boolean"),
+                                    "app_id",
+                                    ApiSchemas.type("string"),
+                                    "app_secret",
+                                    ApiSchemas.type("string")));
+            schema.getAsJsonObject("properties")
+                    .add("database", s.schema(DatabaseNtConfigDTO.class));
+            return schema;
+        }
     }
 }
