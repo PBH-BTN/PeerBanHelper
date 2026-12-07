@@ -22,6 +22,9 @@ jobs:
     uses: ./.github/workflows/build_gradle.yml
     secrets: inherit
   Embedded_GUI:
+    permissions:
+      contents: read
+      actions: read
     if: inputs.verify_embedded_gui
     needs: Build_Portable
     uses: ./.github/workflows/webview.yml
