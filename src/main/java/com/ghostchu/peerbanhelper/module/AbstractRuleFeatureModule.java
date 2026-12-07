@@ -14,9 +14,7 @@ import org.springframework.stereotype.Component;
 @Component
 public abstract class AbstractRuleFeatureModule extends AbstractFeatureModule implements RuleFeatureModule {
     private static final TranslationComponent N_A = new TranslationComponent("N/A");
-    public static final CheckResult TEAPOT_CHECK_RESULT = new CheckResult(AbstractRuleFeatureModule.class, PeerAction.NO_ACTION, 0, N_A, new TranslationComponent("I'm a teapot"), StructuredData.create().add("status", "teapot"));
-    public static final CheckResult OK_CHECK_RESULT = new CheckResult(AbstractRuleFeatureModule.class, PeerAction.NO_ACTION, 0, N_A, new TranslationComponent("Check passed"), StructuredData.create().add("status", "pass"));
-    public static final CheckResult HANDSHAKING_CHECK_RESULT = new CheckResult(AbstractRuleFeatureModule.class, PeerAction.NO_ACTION, 0, N_A, new TranslationComponent("Peer handshaking"), StructuredData.create().add("status", "handshaking"));  @Getter
+    @Getter
     @Autowired
     private ModuleMatchCache cache;
 
@@ -32,13 +30,13 @@ public abstract class AbstractRuleFeatureModule extends AbstractFeatureModule im
      */
     @NotNull
     public CheckResult teapot() {
-        return TEAPOT_CHECK_RESULT;
+        return new CheckResult(getClass(), PeerAction.NO_ACTION, 0, N_A, new TranslationComponent("I'm a teapot"), StructuredData.create().add("status", "teapot"));
     }
 
     @Deprecated
     @NotNull
     public CheckResult pass() {
-        return OK_CHECK_RESULT;
+        return new CheckResult(AbstractRuleFeatureModule.class, PeerAction.NO_ACTION, 0, N_A, new TranslationComponent("Check passed"), StructuredData.create().add("status", "pass"));
     }
 
     @NotNull
@@ -54,7 +52,7 @@ public abstract class AbstractRuleFeatureModule extends AbstractFeatureModule im
 
     @NotNull
     public CheckResult handshaking() {
-        return HANDSHAKING_CHECK_RESULT;
+        return new CheckResult(AbstractRuleFeatureModule.class, PeerAction.NO_ACTION, 0, N_A, new TranslationComponent("Peer handshaking"), StructuredData.create().add("status", "handshaking"));
     }
 
 }
