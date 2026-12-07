@@ -44,7 +44,7 @@ public abstract class AbstractRuleFeatureModule extends AbstractFeatureModule im
     @NotNull
     public CheckResult pass(@NotNull StructuredData<String, Object> structuredData) {
         return new CheckResult(
-                this.getClass(),
+                getClass(),
                 PeerAction.NO_ACTION, 0,
                 N_A,
                 N_A,
