@@ -1,5 +1,8 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+
 import com.ghostchu.peerbanhelper.BuildMeta;
 import com.ghostchu.peerbanhelper.Main;
 import com.ghostchu.peerbanhelper.module.AbstractFeatureModule;
@@ -43,7 +46,28 @@ public final class PBHMetadataController extends AbstractFeatureModule {
 
     @Override
     public void onEnable() {
-        webContainer.routes().get("/api/metadata/manifest", this::handleManifest, Role.ANYONE);
+        webContainer
+                .documentedRoutes()
+                .get(
+                        "/api/metadata/manifest",
+                        this::handleManifest,
+                        Role.ANYONE,
+                        ApiDoc.json(
+                                        "Read version, enabled modules and installation metadata",
+                                        Object.class)
+                                .tag("System")
+                                .payload(
+                                        s ->
+                                                ApiSchemas.object(
+                                                        "version",
+                                                        s.schema(BuildMeta.class),
+                                                        "modules",
+                                                        ApiSchemas.array(
+                                                                s.schema(ModuleRecordDTO.class)),
+                                                        "installationId",
+                                                        ApiSchemas.type("string"),
+                                                        "analytics",
+                                                        ApiSchemas.type("boolean"))));
     }
 
     private void handleManifest(Context ctx) {

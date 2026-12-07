@@ -1,5 +1,9 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+import com.ghostchu.peerbanhelper.web.openapi.DownloaderCreateBody;
+
 import com.ghostchu.peerbanhelper.Main;
 import com.ghostchu.peerbanhelper.databasent.driver.h2.H2DatabaseDriver;
 import com.ghostchu.peerbanhelper.databasent.driver.mysql.MySQLDatabaseDriver;
@@ -70,12 +74,97 @@ public final class PBHOOBEController extends AbstractFeatureModule {
         if (isInitialized(null)) {
             return;
         }
-        webContainer.routes()
-                .post("/api/oobe/init", this::handleOOBERequest, Role.ANYONE)
-                .post("/api/oobe/scanDownloader", this::handleOOBEScanDownloader, Role.ANYONE)
-                .post("/api/oobe/testDownloader", ctx -> validateDownloader(ctx, JsonParser.parseString(ctx.body()).getAsJsonObject()), Role.ANYONE) // 指定 ANYONE，否则会被鉴权代码拉取鉴权
-                .post("/api/oobe/testDatabaseConfig", this::handleDatabaseNtTest, Role.ANYONE);
-
+        webContainer
+                .documentedRoutes()
+                .post(
+                        "/api/oobe/init",
+                        this::handleOOBERequest,
+                        Role.ANYONE,
+                        ApiDoc.list(
+                                        "Initialize server token, downloader and optional services",
+                                        ReloadEntryDTO.class)
+                                .tag("Initialization")
+                                .status(201)
+                                .body(
+                                        s -> {
+                                            var schema =
+                                                    ApiSchemas.required(
+                                                            "token",
+                                                            ApiSchemas.type("string"),
+                                                            "downloader",
+                                                            DownloaderCreateBody.schema(s));
+                                            schema.getAsJsonObject("properties")
+                                                    .add(
+                                                            "btn",
+                                                            ApiSchemas.object(
+                                                                    "enabled",
+                                                                    ApiSchemas.type("boolean"),
+                                                                    "submit",
+                                                                    ApiSchemas.type("boolean"),
+                                                                    "app_id",
+                                                                    ApiSchemas.type("string"),
+                                                                    "app_secret",
+                                                                    ApiSchemas.type("string")));
+                                            schema.getAsJsonObject("properties")
+                                                    .add(
+                                                            "database",
+                                                            s.schema(DatabaseNtConfigDTO.class));
+                                            return schema;
+                                        })
+                                .description(
+                                        "Registered only before initialization. Persists settings"
+                                            + " and returns reload results. Database changes may"
+                                            + " require a manual restart. Use the test endpoints"
+                                            + " first.")
+                                .errors(
+                                        new ApiDoc.ErrorResponse(
+                                                400,
+                                                "Invalid downloader or duplicate identifier.",
+                                                Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                403, "Already initialized.", Void.class)))
+                .post(
+                        "/api/oobe/scanDownloader",
+                        this::handleOOBEScanDownloader,
+                        Role.ANYONE,
+                        ApiDoc.list(
+                                        "Discover local downloaders",
+                                        DownloaderDiscovery.DiscoveredDownloader.class)
+                                .tag("Initialization")
+                                .description(
+                                        "Registered only before initialization; returns 403 if"
+                                            + " initialization has already completed.")
+                                .errors(
+                                        new ApiDoc.ErrorResponse(
+                                                403, "Already initialized.", Void.class)))
+                .post(
+                        "/api/oobe/testDownloader",
+                        ctx ->
+                                validateDownloader(
+                                        ctx, JsonParser.parseString(ctx.body()).getAsJsonObject()),
+                        Role.ANYONE,
+                        ApiDoc.json("Test downloader login", Void.class)
+                                .tag("Initialization")
+                                .description(
+                                        "Registered only before initialization; returns 403 if"
+                                            + " initialization has already completed.")
+                                .errors(
+                                        new ApiDoc.ErrorResponse(
+                                                403, "Already initialized.", Void.class))
+                                .body(DownloaderCreateBody::schema)) // 指定 ANYONE，否则会被鉴权代码拉取鉴权
+                .post(
+                        "/api/oobe/testDatabaseConfig",
+                        this::handleDatabaseNtTest,
+                        Role.ANYONE,
+                        ApiDoc.json("Test database connectivity", Boolean.class)
+                                .tag("Initialization")
+                                .description(
+                                        "Registered only before initialization; returns 403 if"
+                                            + " initialization has already completed.")
+                                .errors(
+                                        new ApiDoc.ErrorResponse(
+                                                403, "Already initialized.", Void.class))
+                                .body(DatabaseNtConfigDTO.class));
     }
 
     private void handleOOBEScanDownloader(@NotNull Context ctx) {

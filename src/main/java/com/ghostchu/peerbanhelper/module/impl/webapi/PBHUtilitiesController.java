@@ -52,10 +52,24 @@ public final class PBHUtilitiesController extends AbstractFeatureModule {
 
     @Override
     public void onEnable() {
-        webContainer.documentedRoutes().post("/api/utilities/replaceTracker", this::handleReplaceTracker, Role.USER_WRITE,
-                ApiDoc.json("Replace tracker URL text and return the number of updated torrents", Integer.class)
-                        .body(ReplaceTrackerDTO.class)
-                        .errors(new ApiDoc.ErrorResponse(400, "The request requires non-empty from and to strings", true)));
+        webContainer
+                .documentedRoutes()
+                .post(
+                        "/api/utilities/replaceTracker",
+                        this::handleReplaceTracker,
+                        Role.USER_WRITE,
+                        ApiDoc.json(
+                                        "Replace tracker URL text and return the number of updated"
+                                            + " torrents",
+                                        Integer.class)
+                                .body(ReplaceTrackerDTO.class)
+                                .errors(
+                                        new ApiDoc.ErrorResponse(
+                                                400,
+                                                "The request requires non-empty from and to"
+                                                    + " strings",
+                                                true))
+                                .tag("Utilities"));
     }
 
     private void handleReplaceTracker(Context context) {

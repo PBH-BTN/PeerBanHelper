@@ -1,5 +1,8 @@
 package com.ghostchu.peerbanhelper.module.impl.rule;
 
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+
 import com.ghostchu.peerbanhelper.ExternalSwitch;
 import com.ghostchu.peerbanhelper.Main;
 import com.ghostchu.peerbanhelper.banpipeline.PipelineTask;
@@ -85,12 +88,90 @@ public final class ExpressionRule extends AbstractRuleFeatureModule implements R
             log.error("Failed to load scripts", e);
             Sentry.captureException(e);
         }
-        javalinWebContainer.routes()
-                .get("/api/" + getConfigName() + "/scripts", this::listScripts, Role.USER_READ)
-                .get("/api/" + getConfigName() + "/editable", this::editable, Role.USER_READ)
-                .get("/api/" + getConfigName() + "/{scriptId}", this::readScript, Role.USER_READ)
-                .put("/api/" + getConfigName() + "/{scriptId}", this::writeScript, Role.USER_WRITE)
-                .delete("/api/" + getConfigName() + "/{scriptId}", this::deleteScript, Role.USER_WRITE);
+        javalinWebContainer
+                .documentedRoutes()
+                .get(
+                        "/api/" + getConfigName() + "/scripts",
+                        this::listScripts,
+                        Role.USER_READ,
+                        ApiDoc.paged("List loaded rule scripts", ExpressionMetadataDto.class)
+                                .tag("Scripts")
+                                .query(ApiDoc.Query.PAGE))
+                .get(
+                        "/api/" + getConfigName() + "/editable",
+                        this::editable,
+                        Role.USER_READ,
+                        ApiDoc.json(
+                                        "Check whether the current client can edit scripts",
+                                        Object.class)
+                                .tag("Scripts")
+                                .payload(
+                                        s ->
+                                                ApiSchemas.object(
+                                                        "editable",
+                                                        ApiSchemas.type("boolean"),
+                                                        "reason",
+                                                        ApiSchemas.nullable(
+                                                                ApiSchemas.type("string")))))
+                .get(
+                        "/api/" + getConfigName() + "/{scriptId}",
+                        this::readScript,
+                        Role.USER_READ,
+                        ApiDoc.json("Read UTF-8 rule script content", String.class)
+                                .tag("Scripts")
+                                .errors(
+                                        new ApiDoc.ErrorResponse(
+                                                400,
+                                                "Invalid or unsupported script identifier.",
+                                                Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                404, "Script not found.", Void.class)))
+                .put(
+                        "/api/" + getConfigName() + "/{scriptId}",
+                        this::writeScript,
+                        Role.USER_WRITE,
+                        ApiDoc.json("Write and reload a rule script", Void.class)
+                                .tag("Scripts")
+                                .body("text/plain", String.class)
+                                .description(
+                                        "Requires a local or loopback client without a reverse"
+                                            + " proxy unless explicitly overridden by the server."
+                                            + " The script filename must use a supported extension."
+                                            + " Validates syntax and runs the platform malware"
+                                            + " scanner before saving.")
+                                .errors(
+                                        new ApiDoc.ErrorResponse(
+                                                400,
+                                                "Invalid identifier, syntax or rejected content.",
+                                                Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                403,
+                                                "Not logged in or unsafe network environment.",
+                                                Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                404, "Script not found.", Void.class)))
+                .delete(
+                        "/api/" + getConfigName() + "/{scriptId}",
+                        this::deleteScript,
+                        Role.USER_WRITE,
+                        ApiDoc.json("Delete and reload a rule script", Void.class)
+                                .tag("Scripts")
+                                .description(
+                                        "Requires a local or loopback client without a reverse"
+                                            + " proxy unless explicitly overridden by the server."
+                                            + " The script filename must use a supported"
+                                            + " extension.")
+                                .errors(
+                                        new ApiDoc.ErrorResponse(
+                                                400,
+                                                "Invalid identifier, syntax or rejected content.",
+                                                Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                403,
+                                                "Not logged in or unsafe network environment.",
+                                                Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                404, "Script not found.", Void.class)));
     }
 
     private void editable(Context context) {

@@ -1,5 +1,8 @@
 package com.ghostchu.peerbanhelper.module.impl.rule;
 
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+
 import com.ghostchu.peerbanhelper.BanList;
 import com.ghostchu.peerbanhelper.ExternalSwitch;
 import com.ghostchu.peerbanhelper.Main;
@@ -115,9 +118,29 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
     @Override
     public void onEnable() {
         reloadConfig();
-        webContainer.routes()
-                .get("/api/modules/" + getConfigName(), this::handleConfig, Role.USER_READ);
-        CommonUtil.getBgCleanupScheduler().scheduleWithFixedDelay(this::cleanDatabase, 0, 8, TimeUnit.HOURS);
+        webContainer
+                .documentedRoutes()
+                .get(
+                        "/api/modules/" + getConfigName(),
+                        this::handleConfig,
+                        Role.USER_READ,
+                        ApiDoc.json("Read progress-cheat thresholds", Object.class)
+                                .tag("Rules")
+                                .payload(
+                                        s ->
+                                                ApiSchemas.object(
+                                                        "torrentMinimumSize",
+                                                        ApiSchemas.type("integer"),
+                                                        "blockExcessiveClients",
+                                                        ApiSchemas.type("boolean"),
+                                                        "excessiveThreshold",
+                                                        ApiSchemas.type("number"),
+                                                        "maximumDifference",
+                                                        ApiSchemas.type("number"),
+                                                        "rewindMaximumDifference",
+                                                        ApiSchemas.type("number"))));
+        CommonUtil.getBgCleanupScheduler()
+                .scheduleWithFixedDelay(this::cleanDatabase, 0, 8, TimeUnit.HOURS);
         Main.getReloadManager().register(this);
         Main.getEventBus().register(this);
     }

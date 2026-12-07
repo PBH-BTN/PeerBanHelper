@@ -1,5 +1,8 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
+import com.ghostchu.peerbanhelper.databasent.dto.PeerBanCount;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.ghostchu.peerbanhelper.BanList;
@@ -77,18 +80,72 @@ public final class PBHBanController extends AbstractFeatureModule {
 
     @Override
     public void onEnable() {
-        var routes = webContainer.routes();
-        webContainer.documentedRoutes().get("/api/bans", this::handleBans, Role.USER_READ,
-                ApiDoc.paged("List current bans with their triggering rule snapshots, newest first", BanDTO.class)
-                        .query(ApiDoc.Query.PAGE, ApiDoc.Query.BAN_FILTERS)
-                        .errors(new ApiDoc.ErrorResponse(400, "Invalid pagination or search parameter", String.class)));
-        webContainer.documentedRoutes().get("/api/bans/logs", this::handleLogs, Role.USER_READ,
-                ApiDoc.paged("List ban history", BanLogDTO.class)
-                        .query(ApiDoc.Query.PAGE, ApiDoc.Query.ORDER_BY)
-                        .errors(new ApiDoc.ErrorResponse(400, "Invalid pagination or sorting parameter.", String.class)));
-        routes.get("/api/bans/ranks", this::handleRanks, Role.USER_READ)
-                .delete("/api/bans", this::handleBanDelete, Role.USER_WRITE)
-                .put("/api/bans", this::handleBanAdd, Role.USER_WRITE);
+        var routes = webContainer.documentedRoutes();
+        webContainer
+                .documentedRoutes()
+                .get(
+                        "/api/bans",
+                        this::handleBans,
+                        Role.USER_READ,
+                        ApiDoc.paged(
+                                        "List current bans with their triggering rule snapshots,"
+                                            + " newest first",
+                                        BanDTO.class)
+                                .query(ApiDoc.Query.PAGE, ApiDoc.Query.BAN_FILTERS)
+                                .errors(
+                                        new ApiDoc.ErrorResponse(
+                                                400,
+                                                "Invalid pagination or search parameter",
+                                                String.class))
+                                .tag("Bans"));
+        webContainer
+                .documentedRoutes()
+                .get(
+                        "/api/bans/logs",
+                        this::handleLogs,
+                        Role.USER_READ,
+                        ApiDoc.paged("List ban history", BanLogDTO.class)
+                                .query(ApiDoc.Query.PAGE, ApiDoc.Query.ORDER_BY)
+                                .errors(
+                                        new ApiDoc.ErrorResponse(
+                                                400,
+                                                "Invalid pagination or sorting parameter.",
+                                                String.class))
+                                .tag("Bans"));
+        routes.get(
+                        "/api/bans/ranks",
+                        this::handleRanks,
+                        Role.USER_READ,
+                        ApiDoc.paged("Rank addresses by historical ban count", PeerBanCount.class)
+                                .tag("Bans")
+                                .query(ApiDoc.Query.PAGE)
+                                .query("filter", false, "Optional address filter.", String.class))
+                .delete(
+                        "/api/bans",
+                        this::handleBanDelete,
+                        Role.USER_WRITE,
+                        ApiDoc.json("Schedule unbans", Object.class)
+                                .tag("Bans")
+                                .body(String[].class)
+                                .payload(
+                                        s -> ApiSchemas.object("count", ApiSchemas.type("integer")))
+                                .description(
+                                        "Returns the number of scheduled entries; application to"
+                                            + " downloaders is asynchronous. A list containing"
+                                            + " \"*\" schedules removal of every current ban."))
+                .put(
+                        "/api/bans",
+                        this::handleBanAdd,
+                        Role.USER_WRITE,
+                        ApiDoc.json("Schedule manual bans", Object.class)
+                                .tag("Bans")
+                                .body(String[].class)
+                                .payload(
+                                        s -> ApiSchemas.object("count", ApiSchemas.type("integer")))
+                                .description(
+                                        "Returns the number of scheduled entries; application to"
+                                            + " downloaders is asynchronous. Supply IP"
+                                            + " addresses."));
     }
 
     private void handleBanAdd(@NotNull Context context) {

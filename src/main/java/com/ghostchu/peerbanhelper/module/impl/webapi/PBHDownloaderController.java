@@ -80,29 +80,135 @@ public final class PBHDownloaderController extends AbstractFeatureModule {
 
     @Override
     public void onEnable() {
-        webContainer.routes()
-                .get("/api/downloaders", this::handleDownloaderList, Role.USER_READ)
-                .post("/api/downloaders/scan", this::handleDownloaderScan, Role.USER_WRITE);
-        webContainer.documentedRoutes().put("/api/downloaders", this::handleDownloaderPut, Role.USER_WRITE,
-                ApiDoc.json("Create a downloader", Void.class)
-                        .status(201)
-                        .body(DownloaderCreateBody::schema)
-                        .errors(new ApiDoc.ErrorResponse(400, "Unsupported downloader type, invalid configuration, or duplicate downloader ID or name", String.class),
-                                new ApiDoc.ErrorResponse(500, "Failed to create or save the downloader", false)));
-        webContainer.routes()
-                .patch("/api/downloaders/{downloaderId}", ctx -> handleDownloaderPatch(ctx, ctx.pathParam("downloaderId")), Role.USER_WRITE)
-                .post("/api/downloaders/test", this::handleDownloaderTest, Role.USER_WRITE)
-                .delete("/api/downloaders/{downloaderId}", ctx -> handleDownloaderDelete(ctx, ctx.pathParam("downloaderId")), Role.USER_WRITE);
-        webContainer.documentedRoutes().get("/api/downloaders/{downloaderId}/status",
-                ctx -> handleDownloaderStatus(ctx, ctx.pathParam("downloaderId")), Role.USER_READ,
-                ApiDoc.json("Get downloader status", DownloaderStatusDTO.class)
-                        .errors(new ApiDoc.ErrorResponse(404, "Unknown downloader ID", false)));
-        webContainer.routes()
-                .get("/api/downloaders/{downloaderId}/torrents", ctx -> handleDownloaderTorrents(ctx, ctx.pathParam("downloaderId")), Role.USER_READ);
-        webContainer.documentedRoutes().get("/api/downloaders/{downloaderId}/torrent/{torrentId}/peers",
-                ctx -> handlePeersInTorrentOnDownloader(ctx, ctx.pathParam("downloaderId"), ctx.pathParam("torrentId")), Role.USER_READ,
-                ApiDoc.json("List active peers and their rule check results for a torrent", PopulatedPeerDTO[].class)
-                        .errors(new ApiDoc.ErrorResponse(404, "Unknown downloader ID", false)));
+        webContainer
+                .documentedRoutes()
+                .get(
+                        "/api/downloaders",
+                        this::handleDownloaderList,
+                        Role.USER_READ,
+                        ApiDoc.list("List configured downloaders", DownloaderWrapperDTO.class)
+                                .tag("Downloaders"))
+                .post(
+                        "/api/downloaders/scan",
+                        this::handleDownloaderScan,
+                        Role.USER_WRITE,
+                        ApiDoc.list(
+                                        "Discover local downloaders not already configured",
+                                        DownloaderDiscovery.DiscoveredDownloader.class)
+                                .tag("Downloaders"));
+        webContainer
+                .documentedRoutes()
+                .put(
+                        "/api/downloaders",
+                        this::handleDownloaderPut,
+                        Role.USER_WRITE,
+                        ApiDoc.json("Create a downloader", Void.class)
+                                .status(201)
+                                .body(DownloaderCreateBody::schema)
+                                .errors(
+                                        new ApiDoc.ErrorResponse(
+                                                400,
+                                                "Unsupported downloader type, invalid"
+                                                    + " configuration, or duplicate downloader ID"
+                                                    + " or name",
+                                                String.class),
+                                        new ApiDoc.ErrorResponse(
+                                                500,
+                                                "Failed to create or save the downloader",
+                                                false))
+                                .tag("Downloaders"));
+        webContainer
+                .documentedRoutes()
+                .patch(
+                        "/api/downloaders/{downloaderId}",
+                        ctx -> handleDownloaderPatch(ctx, ctx.pathParam("downloaderId")),
+                        Role.USER_WRITE,
+                        ApiDoc.json("Replace and persist downloader configuration", Void.class)
+                                .tag("Downloaders")
+                                .body(
+                                        s -> {
+                                            var schema = DownloaderCreateBody.schema(s);
+                                            schema.getAsJsonObject("properties").remove("id");
+                                            schema.getAsJsonArray("required").remove(0);
+                                            return schema;
+                                        })
+                                .description(
+                                        "Uses the URL identifier and replaces the downloader"
+                                            + " instance. Supply a complete config, not a partial"
+                                            + " merge.")
+                                .errors(
+                                        new ApiDoc.ErrorResponse(
+                                                400,
+                                                "Invalid configuration or duplicate downloader.",
+                                                Void.class)))
+                .post(
+                        "/api/downloaders/test",
+                        this::handleDownloaderTest,
+                        Role.USER_WRITE,
+                        ApiDoc.json("Test downloader login without saving", Void.class)
+                                .tag("Downloaders")
+                                .body(DownloaderCreateBody::schema)
+                                .description(
+                                        "Paused downloaders bypass login. Failed login may return"
+                                            + " HTTP 200 with success=false.")
+                                .errors(
+                                        new ApiDoc.ErrorResponse(
+                                                400,
+                                                "Unsupported downloader configuration.",
+                                                Void.class)))
+                .delete(
+                        "/api/downloaders/{downloaderId}",
+                        ctx -> handleDownloaderDelete(ctx, ctx.pathParam("downloaderId")),
+                        Role.USER_WRITE,
+                        ApiDoc.json("Remove a downloader and persist the change", Void.class)
+                                .tag("Downloaders")
+                                .errors(
+                                        new ApiDoc.ErrorResponse(
+                                                404, "Downloader not found.", Void.class)));
+        webContainer
+                .documentedRoutes()
+                .get(
+                        "/api/downloaders/{downloaderId}/status",
+                        ctx -> handleDownloaderStatus(ctx, ctx.pathParam("downloaderId")),
+                        Role.USER_READ,
+                        ApiDoc.json("Get downloader status", DownloaderStatusDTO.class)
+                                .errors(
+                                        new ApiDoc.ErrorResponse(
+                                                404, "Unknown downloader ID", false))
+                                .tag("Downloaders"));
+        webContainer
+                .documentedRoutes()
+                .get(
+                        "/api/downloaders/{downloaderId}/torrents",
+                        ctx -> handleDownloaderTorrents(ctx, ctx.pathParam("downloaderId")),
+                        Role.USER_READ,
+                        ApiDoc.list("List torrents in the live peer snapshot", TorrentWrapper.class)
+                                .tag("Downloaders")
+                                .description(
+                                        "Only torrents represented in the live peer snapshot"
+                                            + " appear. Sorted by upload speed then download speed,"
+                                            + " descending.")
+                                .errors(
+                                        new ApiDoc.ErrorResponse(
+                                                404, "Downloader not found.", Void.class)));
+        webContainer
+                .documentedRoutes()
+                .get(
+                        "/api/downloaders/{downloaderId}/torrent/{torrentId}/peers",
+                        ctx ->
+                                handlePeersInTorrentOnDownloader(
+                                        ctx,
+                                        ctx.pathParam("downloaderId"),
+                                        ctx.pathParam("torrentId")),
+                        Role.USER_READ,
+                        ApiDoc.json(
+                                        "List active peers and their rule check results for a"
+                                            + " torrent",
+                                        PopulatedPeerDTO[].class)
+                                .errors(
+                                        new ApiDoc.ErrorResponse(
+                                                404, "Unknown downloader ID", false))
+                                .tag("Downloaders"));
     }
 
     private void handleDownloaderScan(@NotNull Context ctx) {

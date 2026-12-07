@@ -1,5 +1,8 @@
 package com.ghostchu.peerbanhelper.module.impl.rule;
 
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+
 import com.ghostchu.peerbanhelper.Main;
 import com.ghostchu.peerbanhelper.banpipeline.PipelineTask;
 import com.ghostchu.peerbanhelper.bittorrent.peer.Peer;
@@ -56,8 +59,20 @@ public final class ClientNameBlacklist extends AbstractRuleFeatureModule impleme
     @Override
     public void onEnable() {
         reloadConfig();
-        webContainer.routes()
-                .get("/api/modules/" + getConfigName(), this::handleWebAPI, Role.USER_READ);
+        webContainer
+                .documentedRoutes()
+                .get(
+                        "/api/modules/" + getConfigName(),
+                        this::handleWebAPI,
+                        Role.USER_READ,
+                        ApiDoc.json("Read printable client-name-blacklist rules", Object.class)
+                                .tag("Rules")
+                                .payload(
+                                        s ->
+                                                ApiSchemas.object(
+                                                        "clientName",
+                                                        ApiSchemas.array(
+                                                                ApiSchemas.type("string")))));
         Main.getReloadManager().register(this);
     }
 

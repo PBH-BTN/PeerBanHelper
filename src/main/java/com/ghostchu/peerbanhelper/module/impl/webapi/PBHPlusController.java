@@ -1,5 +1,7 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+
 import com.ghostchu.peerbanhelper.Main;
 import com.ghostchu.peerbanhelper.module.AbstractFeatureModule;
 import com.ghostchu.peerbanhelper.module.impl.webapi.body.LicenseDeleteBody;
@@ -74,12 +76,58 @@ public final class PBHPlusController extends AbstractFeatureModule {
 
     @Override
     public void onEnable() {
-        webContainer.routes()
-                .get("/api/pbhplus/status", this::handleStatus, Role.USER_READ)
-                .put("/api/pbhplus/key", this::handleLicensePut, Role.USER_WRITE)
-                .delete("/api/pbhplus/key", this::handleLicenseDelete, Role.USER_WRITE)
-                .get("/api/pbhplus/claimRenewFreeLicenseCaptcha", this::claimRenewFreeLicenseCaptcha, Role.USER_WRITE)
-                .post("/api/pbhplus/renewFreeLicense", this::handleLicenseRenew, Role.USER_WRITE);
+        webContainer
+                .documentedRoutes()
+                .get(
+                        "/api/pbhplus/status",
+                        this::handleStatus,
+                        Role.USER_READ,
+                        ApiDoc.json(
+                                        "Read license status and enabled features",
+                                        PBHPlusStatusDTO.class)
+                                .tag("PBH Plus"))
+                .put(
+                        "/api/pbhplus/key",
+                        this::handleLicensePut,
+                        Role.USER_WRITE,
+                        ApiDoc.json(
+                                        "Install a license key or redeem a license identifier",
+                                        Void.class)
+                                .tag("PBH Plus")
+                                .body(LicensePutRequestBody.class)
+                                .description(
+                                        "Persists accepted keys and reloads licensing. Invalid or"
+                                            + " expired licenses may return HTTP 200 with"
+                                            + " success=false."))
+                .delete(
+                        "/api/pbhplus/key",
+                        this::handleLicenseDelete,
+                        Role.USER_WRITE,
+                        ApiDoc.json("Remove an installed license", String.class).nullablePayload()
+                                .tag("PBH Plus")
+                                .body(LicenseDeleteBody.class))
+                .get(
+                        "/api/pbhplus/claimRenewFreeLicenseCaptcha",
+                        this::claimRenewFreeLicenseCaptcha,
+                        Role.USER_WRITE,
+                        ApiDoc.json("Create a proof-of-work challenge", PowCaptchaData.class)
+                                .tag("PBH Plus")
+                                .description(
+                                        "Challenge expires after one hour. Challenge bytes are"
+                                            + " Base64-encoded."))
+                .post(
+                        "/api/pbhplus/renewFreeLicense",
+                        this::handleLicenseRenew,
+                        Role.USER_WRITE,
+                        ApiDoc.json(
+                                        "Verify proof of work and issue a local free license",
+                                        Void.class)
+                                .tag("PBH Plus")
+                                .body(PowCaptchaBody.class)
+                                .description(
+                                        "captchaNonce is Base64-encoded. Rejected when basic"
+                                            + " features are already licensed; inspect success and"
+                                            + " message."));
     }
 
     private void claimRenewFreeLicenseCaptcha(@NotNull Context context) {

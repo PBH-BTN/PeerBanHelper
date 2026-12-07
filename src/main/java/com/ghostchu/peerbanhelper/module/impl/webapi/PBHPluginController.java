@@ -1,5 +1,8 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+
 import com.ghostchu.peerbanhelper.Main;
 import com.ghostchu.peerbanhelper.configuration.pf4j.PBHSpringPluginManager;
 import com.ghostchu.peerbanhelper.configuration.pf4j.PluginDisplay;
@@ -51,14 +54,61 @@ public class PBHPluginController extends AbstractFeatureModule {
 
     @Override
     public void onEnable() {
-        javalinWebContainer.routes()
-                .get("/api/plugins", this::listPlugins, Role.USER_READ)
-                .get("/api/plugins/{id}/routes/{name}", ctx -> {
-                    if (!pluginManager.handleReadRoute(ctx.pathParam("id"), ctx.pathParam("name"), ctx)) {
-                        ctx.status(404).json(new StdResp(false, null, null));
-                    }
-                }, Role.USER_READ)
-                .post("/api/plugins/operate", this::operatePlugins, Role.USER_WRITE);
+        javalinWebContainer
+                .documentedRoutes()
+                .get(
+                        "/api/plugins",
+                        this::listPlugins,
+                        Role.USER_READ,
+                        ApiDoc.list("List plugins and their lifecycle state", PluginDTO.class)
+                                .tag("Plugins")
+                                .description(
+                                        "Available only when the plugin controller is enabled."))
+                .get(
+                        "/api/plugins/{id}/routes/{name}",
+                        ctx -> {
+                            if (!pluginManager.handleReadRoute(
+                                    ctx.pathParam("id"), ctx.pathParam("name"), ctx)) {
+                                ctx.status(404).json(new StdResp(false, null, null));
+                            }
+                        },
+                        Role.USER_READ,
+                        ApiDoc.raw(
+                                        "Invoke a plugin-defined read route",
+                                        "*/*",
+                                        Object.class)
+                                .tag("Plugins")
+                                .description(
+                                        "Response media type and payload are defined by the"
+                                            + " installed plugin. Consult that plugin's contract;"
+                                            + " the payload here is intentionally unconstrained.")
+                                .errors(
+                                        new ApiDoc.ErrorResponse(
+                                                404, "Plugin route not found.", Void.class)))
+                .post(
+                        "/api/plugins/operate",
+                        this::operatePlugins,
+                        Role.USER_WRITE,
+                        ApiDoc.list(
+                                        "Apply lifecycle operations to installed plugins",
+                                        PluginOperateResultDTO.class)
+                                .tag("Plugins")
+                                .body(
+                                        s ->
+                                                ApiSchemas.required(
+                                                        "action",
+                                                        ApiSchemas.enumeration(
+                                                                "start", "stop", "enable",
+                                                                "disable", "load", "unload",
+                                                                "delete"),
+                                                        "identifiers",
+                                                        ApiSchemas.array(
+                                                                ApiSchemas.type("string"))))
+                                .description(
+                                        "Returns one result per identifier. For load, identifiers"
+                                            + " are installed plugin filenames. delete removes the"
+                                            + " installed plugin. Individual failures are reported"
+                                            + " in each result."));
     }
 
     private void operatePlugins(@NotNull Context context) {

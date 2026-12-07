@@ -1,5 +1,7 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+
 import com.ghostchu.peerbanhelper.BanList;
 import com.ghostchu.peerbanhelper.module.AbstractFeatureModule;
 import com.ghostchu.peerbanhelper.util.IPAddressUtil;
@@ -31,10 +33,44 @@ public final class BlockListController extends AbstractFeatureModule {
 
     @Override
     public void onEnable() {
-        webContainer.routes()
-                .get("/blocklist/ip", this::blocklistIp)
-                .get("/blocklist/p2p-plain-format", this::blocklistP2pPlain, Role.ANYONE)
-                .get("/blocklist/dat-emule", this::blocklistDatEmule, Role.ANYONE);
+        webContainer
+                .documentedRoutes()
+                .get(
+                        "/blocklist/ip",
+                        this::blocklistIp,
+                        ApiDoc.raw(
+                                        "Export one remapped IP prefix per line",
+                                        "text/plain",
+                                        String.class)
+                                .tag("Blocklists")
+                                .description(
+                                        "Public downloader integration. Addresses are remapped and"
+                                            + " deduplicated."))
+                .get(
+                        "/blocklist/p2p-plain-format",
+                        this::blocklistP2pPlain,
+                        Role.ANYONE,
+                        ApiDoc.raw(
+                                        "Export name:start-end blocklist ranges",
+                                        "text/plain",
+                                        String.class)
+                                .tag("Blocklists")
+                                .description(
+                                        "Public downloader integration. Addresses are remapped and"
+                                            + " deduplicated. An empty list returns a loopback"
+                                            + " workaround entry for a Transmission User-Agent."))
+                .get(
+                        "/blocklist/dat-emule",
+                        this::blocklistDatEmule,
+                        Role.ANYONE,
+                        ApiDoc.raw(
+                                        "Export eMule start - end , 000 , description ranges",
+                                        "text/plain",
+                                        String.class)
+                                .tag("Blocklists")
+                                .description(
+                                        "Public downloader integration. Addresses are remapped and"
+                                            + " deduplicated."));
     }
 
     private void blocklistDatEmule(@NotNull Context ctx) {

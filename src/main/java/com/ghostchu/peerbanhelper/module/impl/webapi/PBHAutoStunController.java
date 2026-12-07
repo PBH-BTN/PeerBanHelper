@@ -1,5 +1,12 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
+import com.ghostchu.peerbanhelper.module.impl.webapi.dto.AutoStunConfigDto;
+import com.ghostchu.peerbanhelper.module.impl.webapi.dto.AutoStunConfigForm;
+import com.ghostchu.peerbanhelper.module.impl.webapi.dto.TunnelInfoDTO;
+import com.ghostchu.peerbanhelper.module.impl.webapi.dto.TunnelProxyConnectionDTO;
+import com.ghostchu.peerbanhelper.module.impl.webapi.dto.TunnelsDTO;
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+
 import com.ghostchu.peerbanhelper.ExternalSwitch;
 import com.ghostchu.peerbanhelper.Main;
 import com.ghostchu.peerbanhelper.downloader.Downloader;
@@ -64,14 +71,64 @@ public class PBHAutoStunController extends AbstractFeatureModule {
 
     @Override
     public void onEnable() {
-        javalinWebContainer.routes()
-                .get("/api/autostun/status", this::getModuleStatus, Role.USER_READ)
-                .post("/api/autostun/refreshNatType", this::refreshNatType, Role.USER_WRITE)
-                .post("/api/autostun/restart", this::autoStunRestart, Role.USER_WRITE)
-                .get("/api/autostun/tunnels", this::tunnels, Role.USER_READ)
-                .get("/api/autostun/tunnel/{downloader}/info", this::tunnelInfo, Role.USER_READ)
-                .get("/api/autostun/tunnel/{downloader}/connections", this::tunnelConnections, Role.USER_READ)
-                .put("/api/autostun/config", this::putModuleConfig, Role.USER_WRITE);
+        javalinWebContainer
+                .documentedRoutes()
+                .get(
+                        "/api/autostun/status",
+                        this::getModuleStatus,
+                        Role.USER_READ,
+                        ApiDoc.json(
+                                        "Read AutoSTUN configuration and NAT status",
+                                        AutoStunConfigDto.class)
+                                .tag("AutoSTUN"))
+                .post(
+                        "/api/autostun/refreshNatType",
+                        this::refreshNatType,
+                        Role.USER_WRITE,
+                        ApiDoc.json("Schedule a NAT-type refresh", Void.class).tag("AutoSTUN"))
+                .post(
+                        "/api/autostun/restart",
+                        this::autoStunRestart,
+                        Role.USER_WRITE,
+                        ApiDoc.json("Reload AutoSTUN and restart its tunnels", Void.class)
+                                .tag("AutoSTUN"))
+                .get(
+                        "/api/autostun/tunnels",
+                        this::tunnels,
+                        Role.USER_READ,
+                        ApiDoc.list("List downloader tunnels", TunnelsDTO.class).tag("AutoSTUN"))
+                .get(
+                        "/api/autostun/tunnel/{downloader}/info",
+                        this::tunnelInfo,
+                        Role.USER_READ,
+                        ApiDoc.json("Read a downloader tunnel status", TunnelInfoDTO.class).nullablePayload()
+                                .tag("AutoSTUN")
+                                .description(
+                                        "A missing downloader or tunnel returns HTTP 200 with"
+                                            + " success=false and null data."))
+                .get(
+                        "/api/autostun/tunnel/{downloader}/connections",
+                        this::tunnelConnections,
+                        Role.USER_READ,
+                        ApiDoc.paged(
+                                        "List current tunnel proxy connections",
+                                        TunnelProxyConnectionDTO.class)
+                                .tag("AutoSTUN")
+                                .query(ApiDoc.Query.PAGE)
+                                .description(
+                                        "Sorted by downstream bytes then upstream bytes descending."
+                                            + " Missing resources return HTTP 200 with"
+                                            + " success=false and null data, or an empty list when"
+                                            + " the forwarder is absent."))
+                .put(
+                        "/api/autostun/config",
+                        this::putModuleConfig,
+                        Role.USER_WRITE,
+                        ApiDoc.json(
+                                        "Persist AutoSTUN configuration and restart tunnels",
+                                        Void.class)
+                                .tag("AutoSTUN")
+                                .body(AutoStunConfigForm.class));
     }
 
     @Override

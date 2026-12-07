@@ -41,9 +41,26 @@ public final class PBHLogsController extends AbstractSSEFeatureModule {
 
     @Override
     public void onEnable() {
-        webContainer.routes().get("/api/logs/history", this::handleLogs, Role.USER_WRITE);
-        webContainer.documentedRoutes().sse("/api/logs/live", this::handleLiveConnection, Role.USER_WRITE,
-                ApiDoc.events("Stream buffered and live log entries", WebUILogEntryDTO.class));
+        webContainer
+                .documentedRoutes()
+                .get(
+                        "/api/logs/history",
+                        this::handleLogs,
+                        Role.USER_WRITE,
+                        ApiDoc.list("Read buffered log entries", WebUILogEntryDTO.class)
+                                .tag("Logs and tasks")
+                        .description("SSE message data contains log-entry JSON. Each connection replays the current buffer; Last-Event-ID does not select a resume position."));
+        webContainer
+                .documentedRoutes()
+                .sse(
+                        "/api/logs/live",
+                        this::handleLiveConnection,
+                        Role.USER_WRITE,
+                        ApiDoc.events(
+                                        "Stream buffered and live log entries",
+                                        WebUILogEntryDTO.class)
+                                .tag("Logs and tasks")
+                        .description("SSE message data contains log-entry JSON. Each connection replays the current buffer; Last-Event-ID does not select a resume position."));
         Main.getEventBus().register(this);
     }
 

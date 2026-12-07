@@ -1,5 +1,8 @@
 package com.ghostchu.peerbanhelper.module.impl.rule;
 
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+
 import com.ghostchu.peerbanhelper.Main;
 import com.ghostchu.peerbanhelper.banpipeline.PipelineTask;
 import com.ghostchu.peerbanhelper.bittorrent.peer.Peer;
@@ -69,21 +72,172 @@ public final class IPBlackList extends AbstractRuleFeatureModule implements Relo
     @Override
     public void onEnable() {
         reloadConfig();
-        webContainer.routes()
-                .get("/api/modules/ipblacklist/{ruleType}", this::handleWebAPI, Role.USER_READ)
-                .post("/api/modules/ipblacklist/ip/test", this::handleIPTest, Role.USER_WRITE)
-                .put("/api/modules/ipblacklist/ip", this::handleIPPut, Role.USER_WRITE)
-                .delete("/api/modules/ipblacklist/ip", this::handleIPDelete, Role.USER_WRITE)
-                .put("/api/modules/ipblacklist/port", this::handlePort, Role.USER_WRITE)
-                .delete("/api/modules/ipblacklist/port", this::handlePortDelete, Role.USER_WRITE)
-                .put("/api/modules/ipblacklist/asn", this::handleASN, Role.USER_WRITE)
-                .delete("/api/modules/ipblacklist/asn", this::handleASNDelete, Role.USER_WRITE)
-                .put("/api/modules/ipblacklist/region", this::handleRegion, Role.USER_WRITE)
-                .delete("/api/modules/ipblacklist/region", this::handleRegionDelete, Role.USER_WRITE)
-                .put("/api/modules/ipblacklist/city", this::handleCities, Role.USER_WRITE)
-                .delete("/api/modules/ipblacklist/city", this::handleCitiesDelete, Role.USER_WRITE)
-                .put("/api/modules/ipblacklist/netType", this::handleNetTypePut, Role.USER_WRITE)
-        ;//.patch("/api/modules/ipblacklist/nettype", this::handleNetType, Role.USER_WRITE);
+        webContainer
+                .documentedRoutes()
+                .get(
+                        "/api/modules/ipblacklist/{ruleType}",
+                        this::handleWebAPI,
+                        Role.USER_READ,
+                        ApiDoc.json("Read a local blacklist category", Object.class)
+                                .tag("Rules")
+                                .parameter(
+                                        "ruleType",
+                                        "path",
+                                        true,
+                                        "ruleType",
+                                        s ->
+                                                ApiSchemas.enumeration(
+                                                        "ip", "port", "asn", "region", "city",
+                                                        "netType"))
+                                .payload(
+                                        s ->
+                                                ApiSchemas.object(
+                                                        "ip",
+                                                        ApiSchemas.array(ApiSchemas.type("string")),
+                                                        "port",
+                                                        ApiSchemas.array(
+                                                                ApiSchemas.type("integer")),
+                                                        "asn",
+                                                        ApiSchemas.array(
+                                                                ApiSchemas.type("integer")),
+                                                        "region",
+                                                        ApiSchemas.array(ApiSchemas.type("string")),
+                                                        "city",
+                                                        ApiSchemas.array(ApiSchemas.type("string")),
+                                                        "netType",
+                                                        ApiSchemas.array(
+                                                                ApiSchemas.type("string"))))
+                                .description("Only the property named by ruleType is returned.")
+                                .errors(
+                                        new ApiDoc.ErrorResponse(
+                                                404, "Unknown ruleType.", Void.class)))
+                .post(
+                        "/api/modules/ipblacklist/ip/test",
+                        this::handleIPTest,
+                        Role.USER_WRITE,
+                        ApiDoc.json("Parse an IP or CIDR and inspect its range", Object.class)
+                                .tag("Rules")
+                                .body(s -> ApiSchemas.required("ip", ApiSchemas.type("string")))
+                                .payload(s -> s.schema(UserIPTestResult.class)))
+                .put(
+                        "/api/modules/ipblacklist/ip",
+                        this::handleIPPut,
+                        Role.USER_WRITE,
+                        ApiDoc.json("Add a local ip rule", Void.class)
+                                .tag("Rules")
+                                .body(s -> ApiSchemas.required("ip", ApiSchemas.type("string")))
+                                .status(201)
+                                .description(
+                                        "Persists the rule set and invalidates the matching"
+                                            + " cache."))
+                .delete(
+                        "/api/modules/ipblacklist/ip",
+                        this::handleIPDelete,
+                        Role.USER_WRITE,
+                        ApiDoc.json("Remove a local ip rule", Void.class)
+                                .tag("Rules")
+                                .body(s -> ApiSchemas.required("ip", ApiSchemas.type("string")))
+                                .description(
+                                        "Persists the rule set and invalidates the matching"
+                                            + " cache."))
+                .put(
+                        "/api/modules/ipblacklist/port",
+                        this::handlePort,
+                        Role.USER_WRITE,
+                        ApiDoc.json("Add a local port rule", Void.class)
+                                .tag("Rules")
+                                .body(s -> ApiSchemas.required("port", ApiSchemas.type("integer")))
+                                .status(201)
+                                .description(
+                                        "Persists the rule set and invalidates the matching"
+                                            + " cache."))
+                .delete(
+                        "/api/modules/ipblacklist/port",
+                        this::handlePortDelete,
+                        Role.USER_WRITE,
+                        ApiDoc.json("Remove a local port rule", Void.class)
+                                .tag("Rules")
+                                .body(s -> ApiSchemas.required("port", ApiSchemas.type("integer")))
+                                .description(
+                                        "Persists the rule set and invalidates the matching"
+                                            + " cache."))
+                .put(
+                        "/api/modules/ipblacklist/asn",
+                        this::handleASN,
+                        Role.USER_WRITE,
+                        ApiDoc.json("Add a local asn rule", Void.class)
+                                .tag("Rules")
+                                .body(s -> ApiSchemas.required("asn", ApiSchemas.type("integer")))
+                                .status(201)
+                                .description(
+                                        "Persists the rule set and invalidates the matching"
+                                            + " cache."))
+                .delete(
+                        "/api/modules/ipblacklist/asn",
+                        this::handleASNDelete,
+                        Role.USER_WRITE,
+                        ApiDoc.json("Remove a local asn rule", Void.class)
+                                .tag("Rules")
+                                .body(s -> ApiSchemas.required("asn", ApiSchemas.type("integer")))
+                                .description(
+                                        "Persists the rule set and invalidates the matching"
+                                            + " cache."))
+                .put(
+                        "/api/modules/ipblacklist/region",
+                        this::handleRegion,
+                        Role.USER_WRITE,
+                        ApiDoc.json("Add a local region rule", Void.class)
+                                .tag("Rules")
+                                .body(s -> ApiSchemas.required("region", ApiSchemas.type("string")))
+                                .status(201)
+                                .description(
+                                        "Persists the rule set and invalidates the matching"
+                                            + " cache."))
+                .delete(
+                        "/api/modules/ipblacklist/region",
+                        this::handleRegionDelete,
+                        Role.USER_WRITE,
+                        ApiDoc.json("Remove a local region rule", Void.class)
+                                .tag("Rules")
+                                .body(s -> ApiSchemas.required("region", ApiSchemas.type("string")))
+                                .description(
+                                        "Persists the rule set and invalidates the matching"
+                                            + " cache."))
+                .put(
+                        "/api/modules/ipblacklist/city",
+                        this::handleCities,
+                        Role.USER_WRITE,
+                        ApiDoc.json("Add a local city rule", Void.class)
+                                .tag("Rules")
+                                .body(s -> ApiSchemas.required("city", ApiSchemas.type("string")))
+                                .status(201)
+                                .description(
+                                        "Persists the rule set and invalidates the matching"
+                                            + " cache."))
+                .delete(
+                        "/api/modules/ipblacklist/city",
+                        this::handleCitiesDelete,
+                        Role.USER_WRITE,
+                        ApiDoc.json("Remove a local city rule", Void.class)
+                                .tag("Rules")
+                                .body(s -> ApiSchemas.required("city", ApiSchemas.type("string")))
+                                .description(
+                                        "Persists the rule set and invalidates the matching"
+                                            + " cache."))
+                .put(
+                        "/api/modules/ipblacklist/netType",
+                        this::handleNetTypePut,
+                        Role.USER_WRITE,
+                        ApiDoc.json("Replace blocked network types", Void.class)
+                                .tag("Rules")
+                                .body(String[].class)
+                                .description(
+                                        "Replaces the entire set, persists it and invalidates the"
+                                            + " rule cache. Values include wideband, baseStation,"
+                                            + " governmentAndEnterpriseLine, businessPlatform,"
+                                            + " backboneNetwork, ipPrivateNetwork, internetCafe,"
+                                            + " iot and"
+                                            + " dataCenter.")); // .patch("/api/modules/ipblacklist/nettype", this::handleNetType, Role.USER_WRITE);
         Main.getReloadManager().register(this);
     }
 

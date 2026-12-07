@@ -1,5 +1,8 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.ghostchu.peerbanhelper.DownloaderServer;
 import com.ghostchu.peerbanhelper.databasent.dto.UniversalFieldDateResult;
@@ -54,11 +57,100 @@ public final class PBHMetricsController extends AbstractFeatureModule {
 
     @Override
     public void onEnable() {
-        webContainer.routes()
-                .get("/api/statistic/counter", this::handleBasicCounter, Role.USER_READ)
-                .get("/api/statistic/analysis/field", this::handleHistoryNumberAccess, Role.USER_READ)
-                .get("/api/statistic/analysis/banTrends", this::handleBanTrends, Role.USER_READ)
-                .get("/api/statistic/analysis/date", this::handleHistoryDateAccess, Role.USER_READ);
+        webContainer
+                .documentedRoutes()
+                .get(
+                        "/api/statistic/counter",
+                        this::handleBasicCounter,
+                        Role.USER_READ,
+                        ApiDoc.json("Read scan, ban, traffic and session counters", Object.class)
+                                .tag("Statistics")
+                                .payload(
+                                        s ->
+                                                ApiSchemas.object(
+                                                        "checkCounter",
+                                                        ApiSchemas.type("integer"),
+                                                        "peerBanCounter",
+                                                        ApiSchemas.type("integer"),
+                                                        "peerUnbanCounter",
+                                                        ApiSchemas.type("integer"),
+                                                        "banlistCounter",
+                                                        ApiSchemas.type("integer"),
+                                                        "bannedIpCounter",
+                                                        ApiSchemas.type("integer"),
+                                                        "wastedTraffic",
+                                                        ApiSchemas.type("integer"),
+                                                        "trackedSwarmCount",
+                                                        ApiSchemas.type("integer"),
+                                                        "weeklySessions",
+                                                        ApiSchemas.type("integer"),
+                                                        "peersBlockRate",
+                                                        ApiSchemas.type("number"))))
+                .get(
+                        "/api/statistic/analysis/field",
+                        this::handleHistoryNumberAccess,
+                        Role.USER_READ,
+                        ApiDoc.list(
+                                        "Aggregate a historical ban field",
+                                        UniversalFieldNumResult.class)
+                                .tag("Statistics")
+                                .parameter(
+                                        "type",
+                                        "query",
+                                        true,
+                                        "type",
+                                        s -> ApiSchemas.enumeration("count", "sum"))
+                                .query("field", true, "History field to aggregate.", String.class)
+                                .query(
+                                        "filter",
+                                        false,
+                                        "Minimum fraction of the total; defaults to 0.0.",
+                                        Double.class)
+                                .query(
+                                        "downloader",
+                                        false,
+                                        "Optional downloader identifier.",
+                                        String.class))
+                .get(
+                        "/api/statistic/analysis/banTrends",
+                        this::handleBanTrends,
+                        Role.USER_READ,
+                        ApiDoc.list("Read daily ban counts", SimpleOffsetDateTimeIntKVDTO.class)
+                                .tag("Statistics")
+                                .timeRange()
+                                .query(
+                                        "downloader",
+                                        false,
+                                        "Optional downloader identifier.",
+                                        String.class))
+                .get(
+                        "/api/statistic/analysis/date",
+                        this::handleHistoryDateAccess,
+                        Role.USER_READ,
+                        ApiDoc.list("Aggregate bans by date bucket", UniversalFieldDateResult.class)
+                                .tag("Statistics")
+                                .timeRange()
+                                .parameter(
+                                        "field",
+                                        "query",
+                                        true,
+                                        "field",
+                                        s -> ApiSchemas.enumeration("banAt", "unbanAt"))
+                                .parameter(
+                                        "type",
+                                        "query",
+                                        true,
+                                        "type",
+                                        s ->
+                                                ApiSchemas.enumeration(
+                                                        "year", "month", "day", "hour", "minute",
+                                                        "second"))
+                                .query(
+                                        "filter",
+                                        false,
+                                        "Minimum fraction; defaults to 0.0. Ignored for banAt/day"
+                                            + " fast path.",
+                                        Double.class));
     }
 
     private void handleBanTrends(Context ctx) {

@@ -1,5 +1,8 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+
 import com.ghostchu.peerbanhelper.module.AbstractFeatureModule;
 import com.ghostchu.peerbanhelper.module.impl.webapi.body.EnabledConfigBody;
 import com.ghostchu.peerbanhelper.module.impl.webapi.body.ExperimentPutBody;
@@ -51,12 +54,57 @@ public final class PBHLabController extends AbstractFeatureModule {
 
     @Override
     public void onEnable() {
-        javalinWebContainer.routes()
-                .post("/api/laboratory/config", this::handleConfig, Role.USER_WRITE)
-                .get("/api/laboratory/config", this::handleConfigGet, Role.USER_WRITE)
-                .get("/api/laboratory/experiments", this::handleExperiments, Role.USER_READ)
-                .get("/api/laboratory/isExperimentActivated", this::handleExperimentActivated, Role.USER_READ)
-                .put("/api/laboratory/experiment/{id}", this::handleExperimentSet, Role.USER_WRITE);
+        javalinWebContainer
+                .documentedRoutes()
+                .post(
+                        "/api/laboratory/config",
+                        this::handleConfig,
+                        Role.USER_WRITE,
+                        ApiDoc.json("Set laboratory enablement", Boolean.class)
+                                .tag("Laboratory")
+                                .body(EnabledConfigBody.class))
+                .get(
+                        "/api/laboratory/config",
+                        this::handleConfigGet,
+                        Role.USER_WRITE,
+                        ApiDoc.json("Read laboratory enablement", EnabledConfigBody.class)
+                                .tag("Laboratory"))
+                .get(
+                        "/api/laboratory/experiments",
+                        this::handleExperiments,
+                        Role.USER_READ,
+                        ApiDoc.json("List experiment states and assigned group", Object.class)
+                                .tag("Laboratory")
+                                .payload(
+                                        s ->
+                                                ApiSchemas.object(
+                                                        "experiments",
+                                                        ApiSchemas.array(
+                                                                s.schema(
+                                                                        ExperimentRecordDTO.class)),
+                                                        "mygroup",
+                                                        ApiSchemas.type("integer"),
+                                                        "labEnabled",
+                                                        ApiSchemas.type("boolean"))))
+                .get(
+                        "/api/laboratory/isExperimentActivated",
+                        this::handleExperimentActivated,
+                        Role.USER_READ,
+                        ApiDoc.json("Read an experiment activation state", Boolean.class).nullablePayload()
+                                .tag("Laboratory")
+                                .query("id", true, "Experiment identifier.", String.class)
+                                .description(
+                                        "Unknown identifiers return success=false and null data."))
+                .put(
+                        "/api/laboratory/experiment/{id}",
+                        this::handleExperimentSet,
+                        Role.USER_WRITE,
+                        ApiDoc.json("Override an experiment activation state", String.class)
+                                .tag("Laboratory")
+                                .body(ExperimentPutBody.class)
+                                .description(
+                                        "status is a string: true or false forces the state; any"
+                                            + " other value restores the assigned default."));
     }
 
     private void handleConfigGet(Context context) {

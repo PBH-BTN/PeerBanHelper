@@ -1,5 +1,10 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
+import com.ghostchu.peerbanhelper.databasent.dto.ClientAnalyseResult;
+import com.ghostchu.peerbanhelper.module.impl.webapi.dto.PeerConnectionMetricsDTO;
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.ghostchu.peerbanhelper.bittorrent.peer.PeerFlag;
 import com.ghostchu.peerbanhelper.databasent.dto.TrafficDataComputed;
@@ -76,15 +81,152 @@ public final class PBHChartController extends AbstractFeatureModule {
 
     @Override
     public void onEnable() {
-        webContainer.routes()
-                .get("/api/chart/geoIpInfo", this::handleGeoIP, Role.USER_READ, Role.PBH_PLUS)
-                .get("/api/chart/trend", this::handlePeerTrends, Role.USER_READ, Role.PBH_PLUS)
-                .get("/api/chart/traffic", this::handleTrafficClassic, Role.USER_READ, Role.PBH_PLUS)
-                .get("/api/chart/sessionBetween", this::handleSessionBetween, Role.USER_READ, Role.PBH_PLUS)
-                .get("/api/chart/sessionDayBucket", this::handleSessionDayBucket, Role.USER_READ, Role.PBH_PLUS)
-                .get("/api/chart/sessionAnalyse", this::handleSessionAnalyse, Role.USER_READ, Role.PBH_PLUS)
-                .get("/api/chart/clientAnalyse", this::handleClientAnalyse, Role.USER_READ, Role.PBH_PLUS)
-        ;
+        webContainer
+                .documentedRoutes()
+                .get(
+                        "/api/chart/geoIpInfo",
+                        this::handleGeoIP,
+                        ApiDoc.json("Aggregate peer geography and ISP counts", Object.class)
+                                .tag("Charts")
+                                .timeRange()
+                                .query(
+                                        "downloader",
+                                        false,
+                                        "Optional downloader identifier.",
+                                        String.class)
+                                .query(
+                                        "bannedOnly",
+                                        false,
+                                        "Only include banned peers; defaults to false.",
+                                        Boolean.class)
+                                .payload(
+                                        s ->
+                                                ApiSchemas.object(
+                                                        "isp",
+                                                        ApiSchemas.array(
+                                                                s.schema(
+                                                                        SimpleStringIntKVDTO
+                                                                                .class)),
+                                                        "province",
+                                                        ApiSchemas.array(
+                                                                s.schema(
+                                                                        SimpleStringIntKVDTO
+                                                                                .class)),
+                                                        "region",
+                                                        ApiSchemas.array(
+                                                                s.schema(
+                                                                        SimpleStringIntKVDTO
+                                                                                .class)),
+                                                        "city",
+                                                        ApiSchemas.array(
+                                                                s.schema(
+                                                                        SimpleStringIntKVDTO
+                                                                                .class))))
+                                .description(
+                                        "Returns success=false and null data if the IP database is"
+                                            + " unavailable.").nullablePayload(),
+                        Role.USER_READ,
+                        Role.PBH_PLUS)
+                .get(
+                        "/api/chart/trend",
+                        this::handlePeerTrends,
+                        ApiDoc.json("Read daily connected and banned peer trends", Object.class)
+                                .tag("Charts")
+                                .timeRange()
+                                .query(
+                                        "downloader",
+                                        false,
+                                        "Optional downloader identifier.",
+                                        String.class)
+                                .payload(
+                                        s ->
+                                                ApiSchemas.object(
+                                                        "connectedPeersTrend",
+                                                        ApiSchemas.array(
+                                                                s.schema(
+                                                                        SimpleOffsetDateTimeIntKVDTO
+                                                                                .class)),
+                                                        "bannedPeersTrend",
+                                                        ApiSchemas.array(
+                                                                s.schema(
+                                                                        SimpleOffsetDateTimeIntKVDTO
+                                                                                .class)))),
+                        Role.USER_READ,
+                        Role.PBH_PLUS)
+                .get(
+                        "/api/chart/traffic",
+                        this::handleTrafficClassic,
+                        ApiDoc.list(
+                                        "Read daily uploaded and downloaded traffic",
+                                        TrafficDataComputed.class)
+                                .tag("Charts")
+                                .timeRange()
+                                .query(
+                                        "downloader",
+                                        false,
+                                        "Optional downloader identifier.",
+                                        String.class),
+                        Role.USER_READ,
+                        Role.PBH_PLUS)
+                .get(
+                        "/api/chart/sessionBetween",
+                        this::handleSessionBetween,
+                        ApiDoc.json("Count sessions overlapping a time range", Long.class)
+                                .tag("Charts")
+                                .timeRange()
+                                .query(
+                                        "downloader",
+                                        false,
+                                        "Optional downloader identifier.",
+                                        String.class),
+                        Role.USER_READ,
+                        Role.PBH_PLUS)
+                .get(
+                        "/api/chart/sessionDayBucket",
+                        this::handleSessionDayBucket,
+                        ApiDoc.list(
+                                        "Read daily total and incoming session counts",
+                                        PBHChartController.SessionDayBucketDTO.class)
+                                .tag("Charts")
+                                .timeRange()
+                                .query(
+                                        "downloader",
+                                        false,
+                                        "Optional downloader identifier.",
+                                        String.class),
+                        Role.USER_READ,
+                        Role.PBH_PLUS)
+                .get(
+                        "/api/chart/sessionAnalyse",
+                        this::handleSessionAnalyse,
+                        ApiDoc.list(
+                                        "Read connection metrics over time",
+                                        PeerConnectionMetricsDTO.class)
+                                .tag("Charts")
+                                .timeRange()
+                                .query(
+                                        "downloader",
+                                        false,
+                                        "Optional downloader identifier.",
+                                        String.class),
+                        Role.USER_READ,
+                        Role.PBH_PLUS)
+                .get(
+                        "/api/chart/clientAnalyse",
+                        this::handleClientAnalyse,
+                        ApiDoc.paged(
+                                        "Aggregate client traffic and connections",
+                                        ClientAnalyseResult.class)
+                                .tag("Charts")
+                                .query(ApiDoc.Query.PAGE, ApiDoc.Query.ORDER_BY)
+                                .timeRange()
+                                .query(
+                                        "downloader",
+                                        false,
+                                        "Optional downloader identifier.",
+                                        String.class),
+                        Role.USER_READ,
+                        Role.PBH_PLUS);
     }
 
     private void handleClientAnalyse(@NotNull Context ctx) {

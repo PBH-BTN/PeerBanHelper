@@ -1,8 +1,12 @@
 package com.ghostchu.peerbanhelper.web.openapi;
 
+import static com.ghostchu.peerbanhelper.web.openapi.SchemaGenerator.object;
+import static com.ghostchu.peerbanhelper.web.openapi.SchemaGenerator.type;
+
 import com.ghostchu.peerbanhelper.web.Role;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+
 import io.javalin.router.Endpoint;
 import io.javalin.router.ParsedEndpoint;
 import io.javalin.security.Roles;
@@ -14,9 +18,6 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-import static com.ghostchu.peerbanhelper.web.openapi.SchemaGenerator.object;
-import static com.ghostchu.peerbanhelper.web.openapi.SchemaGenerator.type;
-
 public final class OpenApiDocument {
     private static final Pattern PATH_PARAMETER = Pattern.compile("\\{([^}]+)}");
 
@@ -25,26 +26,53 @@ public final class OpenApiDocument {
     public static JsonObject generate(List<ParsedEndpoint> endpoints) {
         var schemas = new SchemaGenerator();
         var paths = new JsonObject();
-        endpoints.stream().map(parsed -> parsed.endpoint)
+        endpoints.stream()
+                .map(parsed -> parsed.endpoint)
                 .filter(endpoint -> endpoint.metadata(ApiDoc.class) != null)
-                .sorted(Comparator.comparing((Endpoint endpoint) -> endpoint.path)
-                        .thenComparing(endpoint -> endpoint.method.name()))
-                .forEach(endpoint -> {
-                    var doc = endpoint.metadata(ApiDoc.class);
-                    var roles = endpoint.metadata(Roles.class);
-                    if (!paths.has(endpoint.path)) {
-                        paths.add(endpoint.path, new JsonObject());
-                    }
-                    paths.getAsJsonObject(endpoint.path).add(endpoint.method.name().toLowerCase(Locale.ROOT),
-                            operation(endpoint.path, doc, roles == null ? Set.of() : roles.getRoles(), schemas));
-                });
+                .sorted(
+                        Comparator.comparing((Endpoint endpoint) -> endpoint.path)
+                                .thenComparing(endpoint -> endpoint.method.name()))
+                .forEach(
+                        endpoint -> {
+                            var doc = endpoint.metadata(ApiDoc.class);
+                            var roles = endpoint.metadata(Roles.class);
+                            if (!paths.has(endpoint.path)) {
+                                paths.add(endpoint.path, new JsonObject());
+                            }
+                            var operation =
+                                    operation(
+                                            endpoint.path,
+                                            doc,
+                                            roles == null ? Set.of() : roles.getRoles(),
+                                            schemas);
+                            operation.addProperty(
+                                    "operationId",
+                                    endpoint.method.name().toLowerCase(Locale.ROOT)
+                                            + "_"
+                                            + endpoint.path
+                                                    .replaceAll("[^a-zA-Z0-9]+", "_")
+                                                    .replaceAll("^_|_$", ""));
+                            paths.getAsJsonObject(endpoint.path)
+                                    .add(
+                                            endpoint.method.name().toLowerCase(Locale.ROOT),
+                                            operation);
+                        });
 
         var document = new JsonObject();
         document.addProperty("openapi", "3.1.0");
         var info = new JsonObject();
         info.addProperty("title", "PeerBanHelper API");
         info.addProperty("version", "1");
-        info.addProperty("description", "HTTP operations with OpenAPI metadata registered in this instance.");
+        info.addProperty(
+                "description",
+                "External integrations and internal WebUI APIs registered in this instance."
+                    + " Disabled or unavailable modules are omitted. Internal APIs may change"
+                    + " between releases. JSON responses normally use {success, message, data};"
+                    + " HTTP 200 does not imply success=true. Timestamps are Unix milliseconds"
+                    + " unless stated otherwise. Send a non-empty User-Agent. Authentication"
+                    + " accepts a Bearer token, token query parameter, or authenticated JSESSIONID"
+                    + " cookie. An Authorization header takes precedence over the token query"
+                    + " parameter.");
         document.add("info", info);
         document.add("paths", paths);
         var components = new JsonObject();
@@ -55,43 +83,89 @@ public final class OpenApiDocument {
         return document;
     }
 
-    private static JsonObject operation(String path, ApiDoc doc, Set<RouteRole> roles, SchemaGenerator schemas) {
+    private static JsonObject operation(
+            String path, ApiDoc doc, Set<RouteRole> roles, SchemaGenerator schemas) {
         var operation = new JsonObject();
         operation.addProperty("summary", doc.summary());
+        if (doc.options().tag() != null)
+            operation.add("tags", SchemaGenerator.strings(doc.options().tag()));
+        if (doc.options().description() != null)
+            operation.addProperty("description", doc.options().description());
         if (doc.bodySchema() != null) {
             var body = new JsonObject();
             body.addProperty("required", true);
-            body.add("content", content("application/json", doc.bodySchema().render(schemas)));
+            body.add(
+                    "content",
+                    content(doc.options().requestMediaType(), doc.bodySchema().render(schemas)));
             operation.add("requestBody", body);
         }
         var parameters = new JsonArray();
         var pathParameters = PATH_PARAMETER.matcher(path);
         while (pathParameters.find()) {
             String name = pathParameters.group(1);
-            parameters.add(parameter(name, "path", true, "Identifier for " + name + ".", type("string")));
+            parameters.add(
+                    parameter(name, "path", true, "Identifier for " + name + ".", type("string")));
         }
         if (doc.query().contains(ApiDoc.Query.PAGE)) {
             var page = integerWithDefault(1);
             var pageSize = integerWithDefault(10);
             parameters.add(parameter("page", "query", false, "Page number, starting at 1.", page));
-            parameters.add(parameter("pageSize", "query", false, "Number of results per page.", pageSize));
+            parameters.add(
+                    parameter("pageSize", "query", false, "Number of results per page.", pageSize));
         }
         if (doc.query().contains(ApiDoc.Query.BAN_FILTERS)) {
-            parameters.add(parameter("search", "query", false,
-                    "Case-insensitive substring of the banned address or ban metadata.", type("string")));
+            parameters.add(
+                    parameter(
+                            "search",
+                            "query",
+                            false,
+                            "Case-insensitive substring of the banned address or ban metadata.",
+                            type("string")));
             var ignoreDisconnect = type("boolean");
             ignoreDisconnect.addProperty("default", true);
-            parameters.add(parameter("ignoreBanForDisconnect", "query", false,
-                    "Exclude disconnect-only bans. Bans marked hidden are always excluded.", ignoreDisconnect));
+            parameters.add(
+                    parameter(
+                            "ignoreBanForDisconnect",
+                            "query",
+                            false,
+                            "Exclude disconnect-only bans. Bans marked hidden are always excluded.",
+                            ignoreDisconnect));
         }
         if (doc.query().contains(ApiDoc.Query.ORDER_BY)) {
             var orderBy = type("array");
             orderBy.add("items", type("string"));
-            var parameter = parameter("orderBy", "query", false,
-                    "Repeat to sort by multiple fields. Use field|desc for descending order.", orderBy);
+            var parameter =
+                    parameter(
+                            "orderBy",
+                            "query",
+                            false,
+                            "Repeat to sort by multiple fields. Use field|desc for descending"
+                                + " order.",
+                            orderBy);
             parameter.addProperty("style", "form");
             parameter.addProperty("explode", true);
             parameters.add(parameter);
+        }
+        for (var custom : doc.options().parameters()) {
+            parameters
+                    .asList()
+                    .removeIf(
+                            value ->
+                                    value.getAsJsonObject()
+                                                    .get("name")
+                                                    .getAsString()
+                                                    .equals(custom.name())
+                                            && value.getAsJsonObject()
+                                                    .get("in")
+                                                    .getAsString()
+                                                    .equals(custom.in()));
+            parameters.add(
+                    parameter(
+                            custom.name(),
+                            custom.in(),
+                            custom.required(),
+                            custom.description(),
+                            custom.schema().render(schemas)));
         }
         if (!parameters.isEmpty()) {
             operation.add("parameters", parameters);
@@ -99,9 +173,28 @@ public final class OpenApiDocument {
 
         var responses = new JsonObject();
         responses.add(Integer.toString(doc.status()), success(doc, schemas));
-        doc.errors().forEach(error -> responses.add(Integer.toString(error.status()), error.payloadType() == null
-                ? response(error.description(), null, null)
-                : response(error.description(), "application/json", stdResp(schemas.schema(error.payloadType())))));
+        if (doc.options().jsonStringAlternative()) {
+            responses
+                    .getAsJsonObject(Integer.toString(doc.status()))
+                    .getAsJsonObject("content")
+                    .add(
+                            "application/json",
+                            content("application/json", stdResp(type("string")))
+                                    .get("application/json"));
+        }
+        doc.errors()
+                .forEach(
+                        error ->
+                                responses.add(
+                                        Integer.toString(error.status()),
+                                        error.payloadType() == null
+                                                ? response(error.description(), null, null)
+                                                : response(
+                                                        error.description(),
+                                                        "application/json",
+                                                        stdResp(
+                                                                schemas.schema(
+                                                                        error.payloadType())))));
         if (!responses.has("500")) {
             responses.add("500", reference("InternalError"));
         }
@@ -113,9 +206,9 @@ public final class OpenApiDocument {
                 security.add(requirement);
             }
             operation.add("security", security);
-            responses.add("303", reference("NeedsInitialization"));
-            responses.add("403", reference("LoginRequired"));
-            responses.add("429", reference("TooManyLoginAttempts"));
+            if (!responses.has("303")) responses.add("303", reference("NeedsInitialization"));
+            if (!responses.has("403")) responses.add("403", reference("LoginRequired"));
+            if (!responses.has("429")) responses.add("429", reference("TooManyLoginAttempts"));
             if (roles.contains(Role.PBH_PLUS)) {
                 responses.add("402", reference("LicenseRequired"));
             }
@@ -135,7 +228,8 @@ public final class OpenApiDocument {
             return;
         }
         var existing = responses.getAsJsonObject("400");
-        existing.addProperty("description", existing.get("description").getAsString() + " " + description);
+        existing.addProperty(
+                "description", existing.get("description").getAsString() + " " + description);
         if (!existing.has("content")) {
             existing.add("content", content("application/json", demoSchema));
             return;
@@ -152,12 +246,30 @@ public final class OpenApiDocument {
     }
 
     private static JsonObject success(ApiDoc doc, SchemaGenerator schemas) {
+        var payload =
+                doc.options().responseSchema() == null
+                        ? schemas.schema(doc.responseType())
+                        : doc.options().responseSchema().render(schemas);
         return switch (doc.responseKind()) {
-            case STD_RESP -> response(doc.summary(), doc.mediaType(), stdResp(schemas.schema(doc.responseType())));
+            case STD_RESP -> response(doc.summary(), doc.mediaType(), stdResp(payload));
+            case RAW -> response(doc.summary(), doc.mediaType(), payload);
+            case EMPTY -> {
+                var response = response(doc.summary(), null, null);
+                if (doc.status() >= 300 && doc.status() < 400) {
+                    addHeader(response, "Location", "Redirect destination URL.");
+                }
+                yield response;
+            }
             case EVENTS -> {
-                var response = response(doc.summary(), doc.mediaType(),
-                        described(type("string"), "Server-sent events with JSON in each data field."));
-                response.getAsJsonObject("content").getAsJsonObject(doc.mediaType())
+                var response =
+                        response(
+                                doc.summary(),
+                                doc.mediaType(),
+                                described(
+                                        type("string"),
+                                        "Server-sent events with JSON in each data field."));
+                response.getAsJsonObject("content")
+                        .getAsJsonObject(doc.mediaType())
                         .add("x-sse-data-schema", schemas.schema(doc.responseType()));
                 yield response;
             }
@@ -189,15 +301,28 @@ public final class OpenApiDocument {
     private static JsonObject commonResponses() {
         var responses = new JsonObject();
         var initProperties = new JsonObject();
-        initProperties.add("location", described(type("string"), "Path to the initialization page."));
-        var initialization = response("PeerBanHelper needs initialization.", "application/json",
-                stdResp(object(initProperties, "location")));
+        initProperties.add(
+                "location", described(type("string"), "Path to the initialization page."));
+        var initialization =
+                response(
+                        "PeerBanHelper needs initialization.",
+                        "application/json",
+                        stdResp(object(initProperties, "location")));
         addHeader(initialization, "Location", "Path to the initialization page.");
         responses.add("NeedsInitialization", initialization);
-        responses.add("LoginRequired", response("Login required.", "application/json", stdResp(type("null"))));
-        responses.add("TooManyLoginAttempts", response("Too many login attempts.", "application/json", stdResp(type("null"))));
-        responses.add("LicenseRequired", response("PBH Plus license required.", "application/json", stdResp(type("string"))));
-        responses.add("InternalError", response("Internal server error.", "application/json", stdResp(type("null"))));
+        responses.add(
+                "LoginRequired",
+                response("Login required.", "application/json", stdResp(type("null"))));
+        responses.add(
+                "TooManyLoginAttempts",
+                response("Too many login attempts.", "application/json", stdResp(type("null"))));
+        responses.add(
+                "LicenseRequired",
+                response(
+                        "PBH Plus license required.", "application/json", stdResp(type("string"))));
+        responses.add(
+                "InternalError",
+                response("Internal server error.", "application/json", stdResp(type("null"))));
         return responses;
     }
 
@@ -214,7 +339,8 @@ public final class OpenApiDocument {
         return schema;
     }
 
-    private static JsonObject parameter(String name, String in, boolean required, String description, JsonObject schema) {
+    private static JsonObject parameter(
+            String name, String in, boolean required, String description, JsonObject schema) {
         var parameter = new JsonObject();
         parameter.addProperty("name", name);
         parameter.addProperty("in", in);

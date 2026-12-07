@@ -1,5 +1,9 @@
 package com.ghostchu.peerbanhelper.module.impl.monitor;
 
+import com.ghostchu.peerbanhelper.databasent.table.tmp.TrackedSwarmEntity;
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.ghostchu.peerbanhelper.Main;
 import com.ghostchu.peerbanhelper.banpipeline.PipelineTask;
@@ -74,12 +78,37 @@ public final class SwarmTrackingModule extends AbstractFeatureModule implements 
     @Override
     public void onEnable() {
         Main.getEventBus().register(this);
-        javalinWebContainer.routes()
-                .get("/api/modules/swarm-tracking", this::handleWebAPI, Role.USER_READ);
-        javalinWebContainer.routes()
-                .get("/api/modules/swarm-tracking/details", this::handleDetails, Role.USER_READ);
+        javalinWebContainer
+                .documentedRoutes()
+                .get(
+                        "/api/modules/swarm-tracking",
+                        this::handleWebAPI,
+                        Role.USER_READ,
+                        ApiDoc.raw("Read tracked swarm size", "application/json", Object.class)
+                                .tag("Monitoring")
+                                .payload(
+                                        s ->
+                                                ApiSchemas.object(
+                                                        "trackedSwarmSize",
+                                                        ApiSchemas.type("integer")))
+                                .description(
+                                        "This endpoint returns a bare JSON object, without the"
+                                            + " StdResp envelope."));
+        javalinWebContainer
+                .documentedRoutes()
+                .get(
+                        "/api/modules/swarm-tracking/details",
+                        this::handleDetails,
+                        Role.USER_READ,
+                        ApiDoc.paged("Read tracked swarm records", TrackedSwarmEntity.class)
+                                .tag("Monitoring")
+                                .query(ApiDoc.Query.PAGE, ApiDoc.Query.ORDER_BY));
         trackedSwarmDao.resetTable();
-        registerScheduledTask(trackedSwarmDao::flushAll, 0, getConfig().getLong("data-flush-interval"), TimeUnit.MILLISECONDS);
+        registerScheduledTask(
+                trackedSwarmDao::flushAll,
+                0,
+                getConfig().getLong("data-flush-interval"),
+                TimeUnit.MILLISECONDS);
     }
 
     private void handleDetails(@NotNull Context context) {

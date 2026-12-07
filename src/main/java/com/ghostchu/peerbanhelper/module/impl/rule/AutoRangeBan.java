@@ -1,5 +1,8 @@
 package com.ghostchu.peerbanhelper.module.impl.rule;
 
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+
 import com.ghostchu.peerbanhelper.BanList;
 import com.ghostchu.peerbanhelper.DownloaderServer;
 import com.ghostchu.peerbanhelper.Main;
@@ -63,8 +66,21 @@ public final class AutoRangeBan extends AbstractRuleFeatureModule implements Rel
     @Override
     public void onEnable() {
         reloadConfig();
-        webContainer.routes()
-                .get("/api/modules/" + getConfigName(), this::handleWebAPI, Role.USER_READ);
+        webContainer
+                .documentedRoutes()
+                .get(
+                        "/api/modules/" + getConfigName(),
+                        this::handleWebAPI,
+                        Role.USER_READ,
+                        ApiDoc.json("Read automatic range-ban prefix lengths", Object.class)
+                                .tag("Rules")
+                                .payload(
+                                        s ->
+                                                ApiSchemas.object(
+                                                        "ipv4-prefix",
+                                                        ApiSchemas.type("integer"),
+                                                        "ipv6-prefix",
+                                                        ApiSchemas.type("integer"))));
         Main.getReloadManager().register(this);
     }
 

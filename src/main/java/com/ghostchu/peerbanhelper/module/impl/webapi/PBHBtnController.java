@@ -1,5 +1,8 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+
 import com.ghostchu.peerbanhelper.Main;
 import com.ghostchu.peerbanhelper.btn.BtnNetwork;
 import com.ghostchu.peerbanhelper.btn.ability.BtnAbility;
@@ -55,8 +58,52 @@ public class PBHBtnController extends AbstractFeatureModule {
 
     @Override
     public void onEnable() {
-        javalinWebContainer.routes()
-                .get("/api/modules/btn", this::status, Role.USER_READ);
+        javalinWebContainer
+                .documentedRoutes()
+                .get(
+                        "/api/modules/btn",
+                        this::status,
+                        Role.USER_READ,
+                        ApiDoc.json("Read BTN configuration and negotiated abilities", Object.class)
+                                .tag("BTN")
+                                .payload(
+                                        s ->
+                                                ApiSchemas.object(
+                                                        "enabled",
+                                                        ApiSchemas.type("boolean"),
+                                                        "configSuccess",
+                                                        ApiSchemas.type("boolean"),
+                                                        "configResult",
+                                                        ApiSchemas.nullable(
+                                                                ApiSchemas.type("string")),
+                                                        "abilities",
+                                                        ApiSchemas.array(
+                                                                ApiSchemas.object(
+                                                                        "name",
+                                                                        ApiSchemas.type("string"),
+                                                                        "displayName",
+                                                                        ApiSchemas.type("string"),
+                                                                        "description",
+                                                                        ApiSchemas.type("string"),
+                                                                        "lastSuccess",
+                                                                        ApiSchemas.type("boolean"),
+                                                                        "lastMessage",
+                                                                        ApiSchemas.nullable(
+                                                                                ApiSchemas.type(
+                                                                                        "string")),
+                                                                        "lastUpdateAt",
+                                                                        ApiSchemas.type(
+                                                                                "integer"))),
+                                                        "appId",
+                                                        ApiSchemas.type("string"),
+                                                        "appSecret",
+                                                        ApiSchemas.described(
+                                                                ApiSchemas.type("string"),
+                                                                "Masked secret."),
+                                                        "configUrl",
+                                                        ApiSchemas.type("string")))
+                                .description(
+                                        "Unavailable BTN returns success=false with null data.").nullablePayload());
         Main.getEventBus().register(this);
     }
 

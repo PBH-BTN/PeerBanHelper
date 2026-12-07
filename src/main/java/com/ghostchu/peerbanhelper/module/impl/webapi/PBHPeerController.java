@@ -1,5 +1,9 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+import com.google.gson.JsonObject;
+
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.ghostchu.peerbanhelper.btn.BtnNetwork;
 import com.ghostchu.peerbanhelper.btn.ability.impl.BtnAbilityIpQuery;
@@ -100,19 +104,279 @@ public final class PBHPeerController extends AbstractFeatureModule {
 
     @Override
     public void onEnable() {
-        javalinWebContainer.routes()
-                .get("/api/peer/btnLookup", this::handleBtnLookup, Role.USER_READ)
-                .get("/api/peer/btnComments", this::handleBtnComments, Role.USER_READ)
-                .post("/api/peer/btnComments", this::handleBtnCreateComment, Role.USER_WRITE)
-                .put("/api/peer/btnComments/{id}", this::handleBtnUpdateComment, Role.USER_WRITE)
-                .delete("/api/peer/btnComments/{id}", this::handleBtnDeleteComment, Role.USER_WRITE)
-                .post("/api/peer/btnCommentCounts", this::handleBtnCommentCounts, Role.USER_READ)
-                .get("/api/peer/info/{ip}", this::handleInfo, Role.USER_READ)
-                .get("/api/peer/accessHistory/{ip}", this::handleAccessHistory, Role.USER_READ, Role.PBH_PLUS)
-                .get("/api/peer/banHistory/{ip}", this::handleBanHistory, Role.USER_READ, Role.PBH_PLUS)
-                .get("/api/peer/btnQuery/{ip}", this::handleBtnQuery, Role.USER_READ)
-                .get("/api/peer/btnQueryIframe/{ip}", this::handleBtnQueryIFrame, Role.USER_READ);
-
+        javalinWebContainer
+                .documentedRoutes()
+                .get(
+                        "/api/peer/btnLookup",
+                        this::handleBtnLookup,
+                        Role.USER_READ,
+                        ApiDoc.json("Look up an IP or CIDR through BTN", JsonObject.class)
+                                .tag("BTN")
+                                .query(
+                                        "query",
+                                        true,
+                                        "IP address or CIDR; nonblank, at most 128 characters.",
+                                        String.class)
+                                .errors(
+                                        new ApiDoc.ErrorResponse(
+                                                400,
+                                                "Invalid request or upstream validation failure.",
+                                                Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                409, "Upstream revision conflict.", Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                422,
+                                                "Upstream authorization failure or item not found.",
+                                                Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                429,
+                                                "Upstream rate limit or a batch request is already"
+                                                    + " in progress.",
+                                                Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                501,
+                                                "BTN ability or endpoint not configured.",
+                                                Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                502,
+                                                "BTN network or upstream server failure.",
+                                                Void.class))
+                                .description(
+                                        "The data object is supplied by the negotiated BTN service;"
+                                            + " its fields may evolve independently."))
+                .get(
+                        "/api/peer/btnComments",
+                        this::handleBtnComments,
+                        Role.USER_READ,
+                        ApiDoc.json("List BTN comments for a scope", JsonObject.class)
+                                .tag("BTN")
+                                .query(
+                                        "scope",
+                                        true,
+                                        "IP address or CIDR scope; nonblank, at most 128"
+                                            + " characters.",
+                                        String.class)
+                                .query(
+                                        "page",
+                                        false,
+                                        "Page number; defaults to 1 and is clamped to at least 1.",
+                                        Integer.class)
+                                .query(
+                                        "pageSize",
+                                        false,
+                                        "Defaults to 5; upstream size is clamped to 1..50.",
+                                        Integer.class)
+                                .errors(
+                                        new ApiDoc.ErrorResponse(
+                                                400,
+                                                "Invalid request or upstream validation failure.",
+                                                Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                409, "Upstream revision conflict.", Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                422,
+                                                "Upstream authorization failure or item not found.",
+                                                Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                429,
+                                                "Upstream rate limit or a batch request is already"
+                                                    + " in progress.",
+                                                Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                501,
+                                                "BTN ability or endpoint not configured.",
+                                                Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                502,
+                                                "BTN network or upstream server failure.",
+                                                Void.class))
+                                .description(
+                                        "The paginated data object is supplied by BTN and is not a"
+                                            + " PBHPage."))
+                .post(
+                        "/api/peer/btnComments",
+                        this::handleBtnCreateComment,
+                        Role.USER_WRITE,
+                        ApiDoc.json("Create a BTN comment", JsonObject.class)
+                                .tag("BTN")
+                                .body(BtnAbilityIpQuery.CreateComment.class)
+                                .errors(
+                                        new ApiDoc.ErrorResponse(
+                                                400,
+                                                "Invalid request or upstream validation failure.",
+                                                Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                409, "Upstream revision conflict.", Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                422,
+                                                "Upstream authorization failure or item not found.",
+                                                Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                429,
+                                                "Upstream rate limit or a batch request is already"
+                                                    + " in progress.",
+                                                Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                501,
+                                                "BTN ability or endpoint not configured.",
+                                                Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                502,
+                                                "BTN network or upstream server failure.",
+                                                Void.class)))
+                .put(
+                        "/api/peer/btnComments/{id}",
+                        this::handleBtnUpdateComment,
+                        Role.USER_WRITE,
+                        ApiDoc.json("Update a BTN comment", JsonObject.class)
+                                .tag("BTN")
+                                .body(BtnAbilityIpQuery.UpdateComment.class)
+                                .errors(
+                                        new ApiDoc.ErrorResponse(
+                                                400,
+                                                "Invalid request or upstream validation failure.",
+                                                Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                409, "Upstream revision conflict.", Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                422,
+                                                "Upstream authorization failure or item not found.",
+                                                Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                429,
+                                                "Upstream rate limit or a batch request is already"
+                                                    + " in progress.",
+                                                Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                501,
+                                                "BTN ability or endpoint not configured.",
+                                                Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                502,
+                                                "BTN network or upstream server failure.",
+                                                Void.class)))
+                .delete(
+                        "/api/peer/btnComments/{id}",
+                        this::handleBtnDeleteComment,
+                        Role.USER_WRITE,
+                        ApiDoc.json("Delete a BTN comment", Void.class)
+                                .tag("BTN")
+                                .errors(
+                                        new ApiDoc.ErrorResponse(
+                                                400,
+                                                "Invalid request or upstream validation failure.",
+                                                Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                409, "Upstream revision conflict.", Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                422,
+                                                "Upstream authorization failure or item not found.",
+                                                Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                429,
+                                                "Upstream rate limit or a batch request is already"
+                                                    + " in progress.",
+                                                Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                501,
+                                                "BTN ability or endpoint not configured.",
+                                                Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                502,
+                                                "BTN network or upstream server failure.",
+                                                Void.class)))
+                .post(
+                        "/api/peer/btnCommentCounts",
+                        this::handleBtnCommentCounts,
+                        Role.USER_READ,
+                        ApiDoc.json("Get BTN comment counts for IP addresses", Object.class)
+                                .tag("BTN")
+                                .body(
+                                        s -> {
+                                            var schema = ApiSchemas.array(s.schema(String.class));
+                                            schema.addProperty("minItems", 1);
+                                            schema.addProperty("maxItems", 50);
+                                            return schema;
+                                        })
+                                .payload(
+                                        s ->
+                                                ApiSchemas.map(
+                                                        ApiSchemas.nullable(s.schema(Long.class))))
+                                .description(
+                                        "Maps each original input address to a count. CIDRs, zone"
+                                            + " IDs and address ranges are rejected; equivalent"
+                                            + " addresses are deduplicated for the upstream"
+                                            + " request.")
+                                .errors(
+                                        new ApiDoc.ErrorResponse(
+                                                400,
+                                                "Invalid request or upstream validation failure.",
+                                                Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                409, "Upstream revision conflict.", Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                422,
+                                                "Upstream authorization failure or item not found.",
+                                                Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                429,
+                                                "Upstream rate limit or a batch request is already"
+                                                    + " in progress.",
+                                                Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                501,
+                                                "BTN ability or endpoint not configured.",
+                                                Void.class),
+                                        new ApiDoc.ErrorResponse(
+                                                502,
+                                                "BTN network or upstream server failure.",
+                                                Void.class)))
+                .get(
+                        "/api/peer/info/{ip}",
+                        this::handleInfo,
+                        Role.USER_READ,
+                        ApiDoc.json(
+                                        "Read address traffic, history totals and GeoIP"
+                                            + " information",
+                                        PeerInfoDTO.class)
+                                .tag("Peers"))
+                .get(
+                        "/api/peer/accessHistory/{ip}",
+                        this::handleAccessHistory,
+                        ApiDoc.paged("Read address accessHistory", AccessHistoryDTO.class)
+                                .tag("Peers")
+                                .query(ApiDoc.Query.PAGE, ApiDoc.Query.ORDER_BY),
+                        Role.USER_READ,
+                        Role.PBH_PLUS)
+                .get(
+                        "/api/peer/banHistory/{ip}",
+                        this::handleBanHistory,
+                        ApiDoc.paged("Read address banHistory", BanHistoryDTO.class)
+                                .tag("Peers")
+                                .query(ApiDoc.Query.PAGE, ApiDoc.Query.ORDER_BY),
+                        Role.USER_READ,
+                        Role.PBH_PLUS)
+                .get(
+                        "/api/peer/btnQuery/{ip}",
+                        this::handleBtnQuery,
+                        Role.USER_READ,
+                        ApiDoc.json(
+                                        "Query BTN address history",
+                                        BtnAbilityIpQuery.IpQueryResult.class).nullablePayload()
+                                .tag("BTN")
+                                .description(
+                                        "Returns success=false with null data if BTN or the"
+                                            + " IP-query ability is unavailable."))
+                .get(
+                        "/api/peer/btnQueryIframe/{ip}",
+                        this::handleBtnQueryIFrame,
+                        Role.USER_READ,
+                        ApiDoc.json("Get the BTN address-query iframe URL", String.class).nullablePayload()
+                                .tag("BTN")
+                                .description(
+                                        "The returned URL contains BTN credentials. Returns"
+                                            + " success=false with null data when the ability is"
+                                            + " unavailable."));
     }
 
     private void handleBtnQueryIFrame(@NotNull Context ctx) {

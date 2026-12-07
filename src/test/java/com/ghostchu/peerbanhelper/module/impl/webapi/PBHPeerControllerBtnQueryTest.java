@@ -58,6 +58,7 @@ class PBHPeerControllerBtnQueryTest {
         }));
         try {
             when(container.routes()).thenReturn(app.unsafe.routes);
+            when(container.documentedRoutes()).thenReturn(new com.ghostchu.peerbanhelper.web.openapi.DocumentedRoutes(app.unsafe.routes));
             app.unsafe.routes.beforeMatched(ctx -> {
                 if (ctx.routeRoles().contains(Role.USER_WRITE) && ctx.header("Test-Write") == null) {
                     throw new io.javalin.http.ForbiddenResponse();

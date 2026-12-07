@@ -1,5 +1,8 @@
 package com.ghostchu.peerbanhelper.module.impl.rule;
 
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+
 import com.ghostchu.peerbanhelper.Main;
 import com.ghostchu.peerbanhelper.banpipeline.PipelineTask;
 import com.ghostchu.peerbanhelper.bittorrent.peer.Peer;
@@ -56,9 +59,54 @@ public final class MultiDialingBlocker extends AbstractRuleFeatureModule impleme
     @Override
     public void onEnable() {
         reloadConfig();
-        webContainer.routes()
-                .get("/api/modules/" + getConfigName(), this::handleConfig, Role.USER_READ)
-                .get("/api/modules/" + getConfigName() + "/status", this::handleStatus, Role.USER_READ);
+        webContainer
+                .documentedRoutes()
+                .get(
+                        "/api/modules/" + getConfigName(),
+                        this::handleConfig,
+                        Role.USER_READ,
+                        ApiDoc.json("Read multi-dialing detection settings", Object.class)
+                                .tag("Rules")
+                                .payload(
+                                        s ->
+                                                ApiSchemas.object(
+                                                        "subnetMaskLength",
+                                                        ApiSchemas.type("integer"),
+                                                        "subnetMaskV6Length",
+                                                        ApiSchemas.type("integer"),
+                                                        "tolerateNumV4",
+                                                        ApiSchemas.type("integer"),
+                                                        "tolerateNumV5",
+                                                        ApiSchemas.type("integer"),
+                                                        "cacheLifespan",
+                                                        ApiSchemas.type("integer"),
+                                                        "keepHunting",
+                                                        ApiSchemas.type("boolean"),
+                                                        "keepHuntingTime",
+                                                        ApiSchemas.type("integer")))
+                                .description(
+                                        "tolerateNumV5 is the existing wire key for the IPv6"
+                                            + " tolerance. Durations are milliseconds."))
+                .get(
+                        "/api/modules/" + getConfigName() + "/status",
+                        this::handleStatus,
+                        Role.USER_READ,
+                        ApiDoc.json("Inspect multi-dialing detection caches", Object.class)
+                                .tag("Rules")
+                                .payload(
+                                        s ->
+                                                ApiSchemas.object(
+                                                        "huntingList",
+                                                        ApiSchemas.map(s.schema(Long.class)),
+                                                        "cache",
+                                                        ApiSchemas.map(s.schema(Long.class)),
+                                                        "subnetCounter",
+                                                        ApiSchemas.map(
+                                                                ApiSchemas.map(
+                                                                        s.schema(Long.class)))))
+                                .description(
+                                        "Internal diagnostic snapshot; keys are dynamically derived"
+                                            + " from torrents and subnets."));
         Main.getReloadManager().register(this);
     }
 

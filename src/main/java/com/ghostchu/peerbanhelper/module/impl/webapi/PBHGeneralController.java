@@ -1,5 +1,8 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+import com.google.gson.JsonObject;
+
 import com.ghostchu.peerbanhelper.DownloaderServer;
 import com.ghostchu.peerbanhelper.ExternalSwitch;
 import com.ghostchu.peerbanhelper.Main;
@@ -91,18 +94,235 @@ public final class PBHGeneralController extends AbstractFeatureModule {
 
     @Override
     public void onEnable() {
-        var routes = webContainer.routes();
-        routes.get("/api/general/status", this::handleStatusGet, Role.USER_READ)
-                .post("/api/general/refreshNatStatus", this::handleRefreshNatStatus, Role.USER_WRITE)
-                .get("/api/general/checkModuleAvailable", this::handleModuleAvailable, Role.USER_READ)
-                .get("/api/general/stacktrace", this::handleDumpStackTrace, Role.USER_READ);
-        webContainer.documentedRoutes().get("/api/general/heapdump", this::handleHeapDump, Role.USER_WRITE,
-                ApiDoc.attachment("Download a gzip-compressed JVM heap dump in HPROF format", "application/octet-stream"));
-        routes.post("/api/general/reload", this::handleReloading, Role.USER_WRITE)
-                .get("/api/general/global", this::handleGlobalConfigRead, Role.USER_READ)
-                .patch("/api/general/global", this::handleGlobalConfig, Role.USER_WRITE)
-                .get("/api/general/{configName}", this::handleConfigGet, Role.USER_READ)
-                .put("/api/general/{configName}", this::handleConfigPut, Role.USER_WRITE);
+        var routes = webContainer.documentedRoutes();
+        routes.get(
+                        "/api/general/status",
+                        this::handleStatusGet,
+                        Role.USER_READ,
+                        ApiDoc.json(
+                                        "Read JVM, operating system and application status",
+                                        Object.class)
+                                .tag("System")
+                                .payload(
+                                        s ->
+                                                ApiSchemas.object(
+                                                        "jvm",
+                                                        ApiSchemas.object(
+                                                                "version",
+                                                                ApiSchemas.type("string"),
+                                                                "vendor",
+                                                                ApiSchemas.type("string"),
+                                                                "runtime",
+                                                                ApiSchemas.type("string"),
+                                                                "bitness",
+                                                                ApiSchemas.type("integer"),
+                                                                "memory",
+                                                                ApiSchemas.object(
+                                                                        "heap",
+                                                                        ApiSchemas.object(
+                                                                                "init",
+                                                                                ApiSchemas.type(
+                                                                                        "integer"),
+                                                                                "max",
+                                                                                ApiSchemas.type(
+                                                                                        "integer"),
+                                                                                "used",
+                                                                                ApiSchemas.type(
+                                                                                        "integer"),
+                                                                                "free",
+                                                                                ApiSchemas.type(
+                                                                                        "integer"),
+                                                                                "committed",
+                                                                                ApiSchemas.type(
+                                                                                        "integer")),
+                                                                        "non_heap",
+                                                                        ApiSchemas.object(
+                                                                                "init",
+                                                                                ApiSchemas.type(
+                                                                                        "integer"),
+                                                                                "max",
+                                                                                ApiSchemas.type(
+                                                                                        "integer"),
+                                                                                "used",
+                                                                                ApiSchemas.type(
+                                                                                        "integer"),
+                                                                                "free",
+                                                                                ApiSchemas.type(
+                                                                                        "integer"),
+                                                                                "committed",
+                                                                                ApiSchemas.type(
+                                                                                        "integer"))),
+                                                                "startup_arguments",
+                                                                ApiSchemas.array(
+                                                                        ApiSchemas.type("string"))),
+                                                        "system",
+                                                        ApiSchemas.object(
+                                                                "architecture",
+                                                                ApiSchemas.type("string"),
+                                                                "cores",
+                                                                ApiSchemas.type("integer"),
+                                                                "load",
+                                                                ApiSchemas.type("number"),
+                                                                "os",
+                                                                ApiSchemas.type("string"),
+                                                                "version",
+                                                                ApiSchemas.type("string"),
+                                                                "network",
+                                                                ApiSchemas.object(
+                                                                        "internet_access",
+                                                                        s.schema(
+                                                                                HTTPUtil
+                                                                                        .NetworkReachability
+                                                                                        .class),
+                                                                        "use_proxy",
+                                                                        ApiSchemas.type("boolean"),
+                                                                        "reverse_proxy",
+                                                                        ApiSchemas.type("boolean"),
+                                                                        "client_ip",
+                                                                        ApiSchemas.type("string"),
+                                                                        "nat_type",
+                                                                        ApiSchemas.type("string")),
+                                                                "memory",
+                                                                ApiSchemas.object(
+                                                                        "total",
+                                                                        ApiSchemas.type("integer"),
+                                                                        "free",
+                                                                        ApiSchemas.type("integer"),
+                                                                        "page_size",
+                                                                        ApiSchemas.type(
+                                                                                "integer"))),
+                                                        "peerbanhelper",
+                                                        ApiSchemas.object(
+                                                                "version",
+                                                                ApiSchemas.type("string"),
+                                                                "commit_id",
+                                                                ApiSchemas.type("string"),
+                                                                "compile_time",
+                                                                ApiSchemas.described(
+                                                                        ApiSchemas.type("integer"),
+                                                                        "Unix seconds."),
+                                                                "release",
+                                                                ApiSchemas.type("string"),
+                                                                "uptime",
+                                                                ApiSchemas.described(
+                                                                        ApiSchemas.type("integer"),
+                                                                        "Seconds since startup."),
+                                                                "data_dir",
+                                                                ApiSchemas.type("string"),
+                                                                "database_type",
+                                                                ApiSchemas.type("string")))))
+                .post(
+                        "/api/general/refreshNatStatus",
+                        this::handleRefreshNatStatus,
+                        Role.USER_WRITE,
+                        ApiDoc.json("Schedule a NAT status refresh", Void.class).tag("System"))
+                .get(
+                        "/api/general/checkModuleAvailable",
+                        this::handleModuleAvailable,
+                        Role.USER_READ,
+                        ApiDoc.json("Check whether a module is enabled", Boolean.class)
+                                .tag("System")
+                                .query(
+                                        "module",
+                                        true,
+                                        "Module name, config name, simple or full class name;"
+                                            + " case-insensitive.",
+                                        String.class))
+                .get(
+                        "/api/general/stacktrace",
+                        this::handleDumpStackTrace,
+                        Role.USER_READ,
+                        ApiDoc.raw("Dump JVM thread stacks", "text/plain", String.class)
+                                .tag("System")
+                                .alsoJsonString()
+                                .description(
+                                        "Returns StdResp<string> only when request Content-Type is"
+                                            + " exactly application/json; otherwise returns plain"
+                                            + " text. Accept does not select the format."));
+        webContainer
+                .documentedRoutes()
+                .get(
+                        "/api/general/heapdump",
+                        this::handleHeapDump,
+                        Role.USER_WRITE,
+                        ApiDoc.attachment(
+                                        "Download a gzip-compressed JVM heap dump in HPROF format",
+                                        "application/octet-stream")
+                                .tag("System"));
+        routes.post(
+                        "/api/general/reload",
+                        this::handleReloading,
+                        Role.USER_WRITE,
+                        ApiDoc.list("Reload configuration and modules", ReloadEntryDTO.class)
+                                .tag("System")
+                                .description(
+                                        "Inspect per-module reload results and success; some"
+                                            + " changes require a restart."))
+                .get(
+                        "/api/general/global",
+                        this::handleGlobalConfigRead,
+                        Role.USER_READ,
+                        ApiDoc.json("Read global pause and analytics state", Object.class)
+                                .tag("System")
+                                .payload(
+                                        s ->
+                                                ApiSchemas.object(
+                                                        "globalPaused",
+                                                        ApiSchemas.type("boolean"),
+                                                        "analytics",
+                                                        ApiSchemas.type("boolean"))))
+                .patch(
+                        "/api/general/global",
+                        this::handleGlobalConfig,
+                        Role.USER_WRITE,
+                        ApiDoc.json("Update global pause state", Void.class)
+                                .tag("System")
+                                .body(GlobalOptionPatchBody.class)
+                                .description(
+                                        "Omitted or null globalPaused leaves the current state"
+                                            + " unchanged."))
+                .get(
+                        "/api/general/{configName}",
+                        this::handleConfigGet,
+                        Role.USER_READ,
+                        ApiDoc.json("Read configuration as a JSON tree", JsonObject.class)
+                                .tag("Configuration")
+                                .parameter(
+                                        "configName",
+                                        "path",
+                                        true,
+                                        "Configuration file selector.",
+                                        s -> ApiSchemas.enumeration("config", "profile"))
+                                .description(
+                                        "YAML hyphens become underscores. Push providers and"
+                                            + " expression rules are converted to editable lists."
+                                            + " Fields depend on the selected configuration file;"
+                                            + " demo mode redacts secrets.")
+                                .errors(
+                                        new ApiDoc.ErrorResponse(
+                                                404, "Unknown configuration name.", true)))
+                .put(
+                        "/api/general/{configName}",
+                        this::handleConfigPut,
+                        Role.USER_WRITE,
+                        ApiDoc.list("Merge, persist and reload configuration", ReloadEntryDTO.class)
+                                .tag("Configuration")
+                                .parameter(
+                                        "configName",
+                                        "path",
+                                        true,
+                                        "Configuration file selector.",
+                                        s -> ApiSchemas.enumeration("config", "profile"))
+                                .body(JsonObject.class)
+                                .status(201)
+                                .description(
+                                        "Supply the partial JSON tree returned by GET. Nested"
+                                            + " objects merge; lists replace existing lists."
+                                            + " Underscores map back to YAML hyphens. Inspect"
+                                            + " reload results for restart requirements.")
+                                .errors(
+                                        new ApiDoc.ErrorResponse(
+                                                404, "Unknown configuration name.", true)));
     }
 
 

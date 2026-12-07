@@ -1,5 +1,7 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.ghostchu.peerbanhelper.databasent.service.HistoryService;
@@ -68,12 +70,51 @@ public final class PBHTorrentController extends AbstractFeatureModule {
     @Override
     public void onEnable() {
         javalinWebContainer
-                .routes()
-                //.get("/api/torrent", this::handleTorrentQuery, Role.USER_READ)
-                .get("/api/torrent/query", this::handleTorrentQuery, Role.USER_READ)
-                .get("/api/torrent/{infoHash}", this::handleTorrentInfo, Role.USER_READ)
-                .get("/api/torrent/{infoHash}/accessHistory", this::handleConnectHistory, Role.USER_READ, Role.PBH_PLUS)
-                .get("/api/torrent/{infoHash}/banHistory", this::handleBanHistory, Role.USER_READ, Role.PBH_PLUS);
+                .documentedRoutes()
+                // .get("/api/torrent", this::handleTorrentQuery, Role.USER_READ)
+                .get(
+                        "/api/torrent/query",
+                        this::handleTorrentQuery,
+                        Role.USER_READ,
+                        ApiDoc.paged("Search torrent history", TorrentInfoDTO.class)
+                                .tag("Torrent history")
+                                .query(ApiDoc.Query.PAGE, ApiDoc.Query.ORDER_BY)
+                                .query(
+                                        "keyword",
+                                        false,
+                                        "Optional torrent search keyword.",
+                                        String.class))
+                .get(
+                        "/api/torrent/{infoHash}",
+                        this::handleTorrentInfo,
+                        Role.USER_READ,
+                        ApiDoc.json("Read torrent history totals", TorrentInfoDTO.class)
+                                .tag("Torrent history")
+                                .errors(
+                                        new ApiDoc.ErrorResponse(
+                                                404, "Torrent not found.", Void.class)))
+                .get(
+                        "/api/torrent/{infoHash}/accessHistory",
+                        this::handleConnectHistory,
+                        ApiDoc.paged("Read torrent accessHistory", PeerRecordEntityDTO.class)
+                                .tag("Torrent history")
+                                .query(ApiDoc.Query.PAGE, ApiDoc.Query.ORDER_BY)
+                                .errors(
+                                        new ApiDoc.ErrorResponse(
+                                                404, "Torrent not found.", Void.class)),
+                        Role.USER_READ,
+                        Role.PBH_PLUS)
+                .get(
+                        "/api/torrent/{infoHash}/banHistory",
+                        this::handleBanHistory,
+                        ApiDoc.paged("Read torrent banHistory", BanLogDTO.class)
+                                .tag("Torrent history")
+                                .query(ApiDoc.Query.PAGE, ApiDoc.Query.ORDER_BY)
+                                .errors(
+                                        new ApiDoc.ErrorResponse(
+                                                404, "Torrent not found.", Void.class)),
+                        Role.USER_READ,
+                        Role.PBH_PLUS);
     }
 
     private void handleBanHistory(Context ctx) {
