@@ -1,5 +1,7 @@
 package com.ghostchu.peerbanhelper.module.impl.rule;
 
+import static com.ghostchu.peerbanhelper.text.TextManager.tlUI;
+
 import com.ghostchu.peerbanhelper.BanList;
 import com.ghostchu.peerbanhelper.ExternalSwitch;
 import com.ghostchu.peerbanhelper.Main;
@@ -24,15 +26,24 @@ import com.ghostchu.peerbanhelper.util.backgroundtask.FunctionalBackgroundTask;
 import com.ghostchu.peerbanhelper.util.iocache.PBHCache;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
+import com.ghostchu.peerbanhelper.web.openapi.ApiOperation;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemaProvider;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+import com.ghostchu.peerbanhelper.web.openapi.SchemaGenerator;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
 import com.ghostchu.peerbanhelper.wrapper.StructuredData;
 import com.ghostchu.simplereloadlib.ReloadResult;
 import com.ghostchu.simplereloadlib.Reloadable;
 import com.google.common.eventbus.Subscribe;
+import com.google.gson.JsonObject;
+
 import inet.ipaddr.IPAddress;
+
 import io.javalin.http.Context;
 import io.sentry.Sentry;
+
 import lombok.extern.slf4j.Slf4j;
+
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -47,8 +58,6 @@ import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
-
-import static com.ghostchu.peerbanhelper.text.TextManager.tlUI;
 
 @Component
 @Slf4j
@@ -115,9 +124,11 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
     @Override
     public void onEnable() {
         reloadConfig();
-        webContainer.routes()
+        webContainer
+                .documentedRoutes()
                 .get("/api/modules/" + getConfigName(), this::handleConfig, Role.USER_READ);
-        CommonUtil.getBgCleanupScheduler().scheduleWithFixedDelay(this::cleanDatabase, 0, 8, TimeUnit.HOURS);
+        CommonUtil.getBgCleanupScheduler()
+                .scheduleWithFixedDelay(this::cleanDatabase, 0, 8, TimeUnit.HOURS);
         Main.getReloadManager().register(this);
         Main.getEventBus().register(this);
     }
@@ -152,6 +163,11 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
         )).join();
     }
 
+    @ApiOperation(
+            summary = "Read progress-cheat thresholds",
+            response = Object.class,
+            tag = "Rules",
+            responseSchema = HandleConfigResponseSchema.class)
     public void handleConfig(Context ctx) {
         Map<String, Object> config = new LinkedHashMap<>();
         config.put("torrentMinimumSize", torrentMinimumSize);
@@ -698,6 +714,23 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
     }
 
     record CacheKeyAddr(String downloader, String torrentId, InetAddress peerAddressIp) {
+    }
+
+    private static final class HandleConfigResponseSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            return ApiSchemas.object(
+                    "torrentMinimumSize",
+                    ApiSchemas.type("integer"),
+                    "blockExcessiveClients",
+                    ApiSchemas.type("boolean"),
+                    "excessiveThreshold",
+                    ApiSchemas.type("number"),
+                    "maximumDifference",
+                    ApiSchemas.type("number"),
+                    "rewindMaximumDifference",
+                    ApiSchemas.type("number"));
+        }
     }
 }
 

@@ -1,5 +1,7 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
+import static com.ghostchu.peerbanhelper.text.TextManager.tl;
+
 import com.ghostchu.peerbanhelper.bittorrent.torrent.Torrent;
 import com.ghostchu.peerbanhelper.bittorrent.tracker.Tracker;
 import com.ghostchu.peerbanhelper.bittorrent.tracker.TrackerImpl;
@@ -10,9 +12,12 @@ import com.ghostchu.peerbanhelper.module.impl.webapi.dto.ReplaceTrackerDTO;
 import com.ghostchu.peerbanhelper.text.Lang;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
-import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import com.ghostchu.peerbanhelper.web.openapi.ApiError;
+import com.ghostchu.peerbanhelper.web.openapi.ApiOperation;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
+
 import io.javalin.http.Context;
+
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
@@ -24,8 +29,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
-
-import static com.ghostchu.peerbanhelper.text.TextManager.tl;
 
 @Component
 public final class PBHUtilitiesController extends AbstractFeatureModule {
@@ -52,12 +55,22 @@ public final class PBHUtilitiesController extends AbstractFeatureModule {
 
     @Override
     public void onEnable() {
-        webContainer.documentedRoutes().post("/api/utilities/replaceTracker", this::handleReplaceTracker, Role.USER_WRITE,
-                ApiDoc.json("Replace tracker URL text and return the number of updated torrents", Integer.class)
-                        .body(ReplaceTrackerDTO.class)
-                        .errors(new ApiDoc.ErrorResponse(400, "The request requires non-empty from and to strings", true)));
+        webContainer
+                .documentedRoutes()
+                .post("/api/utilities/replaceTracker", this::handleReplaceTracker, Role.USER_WRITE);
     }
 
+    @ApiOperation(
+            summary = "Replace tracker URL text and return the number of updated torrents",
+            response = Integer.class,
+            requestBody = ReplaceTrackerDTO.class,
+            tag = "Utilities",
+            errors = {
+                @ApiError(
+                        status = 400,
+                        description = "The request requires non-empty from and to strings",
+                        emptyBody = true)
+            })
     private void handleReplaceTracker(Context context) {
         ReplaceTrackerDTO dto = context.bodyAsClass(ReplaceTrackerDTO.class);
         if (dto == null || dto.from() == null || dto.to() == null || dto.from().isEmpty() || dto.to().isEmpty()) {

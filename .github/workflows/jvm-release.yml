@@ -101,8 +101,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - id: java_info
-        uses: YunaBraska/java-info-action@main
       - uses: actions/download-artifact@v8
         with:
           pattern: peerbanhelper-*.spk

@@ -12,8 +12,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - id: java_info
-        uses: YunaBraska/java-info-action@main
+      - id: project_version
+        uses: ./.github/actions/project-version
       - name: Install dependencies
         run: |
           sudo apt-get update
@@ -56,7 +56,7 @@ jobs:
       - name: Process version for SPK
         id: process_version
         run: |
-          RAW_VERSION="${{ steps.java_info.outputs.x_version }}"
+          RAW_VERSION="${{ steps.project_version.outputs.version }}"
           # Remove any non-numeric suffix (like -alpha1, -beta2, etc.) and replace with build number
           # Extract base version (e.g., 9.2.3 from 9.2.3-alpha1)
           BASE_VERSION=$(echo "$RAW_VERSION" | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+).*/\1/')
@@ -69,7 +69,7 @@ jobs:
       - name: Run build script
         run: sudo PBH_VERSION=${{ env.PBH_VERSION }} SPK_VERSION=${{ env.SPK_VERSION }} IMAGE=${{ env.IMAGE }} bash pkg/synopkg/build-script.sh
         env:
-          PBH_VERSION: ${{ steps.java_info.outputs.x_version }}
+          PBH_VERSION: ${{ steps.project_version.outputs.version }}
           SPK_VERSION: ${{ steps.process_version.outputs.spk_version }}
           IMAGE: ${{ inputs.image }}
       - name: Upload build artifacts

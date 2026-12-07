@@ -6,6 +6,7 @@ import com.ghostchu.peerbanhelper.banpipeline.PipelineTask;
 import com.ghostchu.peerbanhelper.bittorrent.peer.Peer;
 import com.ghostchu.peerbanhelper.bittorrent.torrent.Torrent;
 import com.ghostchu.peerbanhelper.databasent.service.TrackedSwarmService;
+import com.ghostchu.peerbanhelper.databasent.table.tmp.TrackedSwarmEntity;
 import com.ghostchu.peerbanhelper.downloader.Downloader;
 import com.ghostchu.peerbanhelper.module.AbstractFeatureModule;
 import com.ghostchu.peerbanhelper.module.BatchMonitorFeatureModule;
@@ -14,10 +15,19 @@ import com.ghostchu.peerbanhelper.util.query.PBHPage;
 import com.ghostchu.peerbanhelper.util.query.Pageable;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import com.ghostchu.peerbanhelper.web.openapi.ApiOperation;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemaProvider;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+import com.ghostchu.peerbanhelper.web.openapi.SchemaGenerator;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
+import com.google.gson.JsonObject;
+
 import io.javalin.http.Context;
 import io.sentry.Sentry;
+
 import lombok.extern.slf4j.Slf4j;
+
 import org.jetbrains.annotations.NotNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -74,20 +84,40 @@ public final class SwarmTrackingModule extends AbstractFeatureModule implements 
     @Override
     public void onEnable() {
         Main.getEventBus().register(this);
-        javalinWebContainer.routes()
+        javalinWebContainer
+                .documentedRoutes()
                 .get("/api/modules/swarm-tracking", this::handleWebAPI, Role.USER_READ);
-        javalinWebContainer.routes()
+        javalinWebContainer
+                .documentedRoutes()
                 .get("/api/modules/swarm-tracking/details", this::handleDetails, Role.USER_READ);
         trackedSwarmDao.resetTable();
-        registerScheduledTask(trackedSwarmDao::flushAll, 0, getConfig().getLong("data-flush-interval"), TimeUnit.MILLISECONDS);
+        registerScheduledTask(
+                trackedSwarmDao::flushAll,
+                0,
+                getConfig().getLong("data-flush-interval"),
+                TimeUnit.MILLISECONDS);
     }
 
+    @ApiOperation(
+            summary = "Read tracked swarm records",
+            response = TrackedSwarmEntity.class,
+            container = ApiOperation.Container.PAGE,
+            tag = "Monitoring",
+            query = {ApiDoc.Query.PAGE, ApiDoc.Query.ORDER_BY})
     private void handleDetails(@NotNull Context context) {
         Pageable pageable = new Pageable(context);
         var page = trackedSwarmDao.page(pageable.toPage(), new Orderable(Map.of(), context).apply(new QueryWrapper<>()));
         context.json(new StdResp(true, null, PBHPage.from(page)));
     }
 
+    @ApiOperation(
+            summary = "Read tracked swarm size",
+            kind = ApiDoc.ResponseKind.RAW,
+            mediaType = "application/json",
+            response = Object.class,
+            tag = "Monitoring",
+            responseSchema = HandleWebAPIResponseSchema.class,
+            description = "This endpoint returns a bare JSON object, without the StdResp envelope.")
     private void handleWebAPI(@NotNull Context context) {
         Map<String, Object> response = new HashMap<>();
         response.put("trackedSwarmSize", trackedSwarmDao.count());
@@ -122,4 +152,11 @@ public final class SwarmTrackingModule extends AbstractFeatureModule implements 
     }
 
 
+
+    private static final class HandleWebAPIResponseSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            return ApiSchemas.object("trackedSwarmSize", ApiSchemas.type("integer"));
+        }
+    }
 }

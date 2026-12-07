@@ -5,9 +5,15 @@ import com.ghostchu.peerbanhelper.module.AbstractFeatureModule;
 import com.ghostchu.peerbanhelper.util.IPAddressUtil;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import com.ghostchu.peerbanhelper.web.openapi.ApiOperation;
+
 import inet.ipaddr.IPAddress;
+
 import io.javalin.http.Context;
+
 import lombok.extern.slf4j.Slf4j;
+
 import org.jetbrains.annotations.NotNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -31,12 +37,20 @@ public final class BlockListController extends AbstractFeatureModule {
 
     @Override
     public void onEnable() {
-        webContainer.routes()
+        webContainer
+                .documentedRoutes()
                 .get("/blocklist/ip", this::blocklistIp)
                 .get("/blocklist/p2p-plain-format", this::blocklistP2pPlain, Role.ANYONE)
                 .get("/blocklist/dat-emule", this::blocklistDatEmule, Role.ANYONE);
     }
 
+    @ApiOperation(
+            summary = "Export eMule start - end , 000 , description ranges",
+            kind = ApiDoc.ResponseKind.RAW,
+            mediaType = "text/plain",
+            response = String.class,
+            tag = "Blocklists",
+            description = "Public downloader integration. Addresses are remapped and deduplicated.")
     private void blocklistDatEmule(@NotNull Context ctx) {
         // Deduplicate remapped IPs using LinkedHashSet to maintain insertion order
         Set<IPAddress> remappedIps = new LinkedHashSet<>();
@@ -55,6 +69,16 @@ public final class BlockListController extends AbstractFeatureModule {
         ctx.result(builder.toString());
     }
 
+    @ApiOperation(
+            summary = "Export name:start-end blocklist ranges",
+            kind = ApiDoc.ResponseKind.RAW,
+            mediaType = "text/plain",
+            response = String.class,
+            tag = "Blocklists",
+            description =
+                    "Public downloader integration. Addresses are remapped and deduplicated. An"
+                        + " empty list returns a loopback workaround entry for a Transmission"
+                        + " User-Agent.")
     private void blocklistP2pPlain(@NotNull Context ctx) {
         Set<IPAddress> remappedIps = new LinkedHashSet<>();
         for (IPAddress addr : banList.copyKeySet()) {
@@ -77,6 +101,13 @@ public final class BlockListController extends AbstractFeatureModule {
         ctx.result(result);
     }
 
+    @ApiOperation(
+            summary = "Export one remapped IP prefix per line",
+            kind = ApiDoc.ResponseKind.RAW,
+            mediaType = "text/plain",
+            response = String.class,
+            tag = "Blocklists",
+            description = "Public downloader integration. Addresses are remapped and deduplicated.")
     private void blocklistIp(@NotNull Context ctx) {
         // Deduplicate remapped IPs using LinkedHashSet to maintain insertion order
         Set<IPAddress> remappedIps = new LinkedHashSet<>();
