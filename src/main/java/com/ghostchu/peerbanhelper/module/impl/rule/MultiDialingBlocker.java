@@ -13,16 +13,25 @@ import com.ghostchu.peerbanhelper.text.TranslationComponent;
 import com.ghostchu.peerbanhelper.util.InfoHashUtil;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
+import com.ghostchu.peerbanhelper.web.openapi.ApiOperation;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemaProvider;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+import com.ghostchu.peerbanhelper.web.openapi.SchemaGenerator;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
 import com.ghostchu.peerbanhelper.wrapper.StructuredData;
 import com.ghostchu.simplereloadlib.ReloadResult;
 import com.ghostchu.simplereloadlib.Reloadable;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
+import com.google.gson.JsonObject;
+
 import inet.ipaddr.IPAddress;
+
 import io.javalin.http.Context;
 import io.sentry.Sentry;
+
 import lombok.extern.slf4j.Slf4j;
+
 import org.jetbrains.annotations.NotNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -56,9 +65,13 @@ public final class MultiDialingBlocker extends AbstractRuleFeatureModule impleme
     @Override
     public void onEnable() {
         reloadConfig();
-        webContainer.routes()
+        webContainer
+                .documentedRoutes()
                 .get("/api/modules/" + getConfigName(), this::handleConfig, Role.USER_READ)
-                .get("/api/modules/" + getConfigName() + "/status", this::handleStatus, Role.USER_READ);
+                .get(
+                        "/api/modules/" + getConfigName() + "/status",
+                        this::handleStatus,
+                        Role.USER_READ);
         Main.getReloadManager().register(this);
     }
 
@@ -73,6 +86,14 @@ public final class MultiDialingBlocker extends AbstractRuleFeatureModule impleme
         return Reloadable.super.reloadModule();
     }
 
+    @ApiOperation(
+            summary = "Inspect multi-dialing detection caches",
+            response = Object.class,
+            tag = "Rules",
+            responseSchema = HandleStatusResponseSchema.class,
+            description =
+                    "Internal diagnostic snapshot; keys are dynamically derived from torrents and"
+                        + " subnets.")
     private void handleStatus(Context ctx) {
         Map<String, Object> status = new HashMap<>();
         status.put("huntingList", huntingList.asMap());
@@ -83,6 +104,14 @@ public final class MultiDialingBlocker extends AbstractRuleFeatureModule impleme
         ctx.json(new StdResp(true, null, status));
     }
 
+    @ApiOperation(
+            summary = "Read multi-dialing detection settings",
+            response = Object.class,
+            tag = "Rules",
+            responseSchema = HandleConfigResponseSchema.class,
+            description =
+                    "tolerateNumV5 is the existing wire key for the IPv6 tolerance. Durations are"
+                        + " milliseconds.")
     private void handleConfig(Context ctx) {
         Map<String, Object> config = new HashMap<>();
         config.put("subnetMaskLength", subnetMaskLength);
@@ -255,6 +284,40 @@ public final class MultiDialingBlocker extends AbstractRuleFeatureModule impleme
             String hashSubnet,
             long createTime
     ) {
+    }
+
+    private static final class HandleConfigResponseSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            return ApiSchemas.object(
+                    "subnetMaskLength",
+                    ApiSchemas.type("integer"),
+                    "subnetMaskV6Length",
+                    ApiSchemas.type("integer"),
+                    "tolerateNumV4",
+                    ApiSchemas.type("integer"),
+                    "tolerateNumV5",
+                    ApiSchemas.type("integer"),
+                    "cacheLifespan",
+                    ApiSchemas.type("integer"),
+                    "keepHunting",
+                    ApiSchemas.type("boolean"),
+                    "keepHuntingTime",
+                    ApiSchemas.type("integer"));
+        }
+    }
+
+    private static final class HandleStatusResponseSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            return ApiSchemas.object(
+                    "huntingList",
+                    ApiSchemas.map(s.schema(Long.class)),
+                    "cache",
+                    ApiSchemas.map(s.schema(Long.class)),
+                    "subnetCounter",
+                    ApiSchemas.map(ApiSchemas.map(s.schema(Long.class))));
+        }
     }
 }
 

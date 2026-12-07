@@ -15,11 +15,18 @@ import com.ghostchu.peerbanhelper.util.rule.RuleMatchResult;
 import com.ghostchu.peerbanhelper.util.rule.RuleParser;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
+import com.ghostchu.peerbanhelper.web.openapi.ApiOperation;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemaProvider;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+import com.ghostchu.peerbanhelper.web.openapi.SchemaGenerator;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
 import com.ghostchu.peerbanhelper.wrapper.StructuredData;
 import com.ghostchu.simplereloadlib.ReloadResult;
 import com.ghostchu.simplereloadlib.Reloadable;
+import com.google.gson.JsonObject;
+
 import io.javalin.http.Context;
+
 import org.jetbrains.annotations.NotNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -55,7 +62,8 @@ public final class PeerIdBlacklist extends AbstractRuleFeatureModule implements 
     @Override
     public void onEnable() {
         reloadConfig();
-        webContainer.routes()
+        webContainer
+                .documentedRoutes()
                 .get("/api/modules/" + getConfigName(), this::handleWebAPI, Role.USER_READ);
         Main.getReloadManager().register(this);
     }
@@ -65,6 +73,11 @@ public final class PeerIdBlacklist extends AbstractRuleFeatureModule implements 
         return true;
     }
 
+    @ApiOperation(
+            summary = "Read printable peer-id-blacklist rules",
+            response = Object.class,
+            tag = "Rules",
+            responseSchema = HandleWebAPIResponseSchema.class)
     private void handleWebAPI(Context ctx) {
         String locale = locale(ctx);
         ctx.json(new StdResp(true, null, Map.of("peerId", bannedPeers.stream().map(r -> r.toPrintableText(locale)).toList())));
@@ -104,4 +117,11 @@ public final class PeerIdBlacklist extends AbstractRuleFeatureModule implements 
 
     }
 
+
+    private static final class HandleWebAPIResponseSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            return ApiSchemas.object("peerId", ApiSchemas.array(ApiSchemas.type("string")));
+        }
+    }
 }

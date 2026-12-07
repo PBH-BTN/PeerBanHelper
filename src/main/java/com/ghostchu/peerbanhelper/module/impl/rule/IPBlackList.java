@@ -1,5 +1,8 @@
 package com.ghostchu.peerbanhelper.module.impl.rule;
 
+import static com.ghostchu.peerbanhelper.text.TextManager.tl;
+import static com.ghostchu.peerbanhelper.text.TextManager.tlUI;
+
 import com.ghostchu.peerbanhelper.Main;
 import com.ghostchu.peerbanhelper.banpipeline.PipelineTask;
 import com.ghostchu.peerbanhelper.bittorrent.peer.Peer;
@@ -14,16 +17,27 @@ import com.ghostchu.peerbanhelper.util.IPAddressUtil;
 import com.ghostchu.peerbanhelper.util.ipdb.IPDBManager;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
+import com.ghostchu.peerbanhelper.web.openapi.ApiError;
+import com.ghostchu.peerbanhelper.web.openapi.ApiOperation;
+import com.ghostchu.peerbanhelper.web.openapi.ApiParameter;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemaProvider;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+import com.ghostchu.peerbanhelper.web.openapi.SchemaGenerator;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
 import com.ghostchu.peerbanhelper.wrapper.PeerAddress;
 import com.ghostchu.peerbanhelper.wrapper.StructuredData;
 import com.ghostchu.simplereloadlib.ReloadResult;
 import com.ghostchu.simplereloadlib.Reloadable;
+import com.google.gson.JsonObject;
+
 import inet.ipaddr.Address;
 import inet.ipaddr.IPAddress;
+
 import io.javalin.http.Context;
 import io.javalin.http.HttpStatus;
+
 import lombok.extern.slf4j.Slf4j;
+
 import org.jetbrains.annotations.NotNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -31,9 +45,6 @@ import org.springframework.stereotype.Component;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.util.*;
-
-import static com.ghostchu.peerbanhelper.text.TextManager.tl;
-import static com.ghostchu.peerbanhelper.text.TextManager.tlUI;
 
 @Slf4j
 @Component
@@ -69,7 +80,8 @@ public final class IPBlackList extends AbstractRuleFeatureModule implements Relo
     @Override
     public void onEnable() {
         reloadConfig();
-        webContainer.routes()
+        webContainer
+                .documentedRoutes()
                 .get("/api/modules/ipblacklist/{ruleType}", this::handleWebAPI, Role.USER_READ)
                 .post("/api/modules/ipblacklist/ip/test", this::handleIPTest, Role.USER_WRITE)
                 .put("/api/modules/ipblacklist/ip", this::handleIPPut, Role.USER_WRITE)
@@ -79,14 +91,30 @@ public final class IPBlackList extends AbstractRuleFeatureModule implements Relo
                 .put("/api/modules/ipblacklist/asn", this::handleASN, Role.USER_WRITE)
                 .delete("/api/modules/ipblacklist/asn", this::handleASNDelete, Role.USER_WRITE)
                 .put("/api/modules/ipblacklist/region", this::handleRegion, Role.USER_WRITE)
-                .delete("/api/modules/ipblacklist/region", this::handleRegionDelete, Role.USER_WRITE)
+                .delete(
+                        "/api/modules/ipblacklist/region",
+                        this::handleRegionDelete,
+                        Role.USER_WRITE)
                 .put("/api/modules/ipblacklist/city", this::handleCities, Role.USER_WRITE)
                 .delete("/api/modules/ipblacklist/city", this::handleCitiesDelete, Role.USER_WRITE)
-                .put("/api/modules/ipblacklist/netType", this::handleNetTypePut, Role.USER_WRITE)
-        ;//.patch("/api/modules/ipblacklist/nettype", this::handleNetType, Role.USER_WRITE);
+                .put(
+                        "/api/modules/ipblacklist/netType",
+                        this::handleNetTypePut,
+                        Role
+                                .USER_WRITE); // .patch("/api/modules/ipblacklist/nettype",
+                                              // this::handleNetType, Role.USER_WRITE);
         Main.getReloadManager().register(this);
     }
 
+    @ApiOperation(
+            summary = "Replace blocked network types",
+            tag = "Rules",
+            requestBody = String[].class,
+            description =
+                    "Replaces the entire set, persists it and invalidates the rule cache. Values"
+                        + " include wideband, baseStation, governmentAndEnterpriseLine,"
+                        + " businessPlatform, backboneNetwork, ipPrivateNetwork, internetCafe, iot"
+                        + " and dataCenter.")
     private void handleNetTypePut(@NotNull Context context) {
         String[] inputNetTypes = context.bodyAsClass(String[].class);
         this.networkType = new HashSet<>(Arrays.asList(inputNetTypes));
@@ -102,6 +130,11 @@ public final class IPBlackList extends AbstractRuleFeatureModule implements Relo
         }
     }
 
+    @ApiOperation(
+            summary = "Remove a local city rule",
+            tag = "Rules",
+            requestSchema = HandleCitiesRequestSchema.class,
+            description = "Persists the rule set and invalidates the matching cache.")
     private void handleCitiesDelete(Context context) throws IOException {
         if (cities.removeIf(city -> city.equals(context.bodyAsClass(UserCityRequest.class).city()))) {
             //context.status(HttpStatus.OK);
@@ -113,6 +146,12 @@ public final class IPBlackList extends AbstractRuleFeatureModule implements Relo
         getCache().invalidateAll();
     }
 
+    @ApiOperation(
+            summary = "Add a local city rule",
+            tag = "Rules",
+            requestSchema = HandleCitiesRequestSchema.class,
+            status = 201,
+            description = "Persists the rule set and invalidates the matching cache.")
     private void handleCities(Context context) throws IOException {
         var city = context.bodyAsClass(UserCityRequest.class).city();
         if (city == null || city.isBlank())
@@ -124,6 +163,11 @@ public final class IPBlackList extends AbstractRuleFeatureModule implements Relo
         getCache().invalidateAll();
     }
 
+    @ApiOperation(
+            summary = "Remove a local region rule",
+            tag = "Rules",
+            requestSchema = HandleRegionRequestSchema.class,
+            description = "Persists the rule set and invalidates the matching cache.")
     private void handleRegionDelete(Context context) throws IOException {
         if (regions.removeIf(region -> region.equals(context.bodyAsClass(UserRegionRequest.class).region()))) {
             //context.status(HttpStatus.OK);
@@ -135,6 +179,11 @@ public final class IPBlackList extends AbstractRuleFeatureModule implements Relo
         getCache().invalidateAll();
     }
 
+    @ApiOperation(
+            summary = "Remove a local asn rule",
+            tag = "Rules",
+            requestSchema = HandleASNRequestSchema.class,
+            description = "Persists the rule set and invalidates the matching cache.")
     private void handleASNDelete(Context context) throws IOException {
         if (asns.removeIf(p -> p == context.bodyAsClass(UserASNRequest.class).asn())) {
             context.json(new StdResp(true, tl(locale(context), Lang.OPERATION_EXECUTE_SUCCESSFULLY), null));
@@ -145,6 +194,11 @@ public final class IPBlackList extends AbstractRuleFeatureModule implements Relo
         getCache().invalidateAll();
     }
 
+    @ApiOperation(
+            summary = "Remove a local port rule",
+            tag = "Rules",
+            requestSchema = HandlePortRequestSchema.class,
+            description = "Persists the rule set and invalidates the matching cache.")
     private void handlePortDelete(Context context) throws IOException {
         if (ports.removeIf(p -> p == context.bodyAsClass(UserPortRequest.class).port())) {
             context.json(new StdResp(true, tl(locale(context), Lang.OPERATION_EXECUTE_SUCCESSFULLY), null));
@@ -155,6 +209,11 @@ public final class IPBlackList extends AbstractRuleFeatureModule implements Relo
         getCache().invalidateAll();
     }
 
+    @ApiOperation(
+            summary = "Remove a local ip rule",
+            tag = "Rules",
+            requestSchema = HandleIPTestRequestSchema.class,
+            description = "Persists the rule set and invalidates the matching cache.")
     private void handleIPDelete(Context context) throws IOException {
         var parsed = IPAddressUtil.getIPAddress(context.bodyAsClass(UserIPRequest.class).ip());
         if (parsed == null)
@@ -169,6 +228,12 @@ public final class IPBlackList extends AbstractRuleFeatureModule implements Relo
     }
 
 
+    @ApiOperation(
+            summary = "Add a local region rule",
+            tag = "Rules",
+            requestSchema = HandleRegionRequestSchema.class,
+            status = 201,
+            description = "Persists the rule set and invalidates the matching cache.")
     private void handleRegion(Context ctx) throws IOException {
         var region = ctx.bodyAsClass(UserRegionRequest.class).region();
         if (region == null || region.isBlank())
@@ -180,6 +245,12 @@ public final class IPBlackList extends AbstractRuleFeatureModule implements Relo
         getCache().invalidateAll();
     }
 
+    @ApiOperation(
+            summary = "Add a local asn rule",
+            tag = "Rules",
+            requestSchema = HandleASNRequestSchema.class,
+            status = 201,
+            description = "Persists the rule set and invalidates the matching cache.")
     private void handleASN(Context ctx) throws IOException {
         UserASNRequest asn = ctx.bodyAsClass(UserASNRequest.class);
         asns.add(asn.asn());
@@ -190,6 +261,12 @@ public final class IPBlackList extends AbstractRuleFeatureModule implements Relo
     }
 
 
+    @ApiOperation(
+            summary = "Add a local port rule",
+            tag = "Rules",
+            requestSchema = HandlePortRequestSchema.class,
+            status = 201,
+            description = "Persists the rule set and invalidates the matching cache.")
     private void handlePort(Context ctx) throws IOException {
         UserPortRequest req = ctx.bodyAsClass(UserPortRequest.class);
         ports.add(req.port());
@@ -199,6 +276,12 @@ public final class IPBlackList extends AbstractRuleFeatureModule implements Relo
         getCache().invalidateAll();
     }
 
+    @ApiOperation(
+            summary = "Add a local ip rule",
+            tag = "Rules",
+            requestSchema = HandleIPTestRequestSchema.class,
+            status = 201,
+            description = "Persists the rule set and invalidates the matching cache.")
     private void handleIPPut(Context context) throws IOException {
         IPAddress ipAddress = parseIPAddressFromReq(context);
         ips.add(ipAddress);
@@ -208,6 +291,12 @@ public final class IPBlackList extends AbstractRuleFeatureModule implements Relo
         getCache().invalidateAll();
     }
 
+    @ApiOperation(
+            summary = "Parse an IP or CIDR and inspect its range",
+            response = Object.class,
+            tag = "Rules",
+            requestSchema = HandleIPTestRequestSchema.class,
+            responseSchema = HandleIPTestResponseSchema.class)
     private void handleIPTest(Context context) throws IOException {
         IPAddress ipAddress = parseIPAddressFromReq(context);
         IPAddress lower = ipAddress.getLower().withoutPrefixLength();
@@ -237,6 +326,23 @@ public final class IPBlackList extends AbstractRuleFeatureModule implements Relo
         return true;
     }
 
+    @ApiOperation(
+            summary = "Read a local blacklist category",
+            response = Object.class,
+            tag = "Rules",
+            responseSchema = HandleWebAPIResponseSchema.class,
+            description = "Only the property named by ruleType is returned.",
+            parameters = {
+                @ApiParameter(
+                        name = "ruleType",
+                        in = ApiParameter.Location.PATH,
+                        required = true,
+                        description = "ruleType",
+                        allowedValues = {"ip", "port", "asn", "region", "city", "netType"})
+            },
+            errors = {
+                @ApiError(status = 404, description = "Unknown ruleType.", payload = Void.class)
+            })
     private void handleWebAPI(Context ctx) {
         Map<String, Object> map = new LinkedHashMap<>();
         switch (ctx.pathParam("ruleType")) {
@@ -425,4 +531,65 @@ public final class IPBlackList extends AbstractRuleFeatureModule implements Relo
     }
 
 
+
+    private static final class HandleWebAPIResponseSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            return ApiSchemas.object(
+                    "ip",
+                    ApiSchemas.array(ApiSchemas.type("string")),
+                    "port",
+                    ApiSchemas.array(ApiSchemas.type("integer")),
+                    "asn",
+                    ApiSchemas.array(ApiSchemas.type("integer")),
+                    "region",
+                    ApiSchemas.array(ApiSchemas.type("string")),
+                    "city",
+                    ApiSchemas.array(ApiSchemas.type("string")),
+                    "netType",
+                    ApiSchemas.array(ApiSchemas.type("string")));
+        }
+    }
+
+    private static final class HandleIPTestRequestSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            return ApiSchemas.required("ip", ApiSchemas.type("string"));
+        }
+    }
+
+    private static final class HandleIPTestResponseSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            return s.schema(UserIPTestResult.class);
+        }
+    }
+
+    private static final class HandlePortRequestSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            return ApiSchemas.required("port", ApiSchemas.type("integer"));
+        }
+    }
+
+    private static final class HandleASNRequestSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            return ApiSchemas.required("asn", ApiSchemas.type("integer"));
+        }
+    }
+
+    private static final class HandleRegionRequestSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            return ApiSchemas.required("region", ApiSchemas.type("string"));
+        }
+    }
+
+    private static final class HandleCitiesRequestSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            return ApiSchemas.required("city", ApiSchemas.type("string"));
+        }
+    }
 }

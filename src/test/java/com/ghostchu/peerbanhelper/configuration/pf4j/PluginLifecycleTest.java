@@ -141,6 +141,7 @@ class PluginLifecycleTest {
         }));
         try (var client = HttpClient.newHttpClient()) {
             when(web.routes()).thenReturn(app.unsafe.routes);
+            when(web.documentedRoutes()).thenReturn(new com.ghostchu.peerbanhelper.web.openapi.DocumentedRoutes(app.unsafe.routes));
             new DirectFieldAccessor(web).setPropertyValue("token", "demo");
             when(web.isContextAuthorized(any())).thenCallRealMethod();
             app.unsafe.routes.beforeMatched(ctx -> {
@@ -307,15 +308,19 @@ class PluginLifecycleTest {
         var web = host.getBean(JavalinWebContainer.class);
         var routes = mock(RoutesConfig.class, RETURNS_SELF);
         when(web.routes()).thenReturn(routes);
+        when(web.documentedRoutes()).thenReturn(new com.ghostchu.peerbanhelper.web.openapi.DocumentedRoutes(routes));
         host.getAutowireCapableBeanFactory().createBean(PBHPluginController.class).onEnable();
-        var handler = ArgumentCaptor.forClass(Handler.class);
-        verify(routes).post(eq("/api/plugins/operate"), handler.capture(), eq(Role.USER_WRITE));
+        var endpoints = ArgumentCaptor.forClass(io.javalin.router.Endpoint.class);
+        verify(routes, times(3)).addEndpoint(endpoints.capture());
+        var handler = endpoints.getAllValues().stream()
+                .filter(endpoint -> endpoint.path.equals("/api/plugins/operate"))
+                .findFirst().orElseThrow().handler;
         var ctx = mock(Context.class);
         when(ctx.bodyAsClass(PBHPluginController.OperatePluginDTO.class))
                 .thenReturn(new PBHPluginController.OperatePluginDTO("load", List.of("missing.jar")));
         try (var main = mockStatic(Main.class, CALLS_REAL_METHODS)) {
             main.when(Main::getPluginDirectory).thenReturn(plugins.toFile());
-            handler.getValue().handle(ctx);
+            handler.handle(ctx);
         }
         var response = ArgumentCaptor.forClass(StdResp.class);
         verify(ctx).json(response.capture());

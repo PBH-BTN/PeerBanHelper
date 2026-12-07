@@ -1,5 +1,6 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi
 
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc
 import com.ghostchu.peerbanhelper.module.AbstractSSEFeatureModule
 import com.ghostchu.peerbanhelper.module.impl.webapi.dto.BackgroundTaskDTO
 import com.ghostchu.peerbanhelper.module.impl.webapi.dto.BackgroundTaskEvent
@@ -36,7 +37,15 @@ class PBHBackgroundTaskController : AbstractSSEFeatureModule() {
     override fun getConfigName(): String = "webapi-background-tasks"
 
     override fun onEnable() {
-        webContainer.routes().sse("/api/tasks/live", this::handleSseConnection, Role.USER_READ)
+        webContainer.documentedRoutes().sse(
+            "/api/tasks/live", this::handleSseConnection, Role.USER_READ,
+            ApiDoc.events("Stream current tasks and live updates", BackgroundTaskEvent::class.java)
+                .tag("Logs and tasks")
+                .description(
+                    "SSE message data contains type UPDATED and a localized task DTO. " +
+                        "Each connection replays current tasks; Last-Event-ID is not used."
+                )
+        )
         backgroundTaskManager.addStatusListener(statusListener)
     }
 

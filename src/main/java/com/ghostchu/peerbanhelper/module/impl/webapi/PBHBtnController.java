@@ -1,5 +1,7 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
+import static com.ghostchu.peerbanhelper.text.TextManager.tl;
+
 import com.ghostchu.peerbanhelper.Main;
 import com.ghostchu.peerbanhelper.btn.BtnNetwork;
 import com.ghostchu.peerbanhelper.btn.ability.BtnAbility;
@@ -10,8 +12,15 @@ import com.ghostchu.peerbanhelper.text.Lang;
 import com.ghostchu.peerbanhelper.text.TranslationComponent;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
+import com.ghostchu.peerbanhelper.web.openapi.ApiOperation;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemaProvider;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+import com.ghostchu.peerbanhelper.web.openapi.SchemaGenerator;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
+import com.google.gson.JsonObject;
+
 import io.javalin.http.Context;
+
 import org.jetbrains.annotations.NotNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -20,8 +29,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
-
-import static com.ghostchu.peerbanhelper.text.TextManager.tl;
 
 @Component
 public class PBHBtnController extends AbstractFeatureModule {
@@ -55,11 +62,19 @@ public class PBHBtnController extends AbstractFeatureModule {
 
     @Override
     public void onEnable() {
-        javalinWebContainer.routes()
+        javalinWebContainer
+                .documentedRoutes()
                 .get("/api/modules/btn", this::status, Role.USER_READ);
         Main.getEventBus().register(this);
     }
 
+    @ApiOperation(
+            summary = "Read BTN configuration and negotiated abilities",
+            response = Object.class,
+            tag = "BTN",
+            responseSchema = StatusResponseSchema.class,
+            description = "Unavailable BTN returns success=false with null data.",
+            nullablePayload = true)
     private void status(Context context) {
         Map<String, Object> info = new HashMap<>();
         info.put("enabled", btnNetwork != null);
@@ -101,5 +116,39 @@ public class PBHBtnController extends AbstractFeatureModule {
 
     @Override
     public void onDisable() {
+    }
+
+    private static final class StatusResponseSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            return ApiSchemas.object(
+                    "enabled",
+                    ApiSchemas.type("boolean"),
+                    "configSuccess",
+                    ApiSchemas.type("boolean"),
+                    "configResult",
+                    ApiSchemas.nullable(ApiSchemas.type("string")),
+                    "abilities",
+                    ApiSchemas.array(
+                            ApiSchemas.object(
+                                    "name",
+                                    ApiSchemas.type("string"),
+                                    "displayName",
+                                    ApiSchemas.type("string"),
+                                    "description",
+                                    ApiSchemas.type("string"),
+                                    "lastSuccess",
+                                    ApiSchemas.type("boolean"),
+                                    "lastMessage",
+                                    ApiSchemas.nullable(ApiSchemas.type("string")),
+                                    "lastUpdateAt",
+                                    ApiSchemas.type("integer"))),
+                    "appId",
+                    ApiSchemas.type("string"),
+                    "appSecret",
+                    ApiSchemas.described(ApiSchemas.type("string"), "Masked secret."),
+                    "configUrl",
+                    ApiSchemas.type("string"));
+        }
     }
 }

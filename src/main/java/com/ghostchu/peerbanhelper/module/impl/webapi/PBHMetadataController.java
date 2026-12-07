@@ -8,8 +8,15 @@ import com.ghostchu.peerbanhelper.module.ModuleStatusType;
 import com.ghostchu.peerbanhelper.module.impl.webapi.dto.ModuleRecordDTO;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
+import com.ghostchu.peerbanhelper.web.openapi.ApiOperation;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemaProvider;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+import com.ghostchu.peerbanhelper.web.openapi.SchemaGenerator;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
+import com.google.gson.JsonObject;
+
 import io.javalin.http.Context;
+
 import org.jetbrains.annotations.NotNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -43,9 +50,16 @@ public final class PBHMetadataController extends AbstractFeatureModule {
 
     @Override
     public void onEnable() {
-        webContainer.routes().get("/api/metadata/manifest", this::handleManifest, Role.ANYONE);
+        webContainer
+                .documentedRoutes()
+                .get("/api/metadata/manifest", this::handleManifest, Role.ANYONE);
     }
 
+    @ApiOperation(
+            summary = "Read version, enabled modules and installation metadata",
+            response = Object.class,
+            tag = "System",
+            responseSchema = HandleManifestResponseSchema.class)
     private void handleManifest(Context ctx) {
         Map<String, Object> data = new HashMap<>();
         data.put("version", buildMeta);
@@ -66,4 +80,19 @@ public final class PBHMetadataController extends AbstractFeatureModule {
 
     }
 
+
+    private static final class HandleManifestResponseSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            return ApiSchemas.object(
+                    "version",
+                    s.schema(BuildMeta.class),
+                    "modules",
+                    ApiSchemas.array(s.schema(ModuleRecordDTO.class)),
+                    "installationId",
+                    ApiSchemas.type("string"),
+                    "analytics",
+                    ApiSchemas.type("boolean"));
+        }
+    }
 }

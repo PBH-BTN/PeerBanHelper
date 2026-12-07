@@ -1,5 +1,7 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
+import static com.ghostchu.peerbanhelper.text.TextManager.tl;
+
 import com.ghostchu.peerbanhelper.DownloaderServer;
 import com.ghostchu.peerbanhelper.ExternalSwitch;
 import com.ghostchu.peerbanhelper.Main;
@@ -19,26 +21,36 @@ import com.ghostchu.peerbanhelper.util.traversal.btstun.StunManager;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
 import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import com.ghostchu.peerbanhelper.web.openapi.ApiError;
+import com.ghostchu.peerbanhelper.web.openapi.ApiOperation;
+import com.ghostchu.peerbanhelper.web.openapi.ApiParameter;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemaProvider;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+import com.ghostchu.peerbanhelper.web.openapi.SchemaGenerator;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
 import com.ghostchu.simplereloadlib.ReloadStatus;
 import com.ghostchu.simplereloadlib.Reloadable;
 import com.google.gson.Gson;
+import com.google.gson.JsonObject;
 import com.google.gson.ToNumberPolicy;
 import com.google.gson.reflect.TypeToken;
 import com.sun.management.HotSpotDiagnosticMXBean;
+
 import io.javalin.http.Context;
 import io.javalin.http.HttpStatus;
+
 import lombok.extern.slf4j.Slf4j;
+
 import org.bspfsystems.yamlconfiguration.configuration.ConfigurationSection;
 import org.bspfsystems.yamlconfiguration.configuration.InvalidConfigurationException;
 import org.bspfsystems.yamlconfiguration.file.YamlConfiguration;
 import org.jetbrains.annotations.NotNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+
 import oshi.hardware.HardwareAbstractionLayer;
 import oshi.software.common.os.linux.LinuxOperatingSystem;
 
-import javax.management.MBeanServer;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -53,7 +65,7 @@ import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
-import static com.ghostchu.peerbanhelper.text.TextManager.tl;
+import javax.management.MBeanServer;
 
 @Slf4j
 @Component
@@ -91,13 +103,20 @@ public final class PBHGeneralController extends AbstractFeatureModule {
 
     @Override
     public void onEnable() {
-        var routes = webContainer.routes();
+        var routes = webContainer.documentedRoutes();
         routes.get("/api/general/status", this::handleStatusGet, Role.USER_READ)
-                .post("/api/general/refreshNatStatus", this::handleRefreshNatStatus, Role.USER_WRITE)
-                .get("/api/general/checkModuleAvailable", this::handleModuleAvailable, Role.USER_READ)
+                .post(
+                        "/api/general/refreshNatStatus",
+                        this::handleRefreshNatStatus,
+                        Role.USER_WRITE)
+                .get(
+                        "/api/general/checkModuleAvailable",
+                        this::handleModuleAvailable,
+                        Role.USER_READ)
                 .get("/api/general/stacktrace", this::handleDumpStackTrace, Role.USER_READ);
-        webContainer.documentedRoutes().get("/api/general/heapdump", this::handleHeapDump, Role.USER_WRITE,
-                ApiDoc.attachment("Download a gzip-compressed JVM heap dump in HPROF format", "application/octet-stream"));
+        webContainer
+                .documentedRoutes()
+                .get("/api/general/heapdump", this::handleHeapDump, Role.USER_WRITE);
         routes.post("/api/general/reload", this::handleReloading, Role.USER_WRITE)
                 .get("/api/general/global", this::handleGlobalConfigRead, Role.USER_READ)
                 .patch("/api/general/global", this::handleGlobalConfig, Role.USER_WRITE)
@@ -106,12 +125,24 @@ public final class PBHGeneralController extends AbstractFeatureModule {
     }
 
 
+    @ApiOperation(summary = "Schedule a NAT status refresh", tag = "System")
     private void handleRefreshNatStatus(@NotNull Context context) {
         Thread.ofVirtual().name("Refresh NAT Status").start(() -> bTStunManager.refreshNatType());
         context.json(new StdResp(true, "Refreshing NAT Status", null));
     }
 
 
+    @ApiOperation(
+            summary = "Dump JVM thread stacks",
+            kind = ApiDoc.ResponseKind.RAW,
+            mediaType = "text/plain",
+            response = String.class,
+            tag = "System",
+            alsoJsonString = true,
+            description =
+                    "Returns StdResp<string> only when request Content-Type is exactly"
+                        + " application/json; otherwise returns plain text. Accept does not select"
+                        + " the format.")
     private void handleDumpStackTrace(Context context) {
         StringBuilder threadDump = new StringBuilder();
         ThreadMXBean threadMXBean = ManagementFactory.getThreadMXBean();
@@ -125,6 +156,11 @@ public final class PBHGeneralController extends AbstractFeatureModule {
         }
     }
 
+    @ApiOperation(
+            summary = "Read global pause and analytics state",
+            response = Object.class,
+            tag = "System",
+            responseSchema = HandleGlobalConfigReadResponseSchema.class)
     private void handleGlobalConfigRead(Context context) {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("globalPaused", downloaderServer.isGlobalPaused());
@@ -132,6 +168,11 @@ public final class PBHGeneralController extends AbstractFeatureModule {
         context.json(new StdResp(true, null, data));
     }
 
+    @ApiOperation(
+            summary = "Update global pause state",
+            tag = "System",
+            requestBody = GlobalOptionPatchBody.class,
+            description = "Omitted or null globalPaused leaves the current state unchanged.")
     private void handleGlobalConfig(Context context) {
         var body = context.bodyAsClass(GlobalOptionPatchBody.class);
         if (body == null) {
@@ -143,6 +184,19 @@ public final class PBHGeneralController extends AbstractFeatureModule {
         context.json(new StdResp(true, "OK!", null));
     }
 
+    @ApiOperation(
+            summary = "Check whether a module is enabled",
+            response = Boolean.class,
+            tag = "System",
+            parameters = {
+                @ApiParameter(
+                        name = "module",
+                        required = true,
+                        description =
+                                "Module name, config name, simple or full class name;"
+                                    + " case-insensitive.",
+                        type = String.class)
+            })
     private void handleModuleAvailable(Context context) {
         var moduleName = context.queryParam("module");
         if (moduleName == null) {
@@ -162,6 +216,11 @@ public final class PBHGeneralController extends AbstractFeatureModule {
         context.json(new StdResp(true, null, false));
     }
 
+    @ApiOperation(
+            summary = "Download a gzip-compressed JVM heap dump in HPROF format",
+            kind = ApiDoc.ResponseKind.ATTACHMENT,
+            mediaType = "application/octet-stream",
+            tag = "System")
     private void handleHeapDump(Context context) throws IOException {
         MBeanServer server = ManagementFactory.getPlatformMBeanServer();
         HotSpotDiagnosticMXBean mxBean = ManagementFactory.newPlatformMXBeanProxy(
@@ -185,6 +244,11 @@ public final class PBHGeneralController extends AbstractFeatureModule {
         }
     }
 
+    @ApiOperation(
+            summary = "Read JVM, operating system and application status",
+            response = Object.class,
+            tag = "System",
+            responseSchema = HandleStatusGetResponseSchema.class)
     private void handleStatusGet(Context context) {
         // 有点大而全了，需要和前端看看哪些不需要可以删了
         Map<String, Object> data = new LinkedHashMap<>();
@@ -303,6 +367,14 @@ public final class PBHGeneralController extends AbstractFeatureModule {
         return mem;
     }
 
+    @ApiOperation(
+            summary = "Reload configuration and modules",
+            response = ReloadEntryDTO.class,
+            container = ApiOperation.Container.LIST,
+            tag = "System",
+            description =
+                    "Inspect per-module reload results and success; some changes require a"
+                        + " restart.")
     private void handleReloading(Context context) {
         Main.setupConfiguration();
         var result = Main.getReloadManager().reload();
@@ -339,6 +411,28 @@ public final class PBHGeneralController extends AbstractFeatureModule {
         context.json(new StdResp(success, tl(locale(context), message), entryList));
     }
 
+    @ApiOperation(
+            summary = "Read configuration as a JSON tree",
+            response = JsonObject.class,
+            tag = "Configuration",
+            description =
+                    "YAML hyphens become underscores. Push providers and expression rules are"
+                        + " converted to editable lists. Fields depend on the selected"
+                        + " configuration file; demo mode redacts secrets.",
+            parameters = {
+                @ApiParameter(
+                        name = "configName",
+                        in = ApiParameter.Location.PATH,
+                        required = true,
+                        description = "Configuration file selector.",
+                        allowedValues = {"config", "profile"})
+            },
+            errors = {
+                @ApiError(
+                        status = 404,
+                        description = "Unknown configuration name.",
+                        emptyBody = true)
+            })
     private void handleConfigGet(Context context) throws IOException, InvalidConfigurationException {
         YamlConfiguration yamlConfiguration = new YamlConfiguration();
         yamlConfiguration.getOptions()
@@ -372,6 +466,31 @@ public final class PBHGeneralController extends AbstractFeatureModule {
         context.json(new StdResp(true, null, replaceKeys(yamlConfiguration, "-", "_")));
     }
 
+    @ApiOperation(
+            summary = "Merge, persist and reload configuration",
+            response = ReloadEntryDTO.class,
+            container = ApiOperation.Container.LIST,
+            tag = "Configuration",
+            requestBody = JsonObject.class,
+            status = 201,
+            description =
+                    "Supply the partial JSON tree returned by GET. Nested objects merge; lists"
+                        + " replace existing lists. Underscores map back to YAML hyphens. Inspect"
+                        + " reload results for restart requirements.",
+            parameters = {
+                @ApiParameter(
+                        name = "configName",
+                        in = ApiParameter.Location.PATH,
+                        required = true,
+                        description = "Configuration file selector.",
+                        allowedValues = {"config", "profile"})
+            },
+            errors = {
+                @ApiError(
+                        status = 404,
+                        description = "Unknown configuration name.",
+                        emptyBody = true)
+            })
     private void handleConfigPut(Context context) throws IOException, InvalidConfigurationException {
         File configFile;
         YamlConfiguration yamlConfiguration = new YamlConfiguration();
@@ -533,4 +652,109 @@ public final class PBHGeneralController extends AbstractFeatureModule {
 
     }
 
+
+    private static final class HandleStatusGetResponseSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            return ApiSchemas.object(
+                    "jvm",
+                    ApiSchemas.object(
+                            "version",
+                            ApiSchemas.type("string"),
+                            "vendor",
+                            ApiSchemas.type("string"),
+                            "runtime",
+                            ApiSchemas.type("string"),
+                            "bitness",
+                            ApiSchemas.type("integer"),
+                            "memory",
+                            ApiSchemas.object(
+                                    "heap",
+                                    ApiSchemas.object(
+                                            "init",
+                                            ApiSchemas.type("integer"),
+                                            "max",
+                                            ApiSchemas.type("integer"),
+                                            "used",
+                                            ApiSchemas.type("integer"),
+                                            "free",
+                                            ApiSchemas.type("integer"),
+                                            "committed",
+                                            ApiSchemas.type("integer")),
+                                    "non_heap",
+                                    ApiSchemas.object(
+                                            "init",
+                                            ApiSchemas.type("integer"),
+                                            "max",
+                                            ApiSchemas.type("integer"),
+                                            "used",
+                                            ApiSchemas.type("integer"),
+                                            "free",
+                                            ApiSchemas.type("integer"),
+                                            "committed",
+                                            ApiSchemas.type("integer"))),
+                            "startup_arguments",
+                            ApiSchemas.array(ApiSchemas.type("string"))),
+                    "system",
+                    ApiSchemas.object(
+                            "architecture",
+                            ApiSchemas.type("string"),
+                            "cores",
+                            ApiSchemas.type("integer"),
+                            "load",
+                            ApiSchemas.type("number"),
+                            "os",
+                            ApiSchemas.type("string"),
+                            "version",
+                            ApiSchemas.type("string"),
+                            "network",
+                            ApiSchemas.object(
+                                    "internet_access",
+                                    s.schema(HTTPUtil.NetworkReachability.class),
+                                    "use_proxy",
+                                    ApiSchemas.type("boolean"),
+                                    "reverse_proxy",
+                                    ApiSchemas.type("boolean"),
+                                    "client_ip",
+                                    ApiSchemas.type("string"),
+                                    "nat_type",
+                                    ApiSchemas.type("string")),
+                            "memory",
+                            ApiSchemas.object(
+                                    "total",
+                                    ApiSchemas.type("integer"),
+                                    "free",
+                                    ApiSchemas.type("integer"),
+                                    "page_size",
+                                    ApiSchemas.type("integer"))),
+                    "peerbanhelper",
+                    ApiSchemas.object(
+                            "version",
+                            ApiSchemas.type("string"),
+                            "commit_id",
+                            ApiSchemas.type("string"),
+                            "compile_time",
+                            ApiSchemas.described(ApiSchemas.type("integer"), "Unix seconds."),
+                            "release",
+                            ApiSchemas.type("string"),
+                            "uptime",
+                            ApiSchemas.described(
+                                    ApiSchemas.type("integer"), "Seconds since startup."),
+                            "data_dir",
+                            ApiSchemas.type("string"),
+                            "database_type",
+                            ApiSchemas.type("string")));
+        }
+    }
+
+    private static final class HandleGlobalConfigReadResponseSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            return ApiSchemas.object(
+                    "globalPaused",
+                    ApiSchemas.type("boolean"),
+                    "analytics",
+                    ApiSchemas.type("boolean"));
+        }
+    }
 }
