@@ -15,6 +15,11 @@ start "" "%JAVAW_EXEC%"^
  -XX:+UseCompactObjectHeaders^
  -XX:-UseBASE64Intrinsics^
  --enable-native-access=ALL-UNNAMED^
+ --add-opens=java.desktop/java.awt=ALL-UNNAMED^
+ --add-opens=java.desktop/sun.awt.windows=ALL-UNNAMED^
+ --add-opens=java.desktop/sun.lwawt=ALL-UNNAMED^
+ --add-opens=java.desktop/sun.lwawt.macosx=ALL-UNNAMED^
+ --add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED^
  -Djdk.attach.allowAttachSelf=true^
  -XX:MaxRAMPercentage=85.0^
  -XX:SoftMaxHeapSize=386M^

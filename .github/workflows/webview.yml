@@ -1,0 +1,129 @@
+name: Embedded WebView
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_run_id:
+        description: Existing Java CI run with gradle-dist and matching install4j media
+        type: string
+        required: false
+  workflow_call:
+    inputs:
+      packaged:
+        type: boolean
+        default: false
+  push:
+    paths:
+      - 'src/main/java/com/ghostchu/peerbanhelper/platform/**'
+      - 'src/main/java/com/ghostchu/peerbanhelper/gui/impl/swing/mainwindow/SwingMainWindow.java'
+      - 'src/main/java/com/ghostchu/peerbanhelper/gui/impl/swing/mainwindow/component/WebUITab.java'
+      - 'test/webview/**'
+      - '.github/workflows/webview.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-2025, media: 'PeerBanHelper_windows-x64_[0-9]*[0-9].exe' }
+          - { runner: windows-11-arm, media: 'PeerBanHelper_windows-arm64_[0-9]*[0-9].exe' }
+          - { runner: macos-15-intel, media: 'PeerBanHelper_macos_macos-amd64_*.dmg' }
+          - { runner: macos-15, media: 'PeerBanHelper_macos_macos-aarch64_*.dmg' }
+          - { runner: ubuntu-24.04, media: 'PeerBanHelper_linux-amd64_*.sh' }
+          - { runner: ubuntu-24.04-arm, media: 'PeerBanHelper_linux-aarch64_*.sh' }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: ${{ matrix.runner == 'windows-11-arm' && 'microsoft' || 'temurin' }}
+          java-version: '25'
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 libglib2.0-bin xvfb xauth dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk weston xwayland
+      - name: Dismiss first-login setup on the disposable Windows ARM runner
+        if: matrix.runner == 'windows-11-arm'
+        shell: pwsh
+        run: |
+          $key = 'HKCU:\Software\Policies\Microsoft\Windows\OOBE'
+          New-Item $key -Force | Out-Null
+          New-ItemProperty $key -Name DisablePrivacyExperience -PropertyType DWord -Value 1 -Force | Out-Null
+          Get-Process -Name UserOOBEBroker,CloudExperienceHostBroker,WWAHost -ErrorAction SilentlyContinue | Stop-Process
+          Get-Process | Where-Object MainWindowTitle | Select-Object ProcessName,MainWindowTitle
+      - uses: actions/download-artifact@v8
+        if: inputs.packaged || inputs.artifact_run_id
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.artifact_run_id || github.run_id }}
+          name: gradle-dist
+          path: build/release
+      - uses: actions/download-artifact@v8
+        if: inputs.packaged || inputs.artifact_run_id
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.artifact_run_id || github.run_id }}
+          pattern: ${{ matrix.media }}
+          path: build/media
+      - name: Exercise the embedded browser
+        shell: bash
+        run: |
+          mkdir -p build/webview-test
+          platform=src/main/java/com/ghostchu/peerbanhelper/platform
+          javac -d build/webview-test "$platform"/types/WebView*.java "$platform"/impl/webview/*.java test/webview/WebViewSmoke.java
+          options=(--enable-native-access=ALL-UNNAMED --add-opens=java.desktop/java.awt=ALL-UNNAMED)
+          run=()
+          case "${RUNNER_OS}" in
+            Windows) options+=(--add-opens=java.desktop/sun.awt.windows=ALL-UNNAMED) ;;
+            macOS) options+=(--add-opens=java.desktop/sun.lwawt=ALL-UNNAMED --add-opens=java.desktop/sun.lwawt.macosx=ALL-UNNAMED) ;;
+            Linux) options+=(--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED); run=(xvfb-run -a dbus-run-session --) ;;
+          esac
+          "${run[@]}" java "${options[@]}" -cp build/webview-test WebViewSmoke
+          if [[ "${{ (inputs.packaged || inputs.artifact_run_id != '') }}" == "true" ]]; then
+            mv build/release/libs/PeerBanHelper.jar build/release/
+            sep=:
+            if [[ "${RUNNER_OS}" == Windows ]]; then
+              sep=';'
+              cp -R platform-natives/windows-x86_64/libraries/. build/release/libraries/
+              cp -R platform-natives/windows-aarch64/libraries/. build/release/libraries/
+            fi
+            cp="build/release/PeerBanHelper.jar${sep}build/release/libraries/*"
+            mkdir -p build/webview-app-test
+            javac -cp "$cp" -d build/webview-app-test test/webview/PackagedWebUiSmoke.java
+            if [[ "${RUNNER_OS}" == Linux ]]; then
+              export XDG_CURRENT_DESKTOP=GNOME
+              mkdir -p ~/.config/xdg-desktop-portal
+              printf '[preferred]\ndefault=gtk\n' > ~/.config/xdg-desktop-portal/portals.conf
+            fi
+            PBH_TEST_SYSTEM_THEME=1 "${run[@]}" java "${options[@]}" -Xmx768m -cp "$cp${sep}build/webview-app-test" PackagedWebUiSmoke
+            "${run[@]}" python test/webview/installed_gui.py build/media
+          fi
+      - name: Exercise the XWayland embed
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          export XDG_RUNTIME_DIR=$(mktemp -d) XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY=pbh-wayland DISPLAY=:88
+          weston -B headless --renderer=pixman --width=1280 --height=900 -S "$WAYLAND_DISPLAY" --idle-time=0 --no-config > "$RUNNER_TEMP/weston.log" 2>&1 &
+          compositor=$!
+          trap 'kill "$compositor"' EXIT
+          for i in {1..50}; do [[ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]] && break; sleep .1; done
+          Xwayland "$DISPLAY" -noreset -geometry 1280x800 > "$RUNNER_TEMP/xwayland.log" 2>&1 &
+          for i in {1..50}; do [[ -S /tmp/.X11-unix/X88 ]] && break; sleep .1; done
+          dbus-run-session -- java -Dawt.robot.screenshotMethod=x11 --enable-native-access=ALL-UNNAMED --add-opens=java.desktop/java.awt=ALL-UNNAMED --add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED -cp build/webview-test WebViewSmoke
+      - uses: actions/download-artifact@v8
+        if: runner.os == 'Windows' && (inputs.packaged || inputs.artifact_run_id)
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.artifact_run_id || github.run_id }}
+          pattern: PeerBanHelper_Windows_*_Portable_nojava.zip
+          skip-decompress: true
+          path: build/portable
+      - name: Start the portable GUI with the runner's native JDK
+        if: runner.os == 'Windows' && (inputs.packaged || inputs.artifact_run_id)
+        run: python test/webview/installed_gui.py build/portable
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: webview-failure-${{ matrix.runner }}
+          path: build/webview-test/failed-*.png

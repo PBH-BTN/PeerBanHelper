@@ -1,5 +1,8 @@
 package com.ghostchu.peerbanhelper.module.impl.rule;
 
+import static com.ghostchu.peerbanhelper.text.TextManager.tl;
+import static com.ghostchu.peerbanhelper.text.TextManager.tlUI;
+
 import com.ghostchu.peerbanhelper.ExternalSwitch;
 import com.ghostchu.peerbanhelper.Main;
 import com.ghostchu.peerbanhelper.banpipeline.PipelineTask;
@@ -23,16 +26,27 @@ import com.ghostchu.peerbanhelper.util.scriptengine.CompiledScript;
 import com.ghostchu.peerbanhelper.util.scriptengine.ScriptEngineManager;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import com.ghostchu.peerbanhelper.web.openapi.ApiError;
+import com.ghostchu.peerbanhelper.web.openapi.ApiOperation;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemaProvider;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+import com.ghostchu.peerbanhelper.web.openapi.SchemaGenerator;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
+import com.ghostchu.peerbanhelper.wrapper.StructuredData;
 import com.ghostchu.simplereloadlib.ReloadResult;
 import com.ghostchu.simplereloadlib.Reloadable;
+import com.google.gson.JsonObject;
 import com.googlecode.aviator.exception.ExpressionSyntaxErrorException;
 import com.googlecode.aviator.exception.TimeoutException;
+
 import io.javalin.http.Context;
 import io.javalin.http.HttpStatus;
 import io.sentry.Sentry;
+
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
+
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.springframework.core.io.Resource;
@@ -51,9 +65,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
-
-import static com.ghostchu.peerbanhelper.text.TextManager.tl;
-import static com.ghostchu.peerbanhelper.text.TextManager.tlUI;
 
 @Slf4j
 @Component
@@ -84,14 +95,23 @@ public final class ExpressionRule extends AbstractRuleFeatureModule implements R
             log.error("Failed to load scripts", e);
             Sentry.captureException(e);
         }
-        javalinWebContainer.routes()
+        javalinWebContainer
+                .documentedRoutes()
                 .get("/api/" + getConfigName() + "/scripts", this::listScripts, Role.USER_READ)
                 .get("/api/" + getConfigName() + "/editable", this::editable, Role.USER_READ)
                 .get("/api/" + getConfigName() + "/{scriptId}", this::readScript, Role.USER_READ)
                 .put("/api/" + getConfigName() + "/{scriptId}", this::writeScript, Role.USER_WRITE)
-                .delete("/api/" + getConfigName() + "/{scriptId}", this::deleteScript, Role.USER_WRITE);
+                .delete(
+                        "/api/" + getConfigName() + "/{scriptId}",
+                        this::deleteScript,
+                        Role.USER_WRITE);
     }
 
+    @ApiOperation(
+            summary = "Check whether the current client can edit scripts",
+            response = Object.class,
+            tag = "Scripts",
+            responseSchema = EditableResponseSchema.class)
     private void editable(Context context) {
         Map<String, Object> map = new HashMap<>();
         var editable = isSafeNetworkEnvironment(context);
@@ -100,6 +120,24 @@ public final class ExpressionRule extends AbstractRuleFeatureModule implements R
         context.json(new StdResp(true, null, map));
     }
 
+    @ApiOperation(
+            summary = "Delete and reload a rule script",
+            tag = "Scripts",
+            description =
+                    "Requires a local or loopback client without a reverse proxy unless explicitly"
+                        + " overridden by the server. The script filename must use a supported"
+                        + " extension.",
+            errors = {
+                @ApiError(
+                        status = 400,
+                        description = "Invalid identifier, syntax or rejected content.",
+                        payload = Void.class),
+                @ApiError(
+                        status = 403,
+                        description = "Not logged in or unsafe network environment.",
+                        payload = Void.class),
+                @ApiError(status = 404, description = "Script not found.", payload = Void.class)
+            })
     private void deleteScript(Context context) throws IOException {
         if (!isSafeNetworkEnvironment(context)) {
             context.status(HttpStatus.FORBIDDEN);
@@ -123,6 +161,27 @@ public final class ExpressionRule extends AbstractRuleFeatureModule implements R
         reloadConfig();
     }
 
+    @ApiOperation(
+            summary = "Write and reload a rule script",
+            tag = "Scripts",
+            requestMediaType = "text/plain",
+            requestBody = String.class,
+            description =
+                    "Requires a local or loopback client without a reverse proxy unless explicitly"
+                        + " overridden by the server. The script filename must use a supported"
+                        + " extension. Validates syntax and runs the platform malware scanner"
+                        + " before saving.",
+            errors = {
+                @ApiError(
+                        status = 400,
+                        description = "Invalid identifier, syntax or rejected content.",
+                        payload = Void.class),
+                @ApiError(
+                        status = 403,
+                        description = "Not logged in or unsafe network environment.",
+                        payload = Void.class),
+                @ApiError(status = 404, description = "Script not found.", payload = Void.class)
+            })
     private void writeScript(Context context) throws IOException {
         if (!isSafeNetworkEnvironment(context)) {
             context.status(HttpStatus.FORBIDDEN);
@@ -164,6 +223,17 @@ public final class ExpressionRule extends AbstractRuleFeatureModule implements R
         reloadConfig();
     }
 
+    @ApiOperation(
+            summary = "Read UTF-8 rule script content",
+            response = String.class,
+            tag = "Scripts",
+            errors = {
+                @ApiError(
+                        status = 400,
+                        description = "Invalid or unsupported script identifier.",
+                        payload = Void.class),
+                @ApiError(status = 404, description = "Script not found.", payload = Void.class)
+            })
     private void readScript(Context context) throws IOException {
         var scriptId = context.pathParam("scriptId");
         File readFile = getIfAllowedScriptId(scriptId);
@@ -216,6 +286,12 @@ public final class ExpressionRule extends AbstractRuleFeatureModule implements R
         return target.startsWith(path);
     }
 
+    @ApiOperation(
+            summary = "List loaded rule scripts",
+            response = ExpressionMetadataDto.class,
+            container = ApiOperation.Container.PAGE,
+            tag = "Scripts",
+            query = {ApiDoc.Query.PAGE})
     private void listScripts(Context context) {
         Pageable pageable = new Pageable(context);
         List<ExpressionMetadataDto> list = new ArrayList<>();
@@ -297,16 +373,16 @@ public final class ExpressionRule extends AbstractRuleFeatureModule implements R
                 Object returns = script.execute(env);
                 result = scriptEngineManager.handleResult(script, banDuration, returns);
             } catch (TimeoutException timeoutException) {
-                return pass();
+                return pass(StructuredData.create().add("endReason", "Script execution timeout").add("scriptName", script.name()));
             } catch (Exception ex) {
                 log.error(tlUI(Lang.RULE_ENGINE_ERROR, script.name()), ex);
                 //Sentry.captureException(ex);
-                return pass();
+                return pass(StructuredData.create().add("endReason", "Script execution error").add("scriptName", script.name()));
             }
             if (result != null && result.action() != PeerAction.NO_ACTION) {
                 return result;
             } else {
-                return pass();
+                return pass(StructuredData.create().add("endReason", "Script execution returned no action").add("scriptName", script.name()));
             }
         }, script.cacheable());
     }
@@ -408,5 +484,16 @@ public final class ExpressionRule extends AbstractRuleFeatureModule implements R
 
     record ExpressionMetadataDto(String id, String name, String author, boolean cacheable, boolean threadSafe,
                                  String version) {
+    }
+
+    private static final class EditableResponseSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            return ApiSchemas.object(
+                    "editable",
+                    ApiSchemas.type("boolean"),
+                    "reason",
+                    ApiSchemas.nullable(ApiSchemas.type("string")));
+        }
     }
 }

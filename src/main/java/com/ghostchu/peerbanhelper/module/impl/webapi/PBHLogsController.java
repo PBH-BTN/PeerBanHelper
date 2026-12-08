@@ -7,11 +7,16 @@ import com.ghostchu.peerbanhelper.module.impl.webapi.dto.WebUILogEntryDTO;
 import com.ghostchu.peerbanhelper.util.logger.JListAppender;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import com.ghostchu.peerbanhelper.web.openapi.ApiOperation;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
 import com.google.common.eventbus.Subscribe;
+
 import io.javalin.http.Context;
 import io.javalin.http.sse.SseClient;
+
 import lombok.extern.slf4j.Slf4j;
+
 import org.jetbrains.annotations.NotNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -40,13 +45,21 @@ public final class PBHLogsController extends AbstractSSEFeatureModule {
 
     @Override
     public void onEnable() {
-        webContainer.routes()
-                .get("/api/logs/history", this::handleLogs, Role.USER_WRITE)
-                .sse("/api/logs/live", this::handleLiveConnection, Role.USER_WRITE)
-        ;
+        webContainer.documentedRoutes().get("/api/logs/history", this::handleLogs, Role.USER_WRITE);
+        webContainer
+                .documentedRoutes()
+                .sse("/api/logs/live", this::handleLiveConnection, Role.USER_WRITE);
         Main.getEventBus().register(this);
     }
 
+    @ApiOperation(
+            summary = "Stream buffered and live log entries",
+            response = WebUILogEntryDTO.class,
+            kind = ApiDoc.ResponseKind.EVENTS,
+            tag = "Logs and tasks",
+            description =
+                    "SSE message data contains log-entry JSON. Each connection replays the current"
+                        + " buffer; Last-Event-ID does not select a resume position.")
     private void handleLiveConnection(SseClient sseClient) {
         log.debug("Established Logs SSE Connection: {}", sseClient);
         sendCurrentLogs(sseClient);
@@ -82,6 +95,14 @@ public final class PBHLogsController extends AbstractSSEFeatureModule {
         });
     }
 
+    @ApiOperation(
+            summary = "Read buffered log entries",
+            response = WebUILogEntryDTO.class,
+            container = ApiOperation.Container.LIST,
+            tag = "Logs and tasks",
+            description =
+                    "SSE message data contains log-entry JSON. Each connection replays the current"
+                        + " buffer; Last-Event-ID does not select a resume position.")
     private void handleLogs(Context ctx) {
         ctx.status(200);
         var list = JListAppender.ringDeque.stream().map(e -> new WebUILogEntryDTO(

@@ -1,5 +1,7 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
+import static com.ghostchu.peerbanhelper.text.TextManager.tl;
+
 import com.ghostchu.peerbanhelper.ExternalSwitch;
 import com.ghostchu.peerbanhelper.Main;
 import com.ghostchu.peerbanhelper.downloader.Downloader;
@@ -8,6 +10,11 @@ import com.ghostchu.peerbanhelper.module.AbstractFeatureModule;
 import com.ghostchu.peerbanhelper.module.ModuleStatus;
 import com.ghostchu.peerbanhelper.module.ModuleStatusType;
 import com.ghostchu.peerbanhelper.module.impl.webapi.dto.*;
+import com.ghostchu.peerbanhelper.module.impl.webapi.dto.AutoStunConfigDto;
+import com.ghostchu.peerbanhelper.module.impl.webapi.dto.AutoStunConfigForm;
+import com.ghostchu.peerbanhelper.module.impl.webapi.dto.TunnelInfoDTO;
+import com.ghostchu.peerbanhelper.module.impl.webapi.dto.TunnelProxyConnectionDTO;
+import com.ghostchu.peerbanhelper.module.impl.webapi.dto.TunnelsDTO;
 import com.ghostchu.peerbanhelper.text.Lang;
 import com.ghostchu.peerbanhelper.text.TranslationComponent;
 import com.ghostchu.peerbanhelper.util.SystemInfoProviderWrapper;
@@ -20,16 +27,19 @@ import com.ghostchu.peerbanhelper.util.traversal.forwarder.ForwarderIOHandlerTyp
 import com.ghostchu.peerbanhelper.util.traversal.forwarder.table.ConnectionStatistics;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import com.ghostchu.peerbanhelper.web.openapi.ApiOperation;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
+
 import io.javalin.http.Context;
+
 import lombok.extern.slf4j.Slf4j;
+
 import org.jetbrains.annotations.NotNull;
 import org.springframework.stereotype.Component;
 
 import java.net.InetSocketAddress;
 import java.util.*;
-
-import static com.ghostchu.peerbanhelper.text.TextManager.tl;
 
 @Component
 @Slf4j
@@ -64,13 +74,17 @@ public class PBHAutoStunController extends AbstractFeatureModule {
 
     @Override
     public void onEnable() {
-        javalinWebContainer.routes()
+        javalinWebContainer
+                .documentedRoutes()
                 .get("/api/autostun/status", this::getModuleStatus, Role.USER_READ)
                 .post("/api/autostun/refreshNatType", this::refreshNatType, Role.USER_WRITE)
                 .post("/api/autostun/restart", this::autoStunRestart, Role.USER_WRITE)
                 .get("/api/autostun/tunnels", this::tunnels, Role.USER_READ)
                 .get("/api/autostun/tunnel/{downloader}/info", this::tunnelInfo, Role.USER_READ)
-                .get("/api/autostun/tunnel/{downloader}/connections", this::tunnelConnections, Role.USER_READ)
+                .get(
+                        "/api/autostun/tunnel/{downloader}/connections",
+                        this::tunnelConnections,
+                        Role.USER_READ)
                 .put("/api/autostun/config", this::putModuleConfig, Role.USER_WRITE);
     }
 
@@ -83,6 +97,10 @@ public class PBHAutoStunController extends AbstractFeatureModule {
                 .build();
     }
 
+    @ApiOperation(
+            summary = "Read AutoSTUN configuration and NAT status",
+            response = AutoStunConfigDto.class,
+            tag = "AutoSTUN")
     private void getModuleStatus(@NotNull Context context) {
         var section = Main.getMainConfig().getConfigurationSection("auto-stun");
         if (section == null) throw new IllegalStateException("Auto-stun configuration section not found");
@@ -104,6 +122,10 @@ public class PBHAutoStunController extends AbstractFeatureModule {
         context.json(new StdResp(true, null, autoStunConfigDto));
     }
 
+    @ApiOperation(
+            summary = "Persist AutoSTUN configuration and restart tunnels",
+            tag = "AutoSTUN",
+            requestBody = AutoStunConfigForm.class)
     private void putModuleConfig(@NotNull Context context) throws Exception {
         AutoStunConfigForm autoStunConfigForm = context.bodyAsClass(AutoStunConfigForm.class);
         var section = Main.getMainConfig().getConfigurationSection("auto-stun");
@@ -121,6 +143,16 @@ public class PBHAutoStunController extends AbstractFeatureModule {
         context.json(new StdResp(true, tl(locale(context), Lang.AUTOSTUN_CONFIG_REAPPLIED), null));
     }
 
+    @ApiOperation(
+            summary = "List current tunnel proxy connections",
+            response = TunnelProxyConnectionDTO.class,
+            container = ApiOperation.Container.PAGE,
+            tag = "AutoSTUN",
+            query = {ApiDoc.Query.PAGE},
+            description =
+                    "Sorted by downstream bytes then upstream bytes descending. Missing resources"
+                        + " return HTTP 200 with success=false and null data, or an empty list when"
+                        + " the forwarder is absent.")
     private void tunnelConnections(@NotNull Context context) {
         Pageable pageable = new Pageable(context);
         var downloaderId = context.pathParam("downloader");
@@ -172,6 +204,14 @@ public class PBHAutoStunController extends AbstractFeatureModule {
         context.json(new StdResp(true, null, new PBHPage<>(pageable.getPage(), pageable.getSize(), total, connectionList.stream().skip(skip).limit(pageable.getSize()).toList())));
     }
 
+    @ApiOperation(
+            summary = "Read a downloader tunnel status",
+            response = TunnelInfoDTO.class,
+            nullablePayload = true,
+            tag = "AutoSTUN",
+            description =
+                    "A missing downloader or tunnel returns HTTP 200 with success=false and null"
+                        + " data.")
     private void tunnelInfo(@NotNull Context context) {
         var downloaderId = context.pathParam("downloader");
         var downloader = downloaderManager.getDownloaderById(downloaderId);
@@ -187,6 +227,11 @@ public class PBHAutoStunController extends AbstractFeatureModule {
         context.json(new StdResp(true, null, toTunnelInfoDto(locale(context), stunInstance)));
     }
 
+    @ApiOperation(
+            summary = "List downloader tunnels",
+            response = TunnelsDTO.class,
+            container = ApiOperation.Container.LIST,
+            tag = "AutoSTUN")
     private void tunnels(@NotNull Context context) {
         List<TunnelsDTO> tunnels = new ArrayList<>();
         for (Map.Entry<Downloader, BTStunInstance> entry : bTStunManager.getDownloadStunInstances().entrySet()) {
@@ -218,6 +263,7 @@ public class PBHAutoStunController extends AbstractFeatureModule {
         );
     }
 
+    @ApiOperation(summary = "Reload AutoSTUN and restart its tunnels", tag = "AutoSTUN")
     private void autoStunRestart(@NotNull Context context) {
         try {
             bTStunManager.reloadModule();
@@ -227,6 +273,7 @@ public class PBHAutoStunController extends AbstractFeatureModule {
         context.json(new StdResp(true, tl(locale(context), new TranslationComponent(Lang.AUTOSTUN_RESTARTED)), null));
     }
 
+    @ApiOperation(summary = "Schedule a NAT-type refresh", tag = "AutoSTUN")
     private void refreshNatType(@NotNull Context context) {
         Thread.ofVirtual().name("Refresh NAT Status").start(stunManager::refreshNatType);
         context.json(new StdResp(true, "Refreshing NAT Status", null));

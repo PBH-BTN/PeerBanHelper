@@ -1,7 +1,10 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
+import static com.ghostchu.peerbanhelper.text.TextManager.tl;
+
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.ghostchu.peerbanhelper.bittorrent.peer.PeerFlag;
+import com.ghostchu.peerbanhelper.databasent.dto.ClientAnalyseResult;
 import com.ghostchu.peerbanhelper.databasent.dto.TrafficDataComputed;
 import com.ghostchu.peerbanhelper.databasent.service.HistoryService;
 import com.ghostchu.peerbanhelper.databasent.service.PeerConnectionMetricsService;
@@ -10,6 +13,7 @@ import com.ghostchu.peerbanhelper.databasent.service.TrafficJournalService;
 import com.ghostchu.peerbanhelper.databasent.table.HistoryEntity;
 import com.ghostchu.peerbanhelper.databasent.table.PeerRecordEntity;
 import com.ghostchu.peerbanhelper.module.AbstractFeatureModule;
+import com.ghostchu.peerbanhelper.module.impl.webapi.dto.PeerConnectionMetricsDTO;
 import com.ghostchu.peerbanhelper.module.impl.webapi.dto.SimpleOffsetDateTimeIntKVDTO;
 import com.ghostchu.peerbanhelper.module.impl.webapi.dto.SimpleStringIntKVDTO;
 import com.ghostchu.peerbanhelper.text.Lang;
@@ -24,10 +28,20 @@ import com.ghostchu.peerbanhelper.util.query.PBHPage;
 import com.ghostchu.peerbanhelper.util.query.Pageable;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
+import com.ghostchu.peerbanhelper.web.openapi.ApiDoc;
+import com.ghostchu.peerbanhelper.web.openapi.ApiOperation;
+import com.ghostchu.peerbanhelper.web.openapi.ApiParameter;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemaProvider;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+import com.ghostchu.peerbanhelper.web.openapi.SchemaGenerator;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
+import com.google.gson.JsonObject;
+
 import io.javalin.http.Context;
+
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
+
 import org.jetbrains.annotations.NotNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -40,8 +54,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
-
-import static com.ghostchu.peerbanhelper.text.TextManager.tl;
 
 @Component
 @Slf4j
@@ -76,17 +88,51 @@ public final class PBHChartController extends AbstractFeatureModule {
 
     @Override
     public void onEnable() {
-        webContainer.routes()
+        webContainer
+                .documentedRoutes()
                 .get("/api/chart/geoIpInfo", this::handleGeoIP, Role.USER_READ, Role.PBH_PLUS)
                 .get("/api/chart/trend", this::handlePeerTrends, Role.USER_READ, Role.PBH_PLUS)
-                .get("/api/chart/traffic", this::handleTrafficClassic, Role.USER_READ, Role.PBH_PLUS)
-                .get("/api/chart/sessionBetween", this::handleSessionBetween, Role.USER_READ, Role.PBH_PLUS)
-                .get("/api/chart/sessionDayBucket", this::handleSessionDayBucket, Role.USER_READ, Role.PBH_PLUS)
-                .get("/api/chart/sessionAnalyse", this::handleSessionAnalyse, Role.USER_READ, Role.PBH_PLUS)
-                .get("/api/chart/clientAnalyse", this::handleClientAnalyse, Role.USER_READ, Role.PBH_PLUS)
-        ;
+                .get(
+                        "/api/chart/traffic",
+                        this::handleTrafficClassic,
+                        Role.USER_READ,
+                        Role.PBH_PLUS)
+                .get(
+                        "/api/chart/sessionBetween",
+                        this::handleSessionBetween,
+                        Role.USER_READ,
+                        Role.PBH_PLUS)
+                .get(
+                        "/api/chart/sessionDayBucket",
+                        this::handleSessionDayBucket,
+                        Role.USER_READ,
+                        Role.PBH_PLUS)
+                .get(
+                        "/api/chart/sessionAnalyse",
+                        this::handleSessionAnalyse,
+                        Role.USER_READ,
+                        Role.PBH_PLUS)
+                .get(
+                        "/api/chart/clientAnalyse",
+                        this::handleClientAnalyse,
+                        Role.USER_READ,
+                        Role.PBH_PLUS);
     }
 
+    @ApiOperation(
+            summary = "Aggregate client traffic and connections",
+            response = ClientAnalyseResult.class,
+            container = ApiOperation.Container.PAGE,
+            tag = "Charts",
+            query = {ApiDoc.Query.PAGE, ApiDoc.Query.ORDER_BY},
+            timeRange = true,
+            parameters = {
+                @ApiParameter(
+                        name = "downloader",
+                        required = false,
+                        description = "Optional downloader identifier.",
+                        type = String.class)
+            })
     private void handleClientAnalyse(@NotNull Context ctx) {
         var timeQueryModel = WebUtil.parseTimeQueryModel(ctx);
         var downloader = ctx.queryParam("downloader");
@@ -97,6 +143,19 @@ public final class PBHChartController extends AbstractFeatureModule {
     }
 
 
+    @ApiOperation(
+            summary = "Read connection metrics over time",
+            response = PeerConnectionMetricsDTO.class,
+            container = ApiOperation.Container.LIST,
+            tag = "Charts",
+            timeRange = true,
+            parameters = {
+                @ApiParameter(
+                        name = "downloader",
+                        required = false,
+                        description = "Optional downloader identifier.",
+                        type = String.class)
+            })
     private void handleSessionAnalyse(@NotNull Context ctx) {
         var timeQueryModel = WebUtil.parseTimeQueryModel(ctx);
         var downloader = ctx.queryParam("downloader");
@@ -104,6 +163,18 @@ public final class PBHChartController extends AbstractFeatureModule {
         ctx.json(new StdResp(true, null, data));
     }
 
+    @ApiOperation(
+            summary = "Count sessions overlapping a time range",
+            response = Long.class,
+            tag = "Charts",
+            timeRange = true,
+            parameters = {
+                @ApiParameter(
+                        name = "downloader",
+                        required = false,
+                        description = "Optional downloader identifier.",
+                        type = String.class)
+            })
     private void handleSessionBetween(@NotNull Context ctx) {
         var timeQueryModel = WebUtil.parseTimeQueryModel(ctx);
         String downloader = ctx.queryParam("downloader");
@@ -114,6 +185,19 @@ public final class PBHChartController extends AbstractFeatureModule {
         ctx.json(new StdResp(true, null, peerRecordService.sessionBetween(downloader, timeQueryModel.startAt(), timeQueryModel.endAt())));
     }
 
+    @ApiOperation(
+            summary = "Read daily total and incoming session counts",
+            response = PBHChartController.SessionDayBucketDTO.class,
+            container = ApiOperation.Container.LIST,
+            tag = "Charts",
+            timeRange = true,
+            parameters = {
+                @ApiParameter(
+                        name = "downloader",
+                        required = false,
+                        description = "Optional downloader identifier.",
+                        type = String.class)
+            })
     private void handleSessionDayBucket(@NotNull Context ctx) {
         var timeQueryModel = WebUtil.parseTimeQueryModel(ctx);
         String downloader = ctx.queryParam("downloader");
@@ -154,6 +238,19 @@ public final class PBHChartController extends AbstractFeatureModule {
         private final AtomicInteger incoming = new AtomicInteger(0);
     }
 
+    @ApiOperation(
+            summary = "Read daily uploaded and downloaded traffic",
+            response = TrafficDataComputed.class,
+            container = ApiOperation.Container.LIST,
+            tag = "Charts",
+            timeRange = true,
+            parameters = {
+                @ApiParameter(
+                        name = "downloader",
+                        required = false,
+                        description = "Optional downloader identifier.",
+                        type = String.class)
+            })
     private void handleTrafficClassic(Context ctx) {
         var timeQueryModel = WebUtil.parseTimeQueryModel(ctx);
         String downloader = ctx.queryParam("downloader");
@@ -190,6 +287,19 @@ public final class PBHChartController extends AbstractFeatureModule {
         ctx.json(new StdResp(true, null, mergedRecords));
     }
 
+    @ApiOperation(
+            summary = "Read daily connected and banned peer trends",
+            response = Object.class,
+            tag = "Charts",
+            timeRange = true,
+            responseSchema = HandlePeerTrendsResponseSchema.class,
+            parameters = {
+                @ApiParameter(
+                        name = "downloader",
+                        required = false,
+                        description = "Optional downloader identifier.",
+                        type = String.class)
+            })
     private void handlePeerTrends(Context ctx) {
         var downloader = ctx.queryParam("downloader");
         var timeQueryModel = WebUtil.parseTimeQueryModel(ctx);
@@ -232,6 +342,26 @@ public final class PBHChartController extends AbstractFeatureModule {
         )));
     }
 
+    @ApiOperation(
+            summary = "Aggregate peer geography and ISP counts",
+            response = Object.class,
+            tag = "Charts",
+            timeRange = true,
+            responseSchema = HandleGeoIPResponseSchema.class,
+            description = "Returns success=false and null data if the IP database is unavailable.",
+            nullablePayload = true,
+            parameters = {
+                @ApiParameter(
+                        name = "downloader",
+                        required = false,
+                        description = "Optional downloader identifier.",
+                        type = String.class),
+                @ApiParameter(
+                        name = "bannedOnly",
+                        required = false,
+                        description = "Only include banned peers; defaults to false.",
+                        type = Boolean.class)
+            })
     private void handleGeoIP(Context ctx) {
         IPDB ipdb = iPDBManager.getIpdb();
         if (ipdb == null) {
@@ -320,5 +450,31 @@ public final class PBHChartController extends AbstractFeatureModule {
     @Override
     public void onDisable() {
 
+    }
+
+    private static final class HandleGeoIPResponseSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            return ApiSchemas.object(
+                    "isp",
+                    ApiSchemas.array(s.schema(SimpleStringIntKVDTO.class)),
+                    "province",
+                    ApiSchemas.array(s.schema(SimpleStringIntKVDTO.class)),
+                    "region",
+                    ApiSchemas.array(s.schema(SimpleStringIntKVDTO.class)),
+                    "city",
+                    ApiSchemas.array(s.schema(SimpleStringIntKVDTO.class)));
+        }
+    }
+
+    private static final class HandlePeerTrendsResponseSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            return ApiSchemas.object(
+                    "connectedPeersTrend",
+                    ApiSchemas.array(s.schema(SimpleOffsetDateTimeIntKVDTO.class)),
+                    "bannedPeersTrend",
+                    ApiSchemas.array(s.schema(SimpleOffsetDateTimeIntKVDTO.class)));
+        }
     }
 }

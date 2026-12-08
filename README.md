@@ -40,7 +40,7 @@ PeerBanHelper 主要由以下几个功能模块组成：
 > 所有安装在 Docker 中的下载器，必须使用 host 网络驱动程序。PBH 需要下载器能获得 Peer 的真实 IP，不能使用 bridge 桥接模式！
 
 - qBittorrent/qBitorrent，**4.5.0 或更高版本**，不支持 XDown
-- BiglyBT（需要安装[插件](https://github.com/PBH-BTN/PBH-Adapter-BiglyBT)）
+- BiglyBT（需要安装 2.1.0 或更高版本的[插件](https://github.com/PBH-BTN/PBH-Adapter-BiglyBT)）
 - Deluge（需要安装[插件](https://github.com/PBH-BTN/PBH-Adapter-Deluge)）
 - Transmission **(4.1.0-beta2 或更高版本)**
 - BitComet **v2.18 或更高版本** (不支持 P2SP LTSeed 长效种子反吸血，因为 BitComet 暂时无法封禁长效连接)
@@ -56,6 +56,14 @@ PeerBanHelper 仅支持对传统 IPv4 或 IPv6 地址的反吸血，如遇 I2P �
 ## 安装 PeerBanHelper
 
 查看 [PeerBanHelper 文档](https://docs.pbh-btn.com/docs/category/%E5%AE%89%E8%A3%85%E9%83%A8%E7%BD%B2)
+
+## 开发者文档
+
+[全项目开发者指南](docs/developer-guide.md)覆盖宿主、下载器、扫描与封禁、数据升级、WebUI、桌面和发行流程。
+
+参阅[插件开发者手册](docs/plugin-development.md)，了解扩展接口、生命周期、依赖注入和迁移方法。
+
+[完整规则插件示例](examples/rule-plugin/README.md)包含构建、安装和启停验证步骤。
 
 ## 常见问题
 

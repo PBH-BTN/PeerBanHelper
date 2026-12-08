@@ -25,7 +25,7 @@
     <a-list :data="list">
       <template #item="{ item }">
         <a-list-item>
-          <banListItem :item="item" @unban="refresh()" />
+          <banListItem :item="item" @unban="refresh()" @debug="selectedBan = $event.banMetadata" />
         </a-list-item>
       </template>
       <template #scroll-loading>
@@ -48,9 +48,36 @@
       />
     </a-space>
   </a-space>
+  <a-modal
+    :visible="!!selectedBan"
+    width="min(760px, 96vw)"
+    hide-cancel
+    unmount-on-close
+    @cancel="selectedBan = undefined"
+    @ok="selectedBan = undefined"
+  >
+    <template #title
+      >{{ t('page.banlist.banlist.listItem.debug') }} {{ selectedBan?.peer.address.ip }}</template
+    >
+    <PeerCheckResults
+      v-if="selectedBan"
+      :results="[
+        {
+          moduleContext: selectedBan.context,
+          action: selectedBan.banForDisconnect ? 'BAN_FOR_DISCONNECT' : 'BAN',
+          duration: selectedBan.unbanAt - selectedBan.banAt,
+          rule: selectedBan.rule,
+          reason: selectedBan.description,
+          structuredData: selectedBan.structuredData
+        }
+      ]"
+    />
+  </a-modal>
 </template>
 
 <script setup lang="ts">
+import type { BanMetadata } from '@/api/model/banlist'
+import PeerCheckResults from '@/components/peerCheckResults.vue'
 import { getBanListPaginated, unbanIP } from '@/service/banList'
 import { useFirstPageOnlyAutoUpdatePlugin } from '@/stores/autoUpdate'
 import { useEndpointStore } from '@/stores/endpoint'
@@ -61,6 +88,7 @@ import { useI18n } from 'vue-i18n'
 import { usePagination } from 'vue-request'
 import banListItem from './banListItem.vue'
 const endpointState = useEndpointStore()
+const selectedBan = ref<BanMetadata>()
 const searchString = ref('')
 const { t } = useI18n()
 

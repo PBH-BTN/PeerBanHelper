@@ -10,8 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - id: java_info
-        uses: YunaBraska/java-info-action@main
+      - id: project_version
+        uses: ./.github/actions/project-version
       - uses: actions/download-artifact@v8
         with:
           name: gradle-dist
@@ -22,7 +22,7 @@ jobs:
           echo "COMMIT_SHORT_SHA=$calculatedSha" >> $GITHUB_ENV
           sed -i "s/<version>/v${{ env.PBH_VERSION }}/g" pkg/pkg/+MANIFEST
         env:
-          PBH_VERSION: ${{ steps.java_info.outputs.x_version }}
+          PBH_VERSION: ${{ steps.project_version.outputs.version }}
       - name: Build FreeBSD pkg
         uses: vmactions/freebsd-vm@v1
         with:
@@ -38,7 +38,7 @@ jobs:
             pkg info -F pkg/peerbanhelper-v${{ env.PBH_VERSION }}.pkg
             mv pkg/peerbanhelper-v${{ env.PBH_VERSION }}.pkg pkg/peerbanhelper-v${{ env.PBH_VERSION }}-$(uname -o)-$(uname -r).pkg
         env:
-          PBH_VERSION: ${{ steps.java_info.outputs.x_version }}
+          PBH_VERSION: ${{ steps.project_version.outputs.version }}
       - name: Upload build artifacts
         uses: actions/upload-artifact@v7
         with:

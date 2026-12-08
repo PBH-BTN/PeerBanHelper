@@ -17,6 +17,7 @@ import com.ghostchu.peerbanhelper.util.ByteUtil;
 import com.ghostchu.peerbanhelper.util.HTTPUtil;
 import com.ghostchu.peerbanhelper.util.json.JsonUtil;
 import com.ghostchu.peerbanhelper.util.traversal.NatAddressProvider;
+import com.ghostchu.peerbanhelper.web.openapi.ApiField;
 import com.ghostchu.peerbanhelper.wrapper.BanMetadata;
 import com.ghostchu.peerbanhelper.wrapper.PeerAddress;
 import com.google.common.net.HostAndPort;
@@ -759,14 +760,23 @@ public final class BitComet extends AbstractDownloader {
     @NoArgsConstructor
     @Data
     public static class Config {
+        @ApiField(value = "Display name used to identify the downloader in PeerBanHelper", nullable = true)
         private String name;
+        @ApiField(value = "Downloader type. Use bitcomet in any letter case", required = true)
         private String type;
+        @ApiField(value = "Base URL of the BitComet Web UI", nullable = true)
         private String endpoint;
+        @ApiField(value = "Username for the downloader Web UI or RPC service", nullable = true)
         private String username;
+        @ApiField(value = "Password for the downloader Web UI or RPC service", nullable = true)
         private String password;
+        @ApiField("Incremental ban preference stored with the configuration")
         private boolean incrementBan;
+        @ApiField("Verify TLS certificates for HTTPS connections")
         private boolean verifySsl;
+        @ApiField("Exclude private torrents from monitoring")
         private boolean ignorePrivate;
+        @ApiField("Pause PeerBanHelper monitoring for this downloader")
         private boolean paused;
 
         public static Config readFromYaml(ConfigurationSection section, String alternativeName) {

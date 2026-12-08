@@ -19,12 +19,13 @@ export enum ClientStatusEnum {
 export enum ClientTypeEnum {
   qBittorrent = 'qbittorrent',
   qBittorrentEE = 'qbittorrentee',
-  Transmission = 'transmission',
   BiglyBT = 'biglybt',
   Deluge = 'deluge',
   BitComet = 'bitcomet',
   Aria2Next = 'aria2next'
 }
+
+export const configurableClientTypes: ReadonlySet<string> = new Set(Object.values(ClientTypeEnum))
 
 export interface ScanDownloaderInfo {
   /**
@@ -71,7 +72,17 @@ export interface Torrent {
   rtUploadSpeed: number
 }
 
+export interface PeerCheckResult {
+  moduleContext: string
+  action: string
+  duration: number
+  rule: string
+  reason: string
+  structuredData?: Record<string, unknown> | null
+}
+
 export interface PeerInfo {
+  checkResults?: PeerCheckResult[]
   /**
    * Peer 的 IP 的 ASN 信息
    */
@@ -228,7 +239,6 @@ interface TorrentWrapper {
 export type downloaderConfig =
   | qBittorrentConfig
   | qBittorrentEEConfig
-  | transmissionConfig
   | biglybtConfig
   | delugeConfig
   | bitCometConfig
@@ -268,19 +278,6 @@ export interface qBittorrentEEConfig {
 interface BasicAuth {
   user: string
   pass: string
-}
-
-export interface transmissionConfig {
-  type: ClientTypeEnum.Transmission
-  name: string
-  endpoint: string
-  username: string
-  password: string
-  httpVersion: string
-  verifySsl: boolean
-  ignorePrivate: boolean
-  paused: boolean
-  rpcUrl: string
 }
 
 export interface biglybtConfig {

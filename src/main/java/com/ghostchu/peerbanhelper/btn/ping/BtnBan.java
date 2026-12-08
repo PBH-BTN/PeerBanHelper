@@ -10,6 +10,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.sql.Timestamp;
+import java.util.function.Function;
 
 import static com.ghostchu.peerbanhelper.text.TextManager.tlUI;
 
@@ -51,8 +52,10 @@ public final class BtnBan {
     private String description;
     @SerializedName("structured_data")
     private String structuredData;
+    @SerializedName("downloader_type")
+    private String downloaderType;
 
-    public static BtnBan from(HistoryEntity historyEntity, TorrentEntityDTO torrentEntityDTO) {
+    public static BtnBan from(HistoryEntity historyEntity, TorrentEntityDTO torrentEntityDTO, Function<String, String> downloaderId2TypeMapper) {
         BtnBan btnBan = new BtnBan();
         btnBan.setModule(historyEntity.getModuleName());
         btnBan.setRule(tlUI(historyEntity.getRuleName()));
@@ -71,6 +74,7 @@ public final class BtnBan {
         btnBan.setPeerFlag(historyEntity.getFlags() == null ? null : historyEntity.getFlags());
         btnBan.setBanAt(new Timestamp(historyEntity.getBanAt().toInstant().toEpochMilli()));
         btnBan.setStructuredData(JsonUtil.standard().toJson(historyEntity.getStructuredData()));
+        btnBan.setDownloaderType(downloaderId2TypeMapper.apply(historyEntity.getDownloader()));
         return btnBan;
     }
 }

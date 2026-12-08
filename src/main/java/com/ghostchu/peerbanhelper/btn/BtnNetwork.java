@@ -5,9 +5,8 @@ import com.ghostchu.peerbanhelper.Main;
 import com.ghostchu.peerbanhelper.alert.AlertManager;
 import com.ghostchu.peerbanhelper.btn.ability.BtnAbility;
 import com.ghostchu.peerbanhelper.btn.ability.impl.*;
-import com.ghostchu.peerbanhelper.btn.ability.impl.legacy.LegacyBtnAbilitySubmitBans;
-import com.ghostchu.peerbanhelper.btn.ability.impl.legacy.LegacyBtnAbilitySubmitPeers;
 import com.ghostchu.peerbanhelper.databasent.service.*;
+import com.ghostchu.peerbanhelper.downloader.DownloaderManager;
 import com.ghostchu.peerbanhelper.event.program.PBHServerStartedEvent;
 import com.ghostchu.peerbanhelper.text.Lang;
 import com.ghostchu.peerbanhelper.text.TranslationComponent;
@@ -45,6 +44,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 
 import static com.ghostchu.peerbanhelper.text.TextManager.tlUI;
 
@@ -64,6 +64,7 @@ public final class BtnNetwork implements Reloadable {
     private final BackgroundTaskManager backgroundTaskManager;
     @Getter
     private final AlertManager alertManager;
+    private final DownloaderManager downloaderManager;
     @Getter
     private TranslationComponent configResult;
     private boolean scriptExecute;
@@ -98,7 +99,7 @@ public final class BtnNetwork implements Reloadable {
 
     public BtnNetwork(ScriptEngineManager scriptEngineManager, ModuleMatchCache moduleMatchCache, DownloaderServer downloaderServer, HTTPUtil httpUtil,
                       MetadataService metadataDao, HistoryService historyDao, TrackedSwarmService trackedSwarmDao, TorrentService torrentService,
-                      PeerRecordService peerRecordService, BackgroundTaskManager backgroundTaskManager, AlertManager alertManager) {
+                      PeerRecordService peerRecordService, BackgroundTaskManager backgroundTaskManager, AlertManager alertManager, DownloaderManager downloaderManager) {
         this.peerRecordService = peerRecordService;
         this.server = downloaderServer;
         this.scriptEngineManager = scriptEngineManager;
@@ -110,8 +111,19 @@ public final class BtnNetwork implements Reloadable {
         this.torrentDao = torrentService;
         this.backgroundTaskManager = backgroundTaskManager;
         this.alertManager = alertManager;
+        this.downloaderManager = downloaderManager;
         Main.getReloadManager().register(this);
         Main.getEventBus().register(this);
+    }
+
+    public Function<String, String> getDownloaderId2TypeMapper() {
+        return downloaderId -> {
+            var downloader = downloaderManager.getDownloaderById(downloaderId);
+            if (downloader == null) {
+                return "<Not Found>";
+            }
+            return downloader.getType();
+        };
     }
 
     @Subscribe
@@ -194,7 +206,6 @@ public final class BtnNetwork implements Reloadable {
                     configResult = new TranslationComponent(Lang.BTN_CONFIG_STATUS_UNSUCCESSFUL_INCOMPATIBLE_BTN_PROTOCOL_VERSION_SERVER, Main.PBH_BTN_PROTOCOL_IMPL_VERSION, max_protocol_version);
                     throw new IllegalStateException(tlUI(Lang.BTN_INCOMPATIBLE_SERVER));
                 }
-                boolean useLegacyAbilities = min_protocol_version < 20;
                 resetScheduler();
                 abilities.values().forEach(BtnAbility::unload);
                 abilities.clear();
@@ -203,35 +214,23 @@ public final class BtnNetwork implements Reloadable {
                     this.powCaptchaEndpoint = powCaptcha.get("endpoint").getAsString();
                 }
                 JsonObject ability = json.get("ability").getAsJsonObject();
-                if (useLegacyAbilities) {
-                    if (ability.has("submit_peers") && submit) {
-                        abilities.put(LegacyBtnAbilitySubmitPeers.class, new LegacyBtnAbilitySubmitPeers(this, ability.get("submit_peers").getAsJsonObject()));
-                    }
-                    if (ability.has("submit_bans") && submit) {
-                        abilities.put(LegacyBtnAbilitySubmitBans.class, new LegacyBtnAbilitySubmitBans(this, ability.get("submit_bans").getAsJsonObject()));
-                    }
-                    if (ability.has("rules")) {
-                        abilities.put(BtnAbilityRules.class, new BtnAbilityRules(this, metadataDao, scriptEngineManager, ability.get("rules").getAsJsonObject(), scriptExecute));
-                    }
-                } else {
-                    if (ability.has("submit_bans") && submit) {
-                        abilities.put(BtnAbilitySubmitBans.class, new BtnAbilitySubmitBans(this, ability.get("submit_bans").getAsJsonObject(), metadataDao, historyDao, torrentDao));
-                    }
-                    if (ability.has("submit_swarm") && submit) {
-                        abilities.put(BtnAbilitySubmitSwarm.class, new BtnAbilitySubmitSwarm(this, ability.get("submit_swarm").getAsJsonObject(), metadataDao, trackedSwarmDao));
-                    }
-                    if (ability.has("ip_denylist")) {
-                        abilities.put(BtnAbilityIPDenyList.class, new BtnAbilityIPDenyList(this, metadataDao, ability.get("ip_denylist").getAsJsonObject()));
-                    }
-                    if (ability.has("ip_allowlist")) {
-                        abilities.put(BtnAbilityIPAllowList.class, new BtnAbilityIPAllowList(this, metadataDao, ability.get("ip_allowlist").getAsJsonObject()));
-                    }
-                    if (ability.has("rule_peer_identity")) {
-                        abilities.put(BtnAbilityRules.class, new BtnAbilityRules(this, metadataDao, scriptEngineManager, ability.get("rule_peer_identity").getAsJsonObject(), scriptExecute));
-                    }
+                if (ability.has("rules")) {
+                    abilities.put(BtnAbilityRules.class, new BtnAbilityRules(this, metadataDao, scriptEngineManager, ability.get("rules").getAsJsonObject(), scriptExecute));
                 }
-                if (ability.has("submit_histories") && submit) {
-                    abilities.put(BtnAbilitySubmitHistory.class, new BtnAbilitySubmitHistory(this, metadataDao, ability.get("submit_histories").getAsJsonObject(), torrentDao, peerRecordService));
+                if (ability.has("submit_bans") && submit) {
+                    abilities.put(BtnAbilitySubmitBans.class, new BtnAbilitySubmitBans(this, ability.get("submit_bans").getAsJsonObject(), metadataDao, historyDao, torrentDao));
+                }
+                if (ability.has("submit_swarm") && submit) {
+                    abilities.put(BtnAbilitySubmitSwarm.class, new BtnAbilitySubmitSwarm(this, ability.get("submit_swarm").getAsJsonObject(), metadataDao, trackedSwarmDao));
+                }
+                if (ability.has("ip_denylist")) {
+                    abilities.put(BtnAbilityIPDenyList.class, new BtnAbilityIPDenyList(this, metadataDao, ability.get("ip_denylist").getAsJsonObject()));
+                }
+                if (ability.has("ip_allowlist")) {
+                    abilities.put(BtnAbilityIPAllowList.class, new BtnAbilityIPAllowList(this, metadataDao, ability.get("ip_allowlist").getAsJsonObject()));
+                }
+                if (ability.has("rule_peer_identity")) {
+                    abilities.put(BtnAbilityRules.class, new BtnAbilityRules(this, metadataDao, scriptEngineManager, ability.get("rule_peer_identity").getAsJsonObject(), scriptExecute));
                 }
                 if (ability.has("reconfigure")) {
                     abilities.put(BtnAbilityReconfigure.class, new BtnAbilityReconfigure(this, ability.get("reconfigure").getAsJsonObject()));
