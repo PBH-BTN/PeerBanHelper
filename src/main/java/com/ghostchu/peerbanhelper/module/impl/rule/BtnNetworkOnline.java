@@ -143,7 +143,7 @@ public final class BtnNetworkOnline extends AbstractRuleFeatureModule implements
     private @NotNull CheckResult checkShouldBanModern(@NotNull Torrent torrent, @NotNull Peer peer, @NotNull Downloader downloader, @NotNull PipelineTask<?> task) {
         var abilityObject = btnNetwork.getAbilities().get(BtnAbilityIPDenyList.class);
         if (abilityObject == null) {
-            return pass();
+            return pass(StructuredData.create().add("checkShouldBanModernEndReason", "No BtnAbilityIPDenyList ability found"));
         }
         BtnAbilityIPDenyList denyList = (BtnAbilityIPDenyList) abilityObject;
         task.setComment(false, "CheckShouldBanModern: matching IP address with rules...");
@@ -155,13 +155,13 @@ public final class BtnNetworkOnline extends AbstractRuleFeatureModule implements
                     StructuredData.create()
                             .add("type", "ip"));
         }
-        return pass();
+        return pass(StructuredData.create().add("checkShouldBanModernEndReason", "No matching rules found"));
     }
 
     private @NotNull CheckResult checkShouldSkip(@NotNull Torrent torrent, @NotNull Peer peer, @NotNull Downloader downloader, PipelineTask<?> task) {
         var abilityObject = btnNetwork.getAbilities().get(BtnAbilityIPAllowList.class);
         if (abilityObject == null) {
-            return pass();
+            return pass(StructuredData.create().add("checkShouldSkipEndReason", "No BtnAbilityIPAllowList ability found"));
         }
         BtnAbilityIPAllowList allowList = (BtnAbilityIPAllowList) abilityObject;
         task.setComment(false, "CheckShouldSkip: matching IP address with rules...");
@@ -174,18 +174,18 @@ public final class BtnNetworkOnline extends AbstractRuleFeatureModule implements
                             .add("type", "ipAllowList")
                             .add("matchedValue", result.comment()));
         }
-        return pass();
+        return pass(StructuredData.create().add("checkShouldSkipEndReason", "No matching rules found"));
     }
 
     private @NotNull CheckResult checkScript(Torrent torrent, Peer peer, Downloader downloader, ExecutorService ruleExecuteExecutor, PipelineTask<?> task) {
         var abilityObject = btnNetwork.getAbilities().get(BtnAbilityRules.class);
         if (abilityObject == null) {
-            return pass();
+            return pass(StructuredData.create().add("checkScriptEndReason", "No BtnAbilityRules ability found"));
         }
         BtnAbilityRules exception = (BtnAbilityRules) abilityObject;
         BtnRulesetParsed rule = exception.getBtnRule();
         if (rule == null) {
-            return pass();
+            return pass(StructuredData.create().add("checkScriptEndReason", "No BtnRulesetParsed rule found"));
         }
         if (isHandShaking(peer)) {
             return handshaking();
@@ -198,7 +198,7 @@ public final class BtnNetworkOnline extends AbstractRuleFeatureModule implements
             futures.put(kvPair.getValue(), CompletableFuture.supplyAsync(() -> runExpression(kvPair.getValue(), torrent, peer, downloader, task), ruleExecuteExecutor));
         }
 
-        CheckResult finalResult = pass();
+        CheckResult finalResult = pass(StructuredData.create().add("checkScriptEndReason", "No matching scripts found"));
         for (var set : futures.entrySet()) {
             task.setComment(false, "checkScript: Waiting script to complete: " + set.getKey().name());
             CheckResult result = set.getValue().join();
@@ -229,15 +229,15 @@ public final class BtnNetworkOnline extends AbstractRuleFeatureModule implements
                 Object returns = script.execute(env);
                 result = scriptEngineManager.handleResult(script, banDuration, returns);
             } catch (TimeoutException timeoutException) {
-                return pass();
+                return pass(StructuredData.create().add("endReason", "Script execution timed out: " + script.name()));
             } catch (Exception ex) {
                 log.error(tlUI(Lang.RULE_ENGINE_ERROR, script.name()), ex);
-                return pass();
+                return pass(StructuredData.create().add("endReason", "Script execution error: " + script.name() + ", error: " + ex.getMessage()));
             }
             if (result != null && result.action() != PeerAction.NO_ACTION) {
                 return result;
             } else {
-                return pass();
+                return pass(StructuredData.create().add("endReason", "Script executed but returned no action: " + script.name()));
             }
         }, script.cacheable());
     }
@@ -245,12 +245,12 @@ public final class BtnNetworkOnline extends AbstractRuleFeatureModule implements
     private @NotNull CheckResult checkShouldBanLegacy(@NotNull Torrent torrent, @NotNull Peer peer, @NotNull Downloader downloader, PipelineTask<?> task) {
         var abilityObject = btnNetwork.getAbilities().get(BtnAbilityRules.class);
         if (abilityObject == null) {
-            return pass();
+            return pass(StructuredData.create().add("checkShouldBanLegacyEndReason", "No BtnAbilityRules ability found"));
         }
         BtnAbilityRules ruleAbility = (BtnAbilityRules) abilityObject;
         BtnRulesetParsed rule = ruleAbility.getBtnRule();
         if (rule == null) {
-            return pass();
+            return pass(StructuredData.create().add("checkShouldBanLegacyEndReason", "No BtnRulesetParsed rule found"));
         }
         if (isHandShaking(peer)) {
             return handshaking();
@@ -270,7 +270,7 @@ public final class BtnNetworkOnline extends AbstractRuleFeatureModule implements
                 results.add(checkPortRule(rule, torrent, peer));
             }
 
-            CheckResult finalResult = pass();
+            CheckResult finalResult = pass(StructuredData.create().add("checkShouldBanLegacyEndReason", "No matching rules found"));
             for (CheckResult result : results) {
                 if (result != null && result.action() == PeerAction.SKIP) {
                     return result;

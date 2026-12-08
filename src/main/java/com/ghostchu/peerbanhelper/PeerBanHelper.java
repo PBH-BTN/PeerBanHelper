@@ -3,6 +3,7 @@ package com.ghostchu.peerbanhelper;
 import com.ghostchu.peerbanhelper.alert.AlertLevel;
 import com.ghostchu.peerbanhelper.alert.AlertManager;
 import com.ghostchu.peerbanhelper.btn.BtnNetwork;
+import com.ghostchu.peerbanhelper.configuration.pf4j.PBHSpringPluginManager;
 import com.ghostchu.peerbanhelper.databasent.DatabaseDriver;
 import com.ghostchu.peerbanhelper.downloader.DownloaderManager;
 import com.ghostchu.peerbanhelper.event.program.PBHServerStartedEvent;
@@ -10,7 +11,7 @@ import com.ghostchu.peerbanhelper.event.program.webserver.WebServerStartedEvent;
 import com.ghostchu.peerbanhelper.exchange.ExchangeMap;
 import com.ghostchu.peerbanhelper.gui.TaskbarState;
 import com.ghostchu.peerbanhelper.module.FeatureModule;
-import com.ghostchu.peerbanhelper.module.ModuleManager;
+import com.ghostchu.peerbanhelper.module.ModuleManagerImpl;
 import com.ghostchu.peerbanhelper.module.impl.monitor.ActiveMonitoringModule;
 import com.ghostchu.peerbanhelper.module.impl.monitor.PeerRecordingServiceModule;
 import com.ghostchu.peerbanhelper.module.impl.monitor.SessionAnalyseServiceModule;
@@ -56,7 +57,9 @@ public class PeerBanHelper implements Reloadable {
     @Getter
     private int httpdPort;
     @Autowired
-    private ModuleManager moduleManager;
+    private ModuleManagerImpl moduleManager;
+    @Autowired
+    private PBHSpringPluginManager pluginManager;
     @Autowired
     private JavalinWebContainer webContainer;
     @Autowired
@@ -98,6 +101,10 @@ public class PeerBanHelper implements Reloadable {
         postCompatibilityCheck();
         Main.getReloadManager().register(this);
         registerModules();
+        synchronized (pluginManager) {
+            pluginManager.loadPlugins();
+            pluginManager.startPlugins();
+        }
         sendSnapshotAlert();
         downloaderServer.load();
         downloaderServer.loadBanListToMemory();
@@ -190,7 +197,21 @@ public class PeerBanHelper implements Reloadable {
     public void shutdown() {
         // place some clean code here
         downloaderServer.close();
-        moduleManager.unregisterAll();
+        synchronized (pluginManager) {
+            try {
+                pluginManager.stopPlugins();
+            } catch (RuntimeException e) {
+                log.warn("Unable to stop all plugins during shutdown", e);
+                Sentry.captureException(e);
+            }
+            try {
+                pluginManager.unloadPlugins();
+            } catch (RuntimeException e) {
+                log.warn("Unable to unload all plugins during shutdown", e);
+                Sentry.captureException(e);
+            }
+        }
+        moduleManager.unregisterHostModules();
         CommonUtil.getScheduler().shutdown();
         if (btnNetwork != null) {
             try {
@@ -272,7 +293,7 @@ public class PeerBanHelper implements Reloadable {
         moduleClasses.add(SessionAnalyseServiceModule.class);
         moduleClasses.add(PeerRecordingServiceModule.class);
         moduleClasses.add(AntiVampire.class);
-        //moduleClasses.add(PBHPluginController.class);
+        moduleClasses.add(PBHPluginController.class);
         moduleClasses.add(PBHBtnController.class);
         moduleClasses.forEach(moduleClass -> moduleManager.register(moduleClass)); // 不要并行加载，会破坏依赖关系
     }

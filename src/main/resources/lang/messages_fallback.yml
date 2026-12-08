@@ -578,3 +578,7 @@ DIGESTION_SYSTEM_WATCH_EARLY_WARNING: "[WatchDog] 封禁线程即将达到设定
 DOWNLOADER_JSONRPC_REQUEST_FAILED: "[错误] 在下载器 {} ({}) 上执行 JsonRPC 请求时发生错误：{} - {}: {}"
 
 DOWNLOADER_ARIA2NEXT_INCORRECT_PRODUCT: "[错误] 当前连接到的 Aria2 RPC 服务器不是 Aria2Next。PeerBanHelper 仅支持 Aria2Next 分支，官方版本和其它 Aria2 分支因技术限制不受支持。"
+
+MODULE_PCB_RULE_PEER_ABNORMAL_COLD_START: "Peer 异常冷启动"
+MODULE_PCB_PEER_ABNORMAL_COLD_START: "Peer 报告进度为 {}，按上传量推算的进度为 {}。向此地址上传 {} 字节后，Peer 应报告至少 {} 的进度。"
+DOWNLOADER_TR_KNOWN_INCOMPATIBILITY_NEW: "由于 Transmission 使用滑动窗口计算 Peer 总计下载量，其提供值会上下浮动，且我们不知道具体统计周期。导致数据完全不准确，PeerBanHelper 可能会错误地封禁一些 Peer。因此 Transmission 的支持已停用。"

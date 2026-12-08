@@ -1,0 +1,35 @@
+package com.ghostchu.peerbanhelper.module;
+
+import java.util.ArrayList;
+import java.util.Collections;
+
+public class CheckResults extends ArrayList<CheckResult> {
+
+    public static CheckResults of(CheckResult... results) {
+        CheckResults checkResults = new CheckResults();
+        Collections.addAll(checkResults, results);
+        return checkResults;
+    }
+
+    /**
+     * 获取最糟糕的 CheckResult 结果，如果一样糟糕，则获取 banDuration 更长一些的
+     * @return 最糟糕的 CheckResult
+     */
+    public CheckResult worstest(){
+        CheckResult worstest = null;
+        for (CheckResult result : this) {
+            if (worstest == null) {
+                worstest = result;
+            } else {
+                if (result.action().getValue() > worstest.action().getValue()) {
+                    worstest = result;
+                } else if (result.action().getValue() == worstest.action().getValue()) {
+                    if (result.duration() > worstest.duration()) {
+                        worstest = result;
+                    }
+                }
+            }
+        }
+        return worstest;
+    }
+}

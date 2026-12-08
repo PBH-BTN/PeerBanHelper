@@ -1,4 +1,15 @@
 export default {
+  'page.settings.tab.profile.module.progressCheatBlocker.coldStart': '封禁异常冷启动 Peer',
+  'page.settings.tab.profile.module.progressCheatBlocker.coldStartTorrentSize':
+    '冷启动检测的最小种子大小',
+  'page.settings.tab.profile.module.progressCheatBlocker.coldStartDetectionProgress':
+    '检测起点（百分比）',
+  'page.settings.tab.profile.module.progressCheatBlocker.coldStartDetectionSize':
+    '检测起点（上传字节数）',
+  'page.settings.tab.profile.module.progressCheatBlocker.coldStartMinimumProgress':
+    'Peer 应报告的最低进度',
+  'page.settings.tab.profile.module.progressCheatBlocker.coldStartThresholdTip':
+    '上传量达到两个检测起点中较大的值后，开始检查 Peer 报告的进度。',
   'page.settings.tab.profile.save': '保存',
   'page.settings.tab.profile.base.title': '全局配置',
   'page.settings.tab.profile.form.checkInterval': '检查频率',

@@ -10,7 +10,7 @@ plugins {
 }
 
 group = "com.ghostchu.peerbanhelper"
-version = "9.6.0"
+version = "9.7.0"
 
 java {
     sourceCompatibility = JavaVersion.VERSION_25
@@ -100,6 +100,7 @@ dependencies {
     implementation("io.javalin:javalin:7.2.4") {
         exclude(group = "org.eclipse.jetty.ee10.websocket", module = "jetty-ee10-websocket-jetty-server")
     }
+    runtimeOnly("org.webjars:swagger-ui:5.36.0")
     // jetty
     // implementation("org.eclipse.jetty:jetty-server:${jettyVersion}")
     // implementation("org.eclipse.jetty.ee10:jetty-ee10-servlet:${jettyVersion}")
@@ -140,6 +141,7 @@ dependencies {
     implementation("com.fasterxml.jackson.datatype:jackson-datatype-jsr310")
 
     // Plugin framework
+    implementation("org.pf4j:pf4j:3.14.1")
     implementation("org.pf4j:pf4j-spring:0.10.0") {
         exclude(group = "log4j", module = "log4j")
         exclude(group = "org.apache.logging.log4j", module = "log4j-api")
@@ -175,7 +177,6 @@ dependencies {
     runtimeOnly("io.netty:netty-transport-native-kqueue:${nettyVersion}:osx-aarch_64")
 
     // SWT (provided scope - for compilation only)
-    compileOnly("org.eclipse.platform:org.eclipse.swt.win32.win32.x86_64:3.135.0")
 
     // install4j stuff
     compileOnly("com.install4j:install4j-runtime:13.1.3")
@@ -198,12 +199,59 @@ dependencies {
 
 }
 
-tasks.test {
-    useJUnitPlatform()
+val demoPluginJar = configurations.create("demoPluginJar") {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+dependencies {
+    add(demoPluginJar.name, project(path = ":rule-plugin-demo", configuration = "runtimeElements"))
 }
 
+tasks.test {
+    useJUnitPlatform()
+    systemProperty("pbh.test.hostVersion", project.version.toString())
+    inputs.files(demoPluginJar)
+    doFirst {
+        systemProperty("pbh.test.demoJar", demoPluginJar.singleFile.absolutePath)
+    }
+}
+
+val webViewOpenPackages = listOf(
+    "java.desktop/java.awt", "java.desktop/sun.awt.windows", "java.desktop/sun.awt.X11",
+    "java.desktop/sun.lwawt", "java.desktop/sun.lwawt.macosx"
+)
+
 application {
+    applicationDefaultJvmArgs = listOf("--enable-native-access=ALL-UNNAMED") +
+            webViewOpenPackages.map { "--add-opens=$it=ALL-UNNAMED" }
+    applicationDistribution.from("platform-natives/windows-x86_64/libraries") { into("libraries") }
+    applicationDistribution.from("platform-natives/windows-aarch64/libraries/webview2/arm64") { into("libraries/webview2/arm64") }
     mainClass.set("com.ghostchu.peerbanhelper.MainJumpLoader")
+}
+
+// Launch through the JAR's manifest class path to keep Windows start scripts below cmd.exe's line limit.
+tasks.startScripts {
+    classpath = files(tasks.jar)
+    doLast {
+        unixScript.writeText(unixScript.readText().replace("/lib/PeerBanHelper.jar", "/PeerBanHelper.jar"))
+        windowsScript.writeText(windowsScript.readText().replace("\\lib\\PeerBanHelper.jar", "\\PeerBanHelper.jar"))
+    }
+}
+
+distributions.main {
+    contents.eachFile {
+        val parent = relativePath.parent
+        if (parent?.lastName == "lib" && name.endsWith(".jar")) {
+            val root = parent.parent!!
+            relativePath = if (name == "PeerBanHelper.jar") root.append(true, name)
+                else root.append(true, "libraries", name)
+        }
+    }
+}
+
+// Gradle checks for bin/ and lib/ before it will update an existing installation.
+tasks.installDist {
+    doLast { destinationDir.resolve("lib").mkdirs() }
 }
 
 tasks.withType<JavaCompile> {
@@ -262,7 +310,8 @@ tasks.jar {
     manifest {
         attributes(
             "Main-Class" to "com.ghostchu.peerbanhelper.MainJumpLoader",
-            "Class-Path" to configurations.runtimeClasspath.get().files.joinToString(" ") { "libraries/${it.name}" } + " libraries/swt.jar",
+            "Class-Path" to configurations.runtimeClasspath.get().files.joinToString(" ") { "libraries/${it.name}" },
+            "Add-Opens" to webViewOpenPackages.joinToString(" "),
             "Enable-Native-Access" to "ALL-UNNAMED"
         )
     }

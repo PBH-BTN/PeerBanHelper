@@ -11,11 +11,25 @@ name: Java CI (push)
 on:
   push:
   workflow_dispatch:
+    inputs:
+      verify_embedded_gui:
+        description: Exercise the built JAR on all six desktop targets
+        type: boolean
+        default: false
 jobs:
   Build_Executable:
     name: Build JAR Files
     uses: ./.github/workflows/build_gradle.yml
     secrets: inherit
+  Embedded_GUI:
+    permissions:
+      contents: read
+      actions: read
+    if: inputs.verify_embedded_gui
+    needs: Build_Portable
+    uses: ./.github/workflows/webview.yml
+    with:
+      packaged: true
   Build_Installers:
     name: Generate Installers
     needs: Build_Executable
@@ -45,8 +59,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - id: java_info
-        uses: YunaBraska/java-info-action@main
       - name: Determine version
         id: set_version
         run: |
@@ -101,6 +113,10 @@ jobs:
   Build_Docker:
     name: Build and Push Docker Images
     needs: Build_Executable
+    permissions:
+      contents: read
+      actions: read
+      packages: write
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
@@ -117,11 +133,19 @@ jobs:
       with:
         username: ${{ secrets.DOCKER_USERNAME }}
         password: ${{ secrets.DOCKER_TOKEN }}
+    - name: Log in to GHCR
+      uses: docker/login-action@v4
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     - name: Extract metadata (tags, labels) for Docker
       id: meta
       uses: docker/metadata-action@v6.2.0
       with:
-        images: ghostchu/peerbanhelper-snapshot
+        images: |
+          ghostchu/peerbanhelper-snapshot
+          ghcr.io/${{ github.repository }}-snapshot
         tags: |
           type=ref,event=branch
           type=ref,event=tag

@@ -1,6 +1,7 @@
 package com.ghostchu.peerbanhelper.util.ipdb;
 
 import com.ghostchu.peerbanhelper.util.json.JsonUtil;
+import com.ghostchu.peerbanhelper.web.openapi.ApiField;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -11,12 +12,16 @@ import org.jetbrains.annotations.Nullable;
 @Data
 public final class IPGeoData {
     @Nullable
+    @ApiField(value = "City lookup result", nullable = true)
     private CityData city;
     @Nullable
+    @ApiField(value = "Country lookup result", nullable = true)
     private CountryData country;
     @Nullable
+    @ApiField(value = "Autonomous system lookup result", nullable = true)
     private ASData as;
     @Nullable
+    @ApiField(value = "Network lookup result", nullable = true)
     private NetworkData network;
 
     @AllArgsConstructor
@@ -24,22 +29,27 @@ public final class IPGeoData {
     @Data
     public static final class CityData {
         @Nullable
+        @ApiField(value = "Geographic display name", nullable = true)
         private String name;
 
         @Nullable
         @JsonUtil.Hidden
+        @ApiField(value = "Geographic identifier from the IP database", nullable = true)
         private Long iso;
 
         @Nullable
         @JsonUtil.Hidden
+        @ApiField(value = "Chinese province", nullable = true)
         private String cnProvince;
 
         @Nullable
         @JsonUtil.Hidden
+        @ApiField(value = "Chinese city", nullable = true)
         private String cnCity;
 
         @Nullable
         @JsonUtil.Hidden
+        @ApiField(value = "Chinese district", nullable = true)
         private String cnDistricts;
 
         public CityData merge(CityData other, boolean overwrite) {
@@ -68,8 +78,10 @@ public final class IPGeoData {
     public static final class CountryData {
         @Nullable
         @JsonUtil.Hidden
+        @ApiField(value = "Geographic display name", nullable = true)
         private String name;
         @Nullable
+        @ApiField(value = "Geographic identifier from the IP database", nullable = true)
         private String iso;
 
         public CountryData merge(CountryData other, boolean overwrite) {
@@ -89,15 +101,19 @@ public final class IPGeoData {
     @Data
     public static final class ASData {
         @Nullable
+        @ApiField(value = "Autonomous system number", nullable = true)
         private Long number;
         @Nullable
         @JsonUtil.Hidden
+        @ApiField(value = "Autonomous system organization", nullable = true)
         private String organization;
         @Nullable
         @JsonUtil.Hidden
+        @ApiField(value = "IP address from the AS lookup", nullable = true)
         private String ipAddress;
         @Nullable
         @JsonUtil.Hidden
+        @ApiField(value = "Network lookup result", nullable = true)
         private ASNetwork network;
 
         public ASData mergeFrom(ASData other, boolean overwrite) {
@@ -121,8 +137,10 @@ public final class IPGeoData {
         @Data
         public static final class ASNetwork {
             @Nullable
+            @ApiField(value = "IP address from the AS lookup", nullable = true)
             private String ipAddress;
             @Nullable
+            @ApiField(value = "Network prefix length in bits", nullable = true)
             private Integer prefixLength;
 
             public ASNetwork mergeFrom(ASNetwork other, boolean overwrite) {
@@ -142,8 +160,10 @@ public final class IPGeoData {
     @Data
     public static final class NetworkData {
         @Nullable
+        @ApiField(value = "Internet service provider", nullable = true)
         private String isp;
         @Nullable
+        @ApiField(value = "Network classification", nullable = true)
         private String netType;
 
         public NetworkData mergeFrom(NetworkData other, boolean overwrite) {

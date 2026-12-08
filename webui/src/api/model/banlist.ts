@@ -7,6 +7,8 @@ export interface BanList {
 }
 
 export interface BanMetadata {
+  banForDisconnect: boolean
+  structuredData?: Record<string, unknown> | null
   context: string
   downloader: DownloaderBasicInfo
   randomId: string

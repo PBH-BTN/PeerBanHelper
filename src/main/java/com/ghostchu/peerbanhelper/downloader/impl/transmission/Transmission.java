@@ -1,5 +1,6 @@
 package com.ghostchu.peerbanhelper.downloader.impl.transmission;
 
+import com.ghostchu.peerbanhelper.ExternalSwitch;
 import com.ghostchu.peerbanhelper.alert.AlertLevel;
 import com.ghostchu.peerbanhelper.alert.AlertManager;
 import com.ghostchu.peerbanhelper.bittorrent.peer.Peer;
@@ -11,6 +12,7 @@ import com.ghostchu.peerbanhelper.text.TranslationComponent;
 import com.ghostchu.peerbanhelper.util.HTTPUtil;
 import com.ghostchu.peerbanhelper.util.json.JsonUtil;
 import com.ghostchu.peerbanhelper.util.traversal.NatAddressProvider;
+import com.ghostchu.peerbanhelper.web.openapi.ApiField;
 import com.ghostchu.peerbanhelper.wrapper.BanMetadata;
 import com.google.gson.JsonObject;
 import com.vdurmont.semver4j.Semver;
@@ -37,6 +39,7 @@ import static com.ghostchu.peerbanhelper.text.TextManager.tlUI;
 
 public final class Transmission extends AbstractDownloader {
     private static final Logger log = org.slf4j.LoggerFactory.getLogger(Transmission.class);
+    private static final String DEFAULT_RPC_URL = "/transmission/rpc";
     private final TrClient client;
     private final String blocklistUrl;
     private final Config config;
@@ -44,6 +47,9 @@ public final class Transmission extends AbstractDownloader {
     public Transmission(String id, String blocklistUrl, Config config, AlertManager alertManager, HTTPUtil httpUtil, NatAddressProvider natAddressProvider) {
         super(id, alertManager, natAddressProvider);
         this.config = config;
+        if (config.getRpcUrl() == null) {
+            config.setRpcUrl(DEFAULT_RPC_URL);
+        }
         this.client = new TrClient(httpUtil, config.getEndpoint() + config.getRpcUrl(), config.getUsername(), config.getPassword(), config.isVerifySsl());
         this.blocklistUrl = blocklistUrl;
     }
@@ -105,6 +111,9 @@ public final class Transmission extends AbstractDownloader {
 
     @Override
     public DownloaderLoginResult login0() {
+        if (ExternalSwitch.parseBoolean("pbh.downloader.transmission.retired", true)) {
+            return new DownloaderLoginResult(DownloaderLoginResult.Status.EXCEPTION, new TranslationComponent(Lang.DOWNLOADER_TR_KNOWN_INCOMPATIBILITY, "Transmission support has been retired due to known incompatibility issues. Please use a different downloader."));
+        }
         RqSessionGet get = new RqSessionGet();
         TypedResponse<RsSessionGet> resp = client.execute(get); // 执行任意 RPC 操作以刷新 session
         String version = resp.getArgs().getVersion();
@@ -367,14 +376,23 @@ public final class Transmission extends AbstractDownloader {
     @NoArgsConstructor
     @Data
     public static class Config {
+        @ApiField(value = "Display name used to identify the downloader in PeerBanHelper", nullable = true)
         private String name;
+        @ApiField(value = "Downloader type. Use transmission in any letter case", required = true)
         private String type;
+        @ApiField(value = "Base URL of the Transmission server, before the RPC path", nullable = true)
         private String endpoint;
+        @ApiField(value = "Username for the downloader Web UI or RPC service", nullable = true)
         private String username;
+        @ApiField(value = "Password for the downloader Web UI or RPC service", nullable = true)
         private String password;
+        @ApiField("Verify TLS certificates for HTTPS connections")
         private boolean verifySsl;
+        @ApiField("RPC path appended to the endpoint. Defaults to /transmission/rpc")
         private String rpcUrl;
+        @ApiField("Exclude private torrents from monitoring")
         private boolean ignorePrivate;
+        @ApiField("Pause PeerBanHelper monitoring for this downloader")
         private boolean paused;
 
         public static Transmission.Config readFromYaml(ConfigurationSection section, String alternativeName) {
@@ -387,7 +405,7 @@ public final class Transmission extends AbstractDownloader {
             }
             config.setUsername(section.getString("username", ""));
             config.setPassword(section.getString("password", ""));
-            config.setRpcUrl(section.getString("rpc-url", "/transmission/rpc"));
+            config.setRpcUrl(section.getString("rpc-url", DEFAULT_RPC_URL));
             config.setVerifySsl(section.getBoolean("verify-ssl", true));
             config.setIgnorePrivate(section.getBoolean("ignore-private", false));
             config.setPaused(section.getBoolean("paused", false));

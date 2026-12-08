@@ -1,4 +1,15 @@
 export default {
+  'page.settings.tab.profile.module.progressCheatBlocker.coldStart': '封鎖異常冷啟動 Peer',
+  'page.settings.tab.profile.module.progressCheatBlocker.coldStartTorrentSize':
+    '冷啟動偵測的最小種子大小',
+  'page.settings.tab.profile.module.progressCheatBlocker.coldStartDetectionProgress':
+    '偵測起點（百分比）',
+  'page.settings.tab.profile.module.progressCheatBlocker.coldStartDetectionSize':
+    '偵測起點（上傳位元組數）',
+  'page.settings.tab.profile.module.progressCheatBlocker.coldStartMinimumProgress':
+    'Peer 應回報的最低進度',
+  'page.settings.tab.profile.module.progressCheatBlocker.coldStartThresholdTip':
+    '上傳量達到兩個偵測起點中較大的值後，開始檢查 Peer 回報的進度。',
   'page.settings.tab.profile.save': '儲存',
   'page.settings.tab.profile.base.title': '全域配置',
   'page.settings.tab.profile.form.checkInterval': '檢查頻率',

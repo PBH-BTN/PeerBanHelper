@@ -1,12 +1,16 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
+import static com.ghostchu.peerbanhelper.text.TextManager.tl;
+
 import com.ghostchu.peerbanhelper.DownloaderServer;
+import com.ghostchu.peerbanhelper.DownloaderServerImpl.BanDetail;
 import com.ghostchu.peerbanhelper.ExternalSwitch;
 import com.ghostchu.peerbanhelper.Main;
 import com.ghostchu.peerbanhelper.downloader.Downloader;
 import com.ghostchu.peerbanhelper.downloader.DownloaderLastStatus;
 import com.ghostchu.peerbanhelper.downloader.DownloaderManagerImpl;
 import com.ghostchu.peerbanhelper.module.AbstractFeatureModule;
+import com.ghostchu.peerbanhelper.module.CheckResults;
 import com.ghostchu.peerbanhelper.module.impl.webapi.dto.DownloaderStatusDTO;
 import com.ghostchu.peerbanhelper.module.impl.webapi.dto.DownloaderWrapperDTO;
 import com.ghostchu.peerbanhelper.module.impl.webapi.dto.PopulatedPeerDTO;
@@ -20,15 +24,23 @@ import com.ghostchu.peerbanhelper.util.ipdb.IPGeoData;
 import com.ghostchu.peerbanhelper.util.lab.Laboratory;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
+import com.ghostchu.peerbanhelper.web.openapi.ApiError;
+import com.ghostchu.peerbanhelper.web.openapi.ApiOperation;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemaProvider;
+import com.ghostchu.peerbanhelper.web.openapi.DownloaderCreateBody;
+import com.ghostchu.peerbanhelper.web.openapi.SchemaGenerator;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
-import com.ghostchu.peerbanhelper.wrapper.PeerMetadata;
+import com.ghostchu.peerbanhelper.wrapper.PeerWrapper;
 import com.ghostchu.peerbanhelper.wrapper.TorrentWrapper;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+
 import io.javalin.http.Context;
 import io.javalin.http.HttpStatus;
 import io.sentry.Sentry;
+
 import lombok.extern.slf4j.Slf4j;
+
 import org.jetbrains.annotations.NotNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -37,11 +49,7 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
-import java.util.Collection;
-import java.util.List;
-import java.util.Optional;
-
-import static com.ghostchu.peerbanhelper.text.TextManager.tl;
+import java.util.*;
 
 @Slf4j
 @Component
@@ -78,18 +86,49 @@ public final class PBHDownloaderController extends AbstractFeatureModule {
 
     @Override
     public void onEnable() {
-        webContainer.routes()
+        webContainer
+                .documentedRoutes()
                 .get("/api/downloaders", this::handleDownloaderList, Role.USER_READ)
-                .post("/api/downloaders/scan", this::handleDownloaderScan, Role.USER_WRITE)
-                .put("/api/downloaders", this::handleDownloaderPut, Role.USER_WRITE)
-                .patch("/api/downloaders/{downloaderId}", ctx -> handleDownloaderPatch(ctx, ctx.pathParam("downloaderId")), Role.USER_WRITE)
+                .post("/api/downloaders/scan", this::handleDownloaderScan, Role.USER_WRITE);
+        webContainer
+                .documentedRoutes()
+                .put("/api/downloaders", this::handleDownloaderPut, Role.USER_WRITE);
+        webContainer
+                .documentedRoutes()
+                .patch(
+                        "/api/downloaders/{downloaderId}",
+                        this::handleDownloaderPatch,
+                        Role.USER_WRITE)
                 .post("/api/downloaders/test", this::handleDownloaderTest, Role.USER_WRITE)
-                .delete("/api/downloaders/{downloaderId}", ctx -> handleDownloaderDelete(ctx, ctx.pathParam("downloaderId")), Role.USER_WRITE)
-                .get("/api/downloaders/{downloaderId}/status", ctx -> handleDownloaderStatus(ctx, ctx.pathParam("downloaderId")), Role.USER_READ)
-                .get("/api/downloaders/{downloaderId}/torrents", ctx -> handleDownloaderTorrents(ctx, ctx.pathParam("downloaderId")), Role.USER_READ)
-                .get("/api/downloaders/{downloaderId}/torrent/{torrentId}/peers", ctx -> handlePeersInTorrentOnDownloader(ctx, ctx.pathParam("downloaderId"), ctx.pathParam("torrentId")), Role.USER_READ);
+                .delete(
+                        "/api/downloaders/{downloaderId}",
+                        this::handleDownloaderDelete,
+                        Role.USER_WRITE);
+        webContainer
+                .documentedRoutes()
+                .get(
+                        "/api/downloaders/{downloaderId}/status",
+                        this::handleDownloaderStatus,
+                        Role.USER_READ);
+        webContainer
+                .documentedRoutes()
+                .get(
+                        "/api/downloaders/{downloaderId}/torrents",
+                        this::handleDownloaderTorrents,
+                        Role.USER_READ);
+        webContainer
+                .documentedRoutes()
+                .get(
+                        "/api/downloaders/{downloaderId}/torrent/{torrentId}/peers",
+                        this::handlePeersInTorrentOnDownloader,
+                        Role.USER_READ);
     }
 
+    @ApiOperation(
+            summary = "Discover local downloaders not already configured",
+            response = DownloaderDiscovery.DiscoveredDownloader.class,
+            container = ApiOperation.Container.LIST,
+            tag = "Downloaders")
     private void handleDownloaderScan(@NotNull Context ctx) {
         List<Integer> addedLocalDownloaderPorts = downloaderManager.getDownloaders().stream()
                 .map(downloader -> {
@@ -113,6 +152,20 @@ public final class PBHDownloaderController extends AbstractFeatureModule {
         ctx.json(new StdResp(true, null, downloaders));
     }
 
+    @ApiOperation(
+            summary = "Create a downloader",
+            status = 201,
+            requestSchema = HandleDownloaderPutRequestSchema.class,
+            tag = "Downloaders",
+            errors = {
+                @ApiError(
+                        status = 400,
+                        description =
+                                "Unsupported downloader type, invalid configuration, or duplicate"
+                                    + " downloader ID or name",
+                        payload = String.class),
+                @ApiError(status = 500, description = "Failed to create or save the downloader")
+            })
     private void handleDownloaderPut(Context ctx) {
         JsonObject draftDownloader = JsonParser.parseString(ctx.body()).getAsJsonObject();
         String id = draftDownloader.get("id").getAsString();
@@ -141,7 +194,21 @@ public final class PBHDownloaderController extends AbstractFeatureModule {
         }
     }
 
-    private void handleDownloaderPatch(Context ctx, String downloaderId) {
+    @ApiOperation(
+            summary = "Replace and persist downloader configuration",
+            tag = "Downloaders",
+            requestSchema = HandleDownloaderPatchRequestSchema.class,
+            description =
+                    "Uses the URL identifier and replaces the downloader instance. Supply a"
+                        + " complete config, not a partial merge.",
+            errors = {
+                @ApiError(
+                        status = 400,
+                        description = "Invalid configuration or duplicate downloader.",
+                        payload = Void.class)
+            })
+    private void handleDownloaderPatch(Context ctx) {
+        String downloaderId = ctx.pathParam("downloaderId");
         JsonObject draftDownloader = JsonParser.parseString(ctx.body()).getAsJsonObject();
         JsonObject config = draftDownloader.get("config").getAsJsonObject();
         Downloader downloader = downloaderManager.createDownloader(downloaderId, config);
@@ -170,6 +237,19 @@ public final class PBHDownloaderController extends AbstractFeatureModule {
         }
     }
 
+    @ApiOperation(
+            summary = "Test downloader login without saving",
+            tag = "Downloaders",
+            requestSchema = HandleDownloaderPutRequestSchema.class,
+            description =
+                    "Paused downloaders bypass login. Failed login may return HTTP 200 with"
+                        + " success=false.",
+            errors = {
+                @ApiError(
+                        status = 400,
+                        description = "Unsupported downloader configuration.",
+                        payload = Void.class)
+            })
     private void handleDownloaderTest(Context ctx) {
         JsonObject draftDownloader = JsonParser.parseString(ctx.body()).getAsJsonObject();
         JsonObject config = draftDownloader.get("config").getAsJsonObject();
@@ -205,7 +285,14 @@ public final class PBHDownloaderController extends AbstractFeatureModule {
         }
     }
 
-    private void handleDownloaderDelete(Context ctx, String downloaderId) {
+    @ApiOperation(
+            summary = "Remove a downloader and persist the change",
+            tag = "Downloaders",
+            errors = {
+                @ApiError(status = 404, description = "Downloader not found.", payload = Void.class)
+            })
+    private void handleDownloaderDelete(Context ctx) {
+        String downloaderId = ctx.pathParam("downloaderId");
         Optional<Downloader> selected = downloaderManager.stream().filter(d -> d.getId().equals(downloaderId)).findFirst();
         if (selected.isEmpty()) {
             ctx.status(HttpStatus.NOT_FOUND);
@@ -225,36 +312,43 @@ public final class PBHDownloaderController extends AbstractFeatureModule {
 
     }
 
-    private void handlePeersInTorrentOnDownloader(Context ctx, String downloaderId, String torrentId) {
+    @ApiOperation(
+            summary = "List active peers and their rule check results for a torrent",
+            response = PopulatedPeerDTO[].class,
+            tag = "Downloaders",
+            errors = {@ApiError(status = 404, description = "Unknown downloader ID")})
+    private void handlePeersInTorrentOnDownloader(Context ctx) {
+        String downloaderId = ctx.pathParam("downloaderId");
+        String torrentId = ctx.pathParam("torrentId");
         Optional<Downloader> selected = downloaderManager.stream().filter(d -> d.getId().equals(downloaderId)).findFirst();
         if (selected.isEmpty()) {
             ctx.status(HttpStatus.NOT_FOUND);
             ctx.json(new StdResp(false, tl(locale(ctx), Lang.DOWNLOADER_API_DOWNLOADER_NOT_EXISTS), null));
             return;
         }
-        Downloader downloader = selected.get();
         boolean ptr = Main.getMainConfig().getBoolean("lookup.dns-reverse-lookup");
-        List<PopulatedPeerDTO> peerWrappers = downloaderServer.getLivePeersSnapshot().values()
-                .stream()
-                .flatMap(Collection::parallelStream)
-                .filter(p -> p.getDownloader().id().equals(downloader.getId()))
-                .filter(p -> p.getTorrent().getId().equals(torrentId))
-                .sorted((o1, o2) -> Long.compare(o2.getPeer().getUploadSpeed(), o1.getPeer().getUploadSpeed()))
-                .map(dat -> populatePeerDTO(dat, ptr))
-                .toList();
+
+        String locale = locale(ctx);
+        List<PopulatedPeerDTO> peerWrappers = new ArrayList<>();
+        for (BanDetail detail : getLivePeerDetails(downloaderId)) {
+            if (torrentId.equals(detail.torrent().getId())) {
+                peerWrappers.add(populatePeerDTO(new PeerWrapper(detail.peer()), ptr, detail.results(), locale));
+            }
+        }
         ctx.json(new StdResp(true, null, peerWrappers));
     }
 
-    private PopulatedPeerDTO populatePeerDTO(PeerMetadata p, boolean resolvePTR) {
-        PopulatedPeerDTO dto = new PopulatedPeerDTO(p.getPeer(), null, null);
-        IPDBManager.IPDBResponse response = iPDBManager.queryIPDB(p.getPeer().toPeerAddress().getAddress().toInetAddress());
+    private PopulatedPeerDTO populatePeerDTO(PeerWrapper p, boolean resolvePTR, CheckResults checkResults, String locale) {
+        PopulatedPeerDTO dto = new PopulatedPeerDTO(p, null, null,
+                checkResults.stream().map(result -> new PopulatedPeerDTO.CheckResultDTO(result, locale)).toList());
+        IPDBManager.IPDBResponse response = iPDBManager.queryIPDB(p.getAddress().getAddress().toInetAddress());
         IPGeoData geoData = response.geoData().get();
         if (geoData != null) {
             dto.setGeo(geoData);
         }
         if (dto.getPtrRecord() == null && resolvePTR) {
             //if (laboratory.isExperimentActivated(Experiments.DNSJAVA.getExperiment())) {
-            dto.setPtrRecord(dnsLookup.ptr(IPAddressUtil.getIPAddress(p.getPeer().getAddress().getIp()).toReverseDNSLookupString()).join().orElse(null));
+            dto.setPtrRecord(dnsLookup.ptr(IPAddressUtil.getIPAddress(p.getAddress().getIp()).toReverseDNSLookupString()).join().orElse(null));
 //            } else {
 //                try {
 //                    dto.setPtrRecord(InetAddress.getByName(p.getPeer().getAddress().getIp()).getCanonicalHostName());
@@ -267,7 +361,19 @@ public final class PBHDownloaderController extends AbstractFeatureModule {
         return dto;
     }
 
-    private void handleDownloaderTorrents(@NotNull Context ctx, String downloaderId) {
+    @ApiOperation(
+            summary = "List torrents in the live peer snapshot",
+            response = TorrentWrapper.class,
+            container = ApiOperation.Container.LIST,
+            tag = "Downloaders",
+            description =
+                    "Only torrents represented in the live peer snapshot appear. Sorted by upload"
+                        + " speed then download speed, descending.",
+            errors = {
+                @ApiError(status = 404, description = "Downloader not found.", payload = Void.class)
+            })
+    private void handleDownloaderTorrents(@NotNull Context ctx) {
+        String downloaderId = ctx.pathParam("downloaderId");
         Optional<Downloader> selected = downloaderManager.stream()
                 .filter(d -> d.getId().equals(downloaderId))
                 .findFirst();
@@ -276,12 +382,8 @@ public final class PBHDownloaderController extends AbstractFeatureModule {
             ctx.json(new StdResp(false, tl(locale(ctx), Lang.DOWNLOADER_API_DOWNLOADER_NOT_EXISTS), null));
             return;
         }
-        Downloader downloader = selected.get();
-        List<TorrentWrapper> torrentWrappers = downloaderServer.getLivePeersSnapshot()
-                .values().stream()
-                .flatMap(Collection::stream)
-                .filter(p -> p.getDownloader().id().equals(downloader.getId()))
-                .map(PeerMetadata::getTorrent)
+        List<TorrentWrapper> torrentWrappers = getLivePeerDetails(downloaderId).stream()
+                .map(detail -> new TorrentWrapper(detail.torrent()))
                 .distinct()
                 .sorted((o1, o2) -> {
                     var compare = Long.compare(o2.getRtUploadSpeed(), o1.getRtUploadSpeed());
@@ -295,7 +397,13 @@ public final class PBHDownloaderController extends AbstractFeatureModule {
         ctx.json(new StdResp(true, null, torrentWrappers));
     }
 
-    private void handleDownloaderStatus(@NotNull Context ctx, String downloaderId) {
+    @ApiOperation(
+            summary = "Get downloader status",
+            response = DownloaderStatusDTO.class,
+            tag = "Downloaders",
+            errors = {@ApiError(status = 404, description = "Unknown downloader ID")})
+    private void handleDownloaderStatus(@NotNull Context ctx) {
+        String downloaderId = ctx.pathParam("downloaderId");
         String locale = locale(ctx);
         Optional<Downloader> selected = downloaderManager.stream()
                 .filter(d -> d.getId().equals(downloaderId))
@@ -307,17 +415,11 @@ public final class PBHDownloaderController extends AbstractFeatureModule {
         }
         Downloader downloader = selected.get();
         DownloaderLastStatus lastStatus = downloader.getLastStatus();
-        long activeTorrents = downloaderServer.getLivePeersSnapshot().values()
-                .stream()
-                .flatMap(Collection::stream)
-                .filter(p -> p.getDownloader().id().equals(downloader.getId()))
-                .map(p -> p.getTorrent().getHash())
+        var details = getLivePeerDetails(downloaderId);
+        long activeTorrents = details.stream()
+                .map(detail -> detail.torrent().getHash())
                 .distinct().count();
-        long activePeers = downloaderServer.getLivePeersSnapshot().values()
-                .stream()
-                .flatMap(Collection::stream)
-                .filter(p -> p.getDownloader().id().equals(downloader.getId()))
-                .count();
+        long activePeers = details.size();
 
         JsonObject config = downloader.saveDownloaderJson();
         if (ExternalSwitch.parseBoolean("pbh.demoMode")) {
@@ -334,6 +436,20 @@ public final class PBHDownloaderController extends AbstractFeatureModule {
         ctx.json(new StdResp(true, null, new DownloaderStatusDTO(lastStatus, tl(locale, downloader.getLastStatusMessage() == null ? new TranslationComponent(Lang.STATUS_TEXT_UNKNOWN) : downloader.getLastStatusMessage()), activeTorrents, activePeers, config, downloader.isPaused())));
     }
 
+    private List<BanDetail> getLivePeerDetails(String downloaderId) {
+        for (var entry : downloaderServer.getLivePeersSnapshot().entrySet()) {
+            if (downloaderId.equals(entry.getKey().getId())) {
+                return entry.getValue();
+            }
+        }
+        return List.of();
+    }
+
+    @ApiOperation(
+            summary = "List configured downloaders",
+            response = DownloaderWrapperDTO.class,
+            container = ApiOperation.Container.LIST,
+            tag = "Downloaders")
     private void handleDownloaderList(@NotNull Context ctx) {
         List<DownloaderWrapperDTO> downloaders = downloaderManager
                 .stream().map(d -> new DownloaderWrapperDTO(d.getId(), d.getName(), ExternalSwitch.parseBoolean("pbh.demoMode") ? "REDACTED_IN_DEMO_MODE" : d.getEndpoint(), d.getType().toLowerCase(), d.isPaused()))
@@ -350,4 +466,21 @@ public final class PBHDownloaderController extends AbstractFeatureModule {
     record DraftDownloader(String id, String name, JsonObject config) {
     }
 
+
+    private static final class HandleDownloaderPutRequestSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator schemas) {
+            return DownloaderCreateBody.schema(schemas);
+        }
+    }
+
+    private static final class HandleDownloaderPatchRequestSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            var schema = DownloaderCreateBody.schema(s);
+            schema.getAsJsonObject("properties").remove("id");
+            schema.getAsJsonArray("required").remove(0);
+            return schema;
+        }
+    }
 }

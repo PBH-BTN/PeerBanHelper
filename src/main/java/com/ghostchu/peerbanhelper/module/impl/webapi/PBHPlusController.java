@@ -1,5 +1,7 @@
 package com.ghostchu.peerbanhelper.module.impl.webapi;
 
+import static com.ghostchu.peerbanhelper.text.TextManager.tlUI;
+
 import com.ghostchu.peerbanhelper.Main;
 import com.ghostchu.peerbanhelper.module.AbstractFeatureModule;
 import com.ghostchu.peerbanhelper.module.impl.webapi.body.LicenseDeleteBody;
@@ -17,17 +19,17 @@ import com.ghostchu.peerbanhelper.text.Lang;
 import com.ghostchu.peerbanhelper.util.pow.PoWServer;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
+import com.ghostchu.peerbanhelper.web.openapi.ApiOperation;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
+
 import io.javalin.http.Context;
+
 import org.jetbrains.annotations.NotNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import javax.crypto.BadPaddingException;
-import javax.crypto.IllegalBlockSizeException;
-import javax.crypto.NoSuchPaddingException;
 import java.io.IOException;
 import java.security.InvalidKeyException;
 import java.security.NoSuchAlgorithmException;
@@ -38,7 +40,9 @@ import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 
-import static com.ghostchu.peerbanhelper.text.TextManager.tlUI;
+import javax.crypto.BadPaddingException;
+import javax.crypto.IllegalBlockSizeException;
+import javax.crypto.NoSuchPaddingException;
 
 @Component
 public final class PBHPlusController extends AbstractFeatureModule {
@@ -74,14 +78,23 @@ public final class PBHPlusController extends AbstractFeatureModule {
 
     @Override
     public void onEnable() {
-        webContainer.routes()
+        webContainer
+                .documentedRoutes()
                 .get("/api/pbhplus/status", this::handleStatus, Role.USER_READ)
                 .put("/api/pbhplus/key", this::handleLicensePut, Role.USER_WRITE)
                 .delete("/api/pbhplus/key", this::handleLicenseDelete, Role.USER_WRITE)
-                .get("/api/pbhplus/claimRenewFreeLicenseCaptcha", this::claimRenewFreeLicenseCaptcha, Role.USER_WRITE)
+                .get(
+                        "/api/pbhplus/claimRenewFreeLicenseCaptcha",
+                        this::claimRenewFreeLicenseCaptcha,
+                        Role.USER_WRITE)
                 .post("/api/pbhplus/renewFreeLicense", this::handleLicenseRenew, Role.USER_WRITE);
     }
 
+    @ApiOperation(
+            summary = "Create a proof-of-work challenge",
+            response = PowCaptchaData.class,
+            tag = "PBH Plus",
+            description = "Challenge expires after one hour. Challenge bytes are Base64-encoded.")
     private void claimRenewFreeLicenseCaptcha(@NotNull Context context) {
         var server = new PoWServer(powCaptchaDifficultyBits, powCaptchaAlgorithm);
         var challengeId = UUID.randomUUID().toString();
@@ -89,6 +102,13 @@ public final class PBHPlusController extends AbstractFeatureModule {
         context.json(new StdResp(true, null, new PowCaptchaData(challengeId, Base64.getEncoder().encodeToString(server.getChallenge()), server.getDifficultyBits(), powCaptchaAlgorithm)));
     }
 
+    @ApiOperation(
+            summary = "Install a license key or redeem a license identifier",
+            tag = "PBH Plus",
+            requestBody = LicensePutRequestBody.class,
+            description =
+                    "Persists accepted keys and reloads licensing. Invalid or expired licenses may"
+                        + " return HTTP 200 with success=false.")
     private void handleLicensePut(@NotNull Context context) throws Exception {
         var body = context.bodyAsClass(LicensePutRequestBody.class);
         var input = body.key().trim();
@@ -126,6 +146,13 @@ public final class PBHPlusController extends AbstractFeatureModule {
         }
     }
 
+    @ApiOperation(
+            summary = "Verify proof of work and issue a local free license",
+            tag = "PBH Plus",
+            requestBody = PowCaptchaBody.class,
+            description =
+                    "captchaNonce is Base64-encoded. Rejected when basic features are already"
+                        + " licensed; inspect success and message.")
     private void handleLicenseRenew(@NotNull Context context) throws Exception {
         var body = context.bodyAsClass(PowCaptchaBody.class);
         var captchaServer = powCaptcha.getIfPresent(body.getCaptchaId());
@@ -152,6 +179,12 @@ public final class PBHPlusController extends AbstractFeatureModule {
         context.json(new StdResp(true, tlUI(Lang.PBH_PLUS_LICENSE_UPDATED), null));
     }
 
+    @ApiOperation(
+            summary = "Remove an installed license",
+            response = String.class,
+            nullablePayload = true,
+            tag = "PBH Plus",
+            requestBody = LicenseDeleteBody.class)
     private void handleLicenseDelete(@NotNull Context context) throws Exception {
         String key = context.bodyAsClass(LicenseDeleteBody.class).getLicenseId();
         var mappedLicense = licenseManager.getLicenseBackend().getLicensesMap().get(key);
@@ -170,6 +203,10 @@ public final class PBHPlusController extends AbstractFeatureModule {
         }
     }
 
+    @ApiOperation(
+            summary = "Read license status and enabled features",
+            response = PBHPlusStatusDTO.class,
+            tag = "PBH Plus")
     private void handleStatus(@NotNull Context context) {
         List<LicenseKeyPairDTO> licenseKeyPairDTOList = new ArrayList<>();
         licenseManager.getLicenseBackend().getLicensesMap().forEach((licenseId, license) -> {

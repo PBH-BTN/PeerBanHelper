@@ -10,18 +10,28 @@ import com.ghostchu.peerbanhelper.module.CheckResult;
 import com.ghostchu.peerbanhelper.module.PeerAction;
 import com.ghostchu.peerbanhelper.text.Lang;
 import com.ghostchu.peerbanhelper.text.TranslationComponent;
+import com.ghostchu.peerbanhelper.util.InfoHashUtil;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
+import com.ghostchu.peerbanhelper.web.openapi.ApiOperation;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemaProvider;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+import com.ghostchu.peerbanhelper.web.openapi.SchemaGenerator;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
 import com.ghostchu.peerbanhelper.wrapper.StructuredData;
 import com.ghostchu.simplereloadlib.ReloadResult;
 import com.ghostchu.simplereloadlib.Reloadable;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
+import com.google.gson.JsonObject;
+
 import inet.ipaddr.IPAddress;
+
 import io.javalin.http.Context;
 import io.sentry.Sentry;
+
 import lombok.extern.slf4j.Slf4j;
+
 import org.jetbrains.annotations.NotNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -55,9 +65,13 @@ public final class MultiDialingBlocker extends AbstractRuleFeatureModule impleme
     @Override
     public void onEnable() {
         reloadConfig();
-        webContainer.routes()
+        webContainer
+                .documentedRoutes()
                 .get("/api/modules/" + getConfigName(), this::handleConfig, Role.USER_READ)
-                .get("/api/modules/" + getConfigName() + "/status", this::handleStatus, Role.USER_READ);
+                .get(
+                        "/api/modules/" + getConfigName() + "/status",
+                        this::handleStatus,
+                        Role.USER_READ);
         Main.getReloadManager().register(this);
     }
 
@@ -72,6 +86,14 @@ public final class MultiDialingBlocker extends AbstractRuleFeatureModule impleme
         return Reloadable.super.reloadModule();
     }
 
+    @ApiOperation(
+            summary = "Inspect multi-dialing detection caches",
+            response = Object.class,
+            tag = "Rules",
+            responseSchema = HandleStatusResponseSchema.class,
+            description =
+                    "Internal diagnostic snapshot; keys are dynamically derived from torrents and"
+                        + " subnets.")
     private void handleStatus(Context ctx) {
         Map<String, Object> status = new HashMap<>();
         status.put("huntingList", huntingList.asMap());
@@ -82,6 +104,14 @@ public final class MultiDialingBlocker extends AbstractRuleFeatureModule impleme
         ctx.json(new StdResp(true, null, status));
     }
 
+    @ApiOperation(
+            summary = "Read multi-dialing detection settings",
+            response = Object.class,
+            tag = "Rules",
+            responseSchema = HandleConfigResponseSchema.class,
+            description =
+                    "tolerateNumV5 is the existing wire key for the IPv6 tolerance. Durations are"
+                        + " milliseconds.")
     private void handleConfig(Context ctx) {
         Map<String, Object> config = new HashMap<>();
         config.put("subnetMaskLength", subnetMaskLength);
@@ -145,18 +175,28 @@ public final class MultiDialingBlocker extends AbstractRuleFeatureModule impleme
         if (isHandShaking(peer)) {
             return handshaking();
         }
-        String torrentName = torrent.getName();
-        String torrentId = torrent.getId();
+        StructuredData<String, Object> structuredData = StructuredData.create();
+        String torrentId = InfoHashUtil.getHashedIdentifier(torrent.getId());
         IPAddress peerAddress = peer.getPeerAddress().getAddress();
         String peerIpStr = peerAddress.toString();
         IPAddress peerSubnet = peerAddress.isIPv4() ? peerAddress.toPrefixBlock(subnetMaskLength) : peerAddress.toPrefixBlock(subnetMaskV6Length);
+
+        structuredData
+                .add("torrentId", torrentId)
+                .add("peerIp", peerIpStr)
+                .add("peerSubnet", peerSubnet.toString());
+
         try {
             long currentTimestamp = System.currentTimeMillis();
-
             String torrentIpStr = torrentId + '@' + peerIpStr;
+            String torrentSubnetStr = torrentId + '@' + peerSubnet;
+
+            structuredData.add("torrentIpStr", torrentIpStr)
+                    .add("torrentSubnetStr", torrentSubnetStr)
+                    .add("currentTimestamp", currentTimestamp);
+
             cache.put(torrentIpStr, currentTimestamp);
 
-            String torrentSubnetStr = torrentId + '@' + peerSubnet;
             Cache<String, Long> subnetPeers = subnetCounter.get(torrentSubnetStr, this::genPeerGroup);
             subnetPeers.put(peerIpStr, currentTimestamp);
             int tolerateNum = Integer.MAX_VALUE;
@@ -166,13 +206,15 @@ public final class MultiDialingBlocker extends AbstractRuleFeatureModule impleme
             if (peerSubnet.isIPv6()) {
                 tolerateNum = tolerateNumV6;
             }
+            structuredData.add("subnetPeersSize", subnetPeers.size())
+                    .add("tolerateNum", tolerateNum);
             if (subnetPeers.size() > tolerateNum) {
                 // 落库
                 huntingList.put(torrentSubnetStr, currentTimestamp);
                 // 返回当前IP即可，其他IP会在下一周期被封禁
                 return new CheckResult(getClass(), PeerAction.BAN, banDuration, new TranslationComponent(Lang.MDB_MULTI_DIALING_DETECTED),
                         new TranslationComponent(Lang.MODULE_MDB_MULTI_DIALING_DETECTED, peerSubnet.toString(), peerIpStr),
-                        StructuredData.create().add("subnetPeersSize", subnetPeers.size())
+                        structuredData.add("subnetPeersSize", subnetPeers.size())
                                 .add("subnet", torrentSubnetStr));
             }
 
@@ -186,7 +228,7 @@ public final class MultiDialingBlocker extends AbstractRuleFeatureModule impleme
                             huntingList.put(torrentSubnetStr, currentTimestamp);
                             return new CheckResult(getClass(), PeerAction.BAN, banDuration, new TranslationComponent(Lang.MDB_MULTI_HUNTING),
                                     new TranslationComponent(Lang.MODULE_MDB_MULTI_DIALING_HUNTING_TRIGGERED, peerSubnet.toString(), peerIpStr),
-                                    StructuredData.create().add("subnetPeersSize", subnetPeers.size())
+                                    structuredData.add("subnetPeersSize", subnetPeers.size())
                                             .add("subnet", torrentSubnetStr));
                         } else {
                             huntingList.invalidate(torrentSubnetStr);
@@ -201,7 +243,7 @@ public final class MultiDialingBlocker extends AbstractRuleFeatureModule impleme
             Sentry.captureException(e);
         }
 
-        return pass();
+        return pass(structuredData.add("endReason", "Check passed"));
     }
 
     // 是否已从数据库恢复追猎名单，持久化用的，目前没用
@@ -242,6 +284,40 @@ public final class MultiDialingBlocker extends AbstractRuleFeatureModule impleme
             String hashSubnet,
             long createTime
     ) {
+    }
+
+    private static final class HandleConfigResponseSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            return ApiSchemas.object(
+                    "subnetMaskLength",
+                    ApiSchemas.type("integer"),
+                    "subnetMaskV6Length",
+                    ApiSchemas.type("integer"),
+                    "tolerateNumV4",
+                    ApiSchemas.type("integer"),
+                    "tolerateNumV5",
+                    ApiSchemas.type("integer"),
+                    "cacheLifespan",
+                    ApiSchemas.type("integer"),
+                    "keepHunting",
+                    ApiSchemas.type("boolean"),
+                    "keepHuntingTime",
+                    ApiSchemas.type("integer"));
+        }
+    }
+
+    private static final class HandleStatusResponseSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            return ApiSchemas.object(
+                    "huntingList",
+                    ApiSchemas.map(s.schema(Long.class)),
+                    "cache",
+                    ApiSchemas.map(s.schema(Long.class)),
+                    "subnetCounter",
+                    ApiSchemas.map(ApiSchemas.map(s.schema(Long.class))));
+        }
     }
 }
 

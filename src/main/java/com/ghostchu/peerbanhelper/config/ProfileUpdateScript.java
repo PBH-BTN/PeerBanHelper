@@ -25,6 +25,22 @@ public final class ProfileUpdateScript {
         this.conf = conf;
     }
 
+    @UpdateScript(version = 43)
+    public void addMissingColdStartSettings(YamlConfiguration bundled) {
+        String path = "module.progress-cheat-blocker";
+        var section = conf.getConfigurationSection(path);
+        var defaults = bundled.getConfigurationSection(path);
+        if (section == null || defaults == null) return;
+        if (!section.contains("block-abnormal-cold-start-client") && section.contains("block-abnormal-cold-start")) {
+            section.set("block-abnormal-cold-start-client", section.getBoolean("block-abnormal-cold-start"));
+        }
+        for (String key : defaults.getKeys(false)) {
+            if (key.startsWith("block-abnormal-cold-start-") && !section.contains(key)) {
+                section.set(key, defaults.get(key));
+            }
+        }
+    }
+
     @UpdateScript(version = 42)
     public void addGopeedBtRules() {
         List<String> bannedClientNames = conf.getStringList("module.client-name-blacklist.banned-client-name");

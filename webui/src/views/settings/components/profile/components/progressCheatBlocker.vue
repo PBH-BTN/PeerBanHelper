@@ -153,6 +153,78 @@
         <br />{{ fastPCBTestPercentage }}%
       </a-space>
     </a-form-item>
+    <a-form-item
+      :label="t('page.settings.tab.profile.module.progressCheatBlocker.coldStart')"
+      field="model.block_abnormal_cold_start_client"
+    >
+      <a-switch v-model="model.block_abnormal_cold_start_client" />
+    </a-form-item>
+    <template v-if="model.block_abnormal_cold_start_client">
+      <a-form-item
+        :label="t('page.settings.tab.profile.module.progressCheatBlocker.coldStartTorrentSize')"
+        field="model.block_abnormal_cold_start_torrent_size_limit"
+      >
+        <a-input-number
+          v-model="model.block_abnormal_cold_start_torrent_size_limit"
+          style="width: 200px"
+          :min="0"
+          :precision="0"
+        >
+          <template #suffix>Bytes</template>
+        </a-input-number>
+        <template #extra
+          >≈ {{ formatFileSize(model.block_abnormal_cold_start_torrent_size_limit) }}</template
+        >
+      </a-form-item>
+      <a-form-item
+        :label="
+          t('page.settings.tab.profile.module.progressCheatBlocker.coldStartDetectionProgress')
+        "
+        field="model.block_abnormal_cold_start_detection_progress"
+        :tooltip="t('page.settings.tab.profile.module.progressCheatBlocker.coldStartThresholdTip')"
+      >
+        <a-input-number
+          v-model="coldStartDetectionProgress"
+          style="width: 200px"
+          :min="0"
+          :max="100"
+          :step="0.01"
+        >
+          <template #suffix>%</template>
+        </a-input-number>
+      </a-form-item>
+      <a-form-item
+        :label="t('page.settings.tab.profile.module.progressCheatBlocker.coldStartDetectionSize')"
+        field="model.block_abnormal_cold_start_detection_size"
+        :tooltip="t('page.settings.tab.profile.module.progressCheatBlocker.coldStartThresholdTip')"
+      >
+        <a-input-number
+          v-model="model.block_abnormal_cold_start_detection_size"
+          style="width: 200px"
+          :min="0"
+          :precision="0"
+        >
+          <template #suffix>Bytes</template>
+        </a-input-number>
+        <template #extra
+          >≈ {{ formatFileSize(model.block_abnormal_cold_start_detection_size) }}</template
+        >
+      </a-form-item>
+      <a-form-item
+        :label="t('page.settings.tab.profile.module.progressCheatBlocker.coldStartMinimumProgress')"
+        field="model.block_abnormal_cold_start_minimum_progress"
+      >
+        <a-input-number
+          v-model="coldStartMinimumProgress"
+          style="width: 200px"
+          :min="0"
+          :max="100"
+          :step="0.01"
+        >
+          <template #suffix>%</template>
+        </a-input-number>
+      </a-form-item>
+    </template>
   </a-space>
 </template>
 <script setup lang="ts">
@@ -180,7 +252,7 @@ const fastPCBTestEnabled = computed({
 const rewindDetectionEnabled = computed({
   get: () => model.value.rewind_maximum_difference !== -1,
   set: (value) => {
-    model.value.rewind_maximum_difference = value ? 7 : -1
+    model.value.rewind_maximum_difference = value ? 0.07 : -1
   }
 })
 
@@ -200,6 +272,18 @@ const fastPCBTestPercentage = computed({
   get: () => Math.round(model.value.fast_pcb_test_percentage * 100),
   set: (value) => {
     model.value.fast_pcb_test_percentage = value / 100
+  }
+})
+const coldStartDetectionProgress = computed({
+  get: () => model.value.block_abnormal_cold_start_detection_progress * 100,
+  set: (value: number) => {
+    model.value.block_abnormal_cold_start_detection_progress = value / 100
+  }
+})
+const coldStartMinimumProgress = computed({
+  get: () => model.value.block_abnormal_cold_start_minimum_progress * 100,
+  set: (value: number) => {
+    model.value.block_abnormal_cold_start_minimum_progress = value / 100
   }
 })
 </script>

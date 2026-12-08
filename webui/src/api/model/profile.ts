@@ -59,6 +59,11 @@ export interface ProgressCheatBlocker {
   max_wait_duration: number
   fast_pcb_test_percentage: number
   fast_pcb_test_block_duration: number
+  block_abnormal_cold_start_client: boolean
+  block_abnormal_cold_start_torrent_size_limit: number
+  block_abnormal_cold_start_detection_progress: number
+  block_abnormal_cold_start_detection_size: number
+  block_abnormal_cold_start_minimum_progress: number
 }
 
 export interface IpAddressBlocker {

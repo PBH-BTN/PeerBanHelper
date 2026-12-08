@@ -15,13 +15,22 @@ import com.ghostchu.peerbanhelper.text.Lang;
 import com.ghostchu.peerbanhelper.text.TranslationComponent;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
+import com.ghostchu.peerbanhelper.web.openapi.ApiOperation;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemaProvider;
+import com.ghostchu.peerbanhelper.web.openapi.ApiSchemas;
+import com.ghostchu.peerbanhelper.web.openapi.SchemaGenerator;
 import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
 import com.ghostchu.peerbanhelper.wrapper.StructuredData;
 import com.ghostchu.simplereloadlib.ReloadResult;
 import com.ghostchu.simplereloadlib.Reloadable;
+import com.google.gson.JsonObject;
+
 import inet.ipaddr.IPAddress;
+
 import io.javalin.http.Context;
+
 import lombok.extern.slf4j.Slf4j;
+
 import org.jetbrains.annotations.NotNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -63,7 +72,8 @@ public final class AutoRangeBan extends AbstractRuleFeatureModule implements Rel
     @Override
     public void onEnable() {
         reloadConfig();
-        webContainer.routes()
+        webContainer
+                .documentedRoutes()
                 .get("/api/modules/" + getConfigName(), this::handleWebAPI, Role.USER_READ);
         Main.getReloadManager().register(this);
     }
@@ -79,6 +89,11 @@ public final class AutoRangeBan extends AbstractRuleFeatureModule implements Rel
         return Reloadable.super.reloadModule();
     }
 
+    @ApiOperation(
+            summary = "Read automatic range-ban prefix lengths",
+            response = Object.class,
+            tag = "Rules",
+            responseSchema = HandleWebAPIResponseSchema.class)
     private void handleWebAPI(Context ctx) {
         ctx.json(new StdResp(true, null, Map.of("ipv4-prefix", ipv4Prefix, "ipv6-prefix", ipv6Prefix)));
     }
@@ -98,15 +113,17 @@ public final class AutoRangeBan extends AbstractRuleFeatureModule implements Rel
     @Override
     public @NotNull CheckResult shouldBanPeer(@NotNull Torrent torrent, @NotNull Peer peer, @NotNull Downloader downloader, @NotNull PipelineTask<?> task) {
         if (isHandShaking(peer)) {
-            return pass();
+            return handshaking();
         }
+        StructuredData<String, Object> structuredData = StructuredData.create();
         if (banList.contains(peer.getPeerAddress())) {
-            return pass();
+            return pass(structuredData.add("endReason", "Peer is already banned"));
         }
         IPAddress peerAddress = peer.getPeerAddress().getAddress().withoutPrefixLength();
         if (peerAddress.isIPv4Convertible()) {
             peerAddress = peerAddress.toIPv4();
         }
+        structuredData.add("peerAddress", peerAddress.toCompressedString());
         AtomicReference<CheckResult> reference = new AtomicReference<>(null);
         IPAddress finalPeerAddress = peerAddress;
         task.setComment(false, "Iterating banList for related ban entries.");
@@ -130,15 +147,29 @@ public final class AutoRangeBan extends AbstractRuleFeatureModule implements Rel
                 addressType = "IPv6/" + ipv6Prefix;
                 bannedCidr = bannedAddr.toPrefixBlock(ipv6Prefix);
             }
+            structuredData.add("addressType", addressType);
+            structuredData.add("bannedCidr", bannedCidr.toCompressedString());
             if (bannedCidr.contains(finalPeerAddress)) {
+                structuredData.add("relatedBannedAddress", bannedAddr.toCompressedString());
                 reference.set(new CheckResult(getClass(), PeerAction.BAN, banDuration, new TranslationComponent(addressType), new TranslationComponent(Lang.ARB_BANNED, finalPeerAddress.toString(),
                         bannedAddr.toString(), bannedCidr.toString(), addressType),
-                        StructuredData.create().add("relatedBannedAddress", bannedAddr.toCompressedString())));
+                        structuredData));
             }
         });
         var result = reference.get();
-        return Objects.requireNonNullElseGet(result, this::pass);
+        return Objects.requireNonNullElseGet(result, () -> this.pass(structuredData));
     }
 
 
+
+    private static final class HandleWebAPIResponseSchema implements ApiSchemaProvider {
+        @Override
+        public JsonObject schema(SchemaGenerator s) {
+            return ApiSchemas.object(
+                    "ipv4-prefix",
+                    ApiSchemas.type("integer"),
+                    "ipv6-prefix",
+                    ApiSchemas.type("integer"));
+        }
+    }
 }

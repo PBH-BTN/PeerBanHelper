@@ -7,8 +7,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - id: java_info
-        uses: YunaBraska/java-info-action@main
+      - id: project_version
+        uses: ./.github/actions/project-version
       - uses: actions/download-artifact@v8
         with:
           name: gradle-dist
@@ -29,8 +29,10 @@ jobs:
           cp install4j/icon.ico pkg/portable/PeerBanHelper/
           (cd pkg/portable && zip -r raw/PeerBanHelper_${{ env.PBH_VERSION }}.zip PeerBanHelper)
           cp -r platform-natives/windows-x86_64/libraries pkg/portable/PeerBanHelper/
+          cp -r platform-natives/windows-aarch64/libraries pkg/portable/PeerBanHelper/
           mv pkg/portable/*.bat pkg/portable/PeerBanHelper/
           (cd pkg/portable && zip -r nojava/PeerBanHelper_Windows_${{ env.PBH_VERSION }}_Portable_nojava.zip PeerBanHelper)
+          rm -r pkg/portable/PeerBanHelper/libraries/webview2/arm64
           mkdir -p jre
           mv jbr-dist/windows-amd64-*.tar.gz jre/jre.tar.gz
           (cd jre && tar -zxvf jre.tar.gz && rm jre.tar.gz)
@@ -38,7 +40,7 @@ jobs:
           (cd pkg/portable && zip -r java/PeerBanHelper_Windows_${{ env.PBH_VERSION }}_Portable.zip PeerBanHelper)
         # 上面那个文件名需要符合收集条件
         env:
-          PBH_VERSION: ${{ steps.java_info.outputs.x_version }}
+          PBH_VERSION: ${{ steps.project_version.outputs.version }}
       - name: Upload build artifacts raw
         uses: actions/upload-artifact@v7
         with:
