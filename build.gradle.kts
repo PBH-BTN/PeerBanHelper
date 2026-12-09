@@ -179,7 +179,7 @@ dependencies {
     // SWT (provided scope - for compilation only)
 
     // install4j stuff
-    compileOnly("com.install4j:install4j-runtime:13.1.3")
+    compileOnly("com.install4j:install4j-runtime:13.2")
 
     // sentry
     implementation(platform("io.sentry:sentry-bom:8.65.0")) //import bom
