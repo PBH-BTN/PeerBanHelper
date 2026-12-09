@@ -115,7 +115,7 @@ dependencies {
     implementation("com.github.oshi:oshi-common:${oshiVersion}")
     runtimeOnly("com.github.oshi:oshi-core-ffm:${oshiVersion}")
     // Markdown
-    implementation("org.commonmark:commonmark:0.32.0")
+    implementation("org.commonmark:commonmark:0.33.0")
     // Compression
     implementation("org.tukaani:xz:1.12")
     // DNS
