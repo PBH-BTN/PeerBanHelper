@@ -40,6 +40,9 @@ server:
   # 允许 CORS 跨站，仅在使用外部 PBH WebUI 时才应该启用
   # Allow CORS, should be enabled when you use external WebUI only.
   allow-cors: false
+  # 启用 OpenAPI 文档和端点，修改后需重启
+  # Enable OpenAPI documentation and endpoints. Requires a restart.
+  enable-openapi: false
 # 日志记录器配置
 # Logger configurer
 logger:
