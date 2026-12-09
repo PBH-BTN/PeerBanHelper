@@ -259,7 +259,10 @@ public class DigestionSession implements AutoCloseable {
     }
 
     @Override
-    public void close() throws Exception {
+    public void close() {
+        if (!organs.isEmpty()) {
+            organs.getLast().endSession();
+        }
     }
 
     public record ProcessingStatistics(

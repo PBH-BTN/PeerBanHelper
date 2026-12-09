@@ -23,7 +23,7 @@ public abstract class BanOrgan<IN, OUT> {
     protected final TimeUnit digestTimeUnit;
     protected final AtomicBoolean loopRunning = new AtomicBoolean(true);
     protected final AtomicLong lastTick = new AtomicLong(0);
-    private volatile boolean sessionEnded;
+    protected volatile boolean sessionEnded;
 
     /**
      * The organ that digest the data from BitTorrent clients. Which connects each other to a pipeline from HEAD to TAIL.
@@ -46,18 +46,20 @@ public abstract class BanOrgan<IN, OUT> {
     }
 
     public void waitForPrey() {
-        if (in == null) {
-            loopRunning.set(false); // The HEAD organ doesn't have IN source, so just skip it.
-            return;
-        }
-        while (in.getStatus() != OrganLifeCycleStatus.DONE || !checkIfRunningTaskEmpty()) { // If prev organ not stopped (e,g outlet have stuff or stomach still have task running, keep poll it.)
-            // if prev organ's stomach still have contents, we need keep fetching its buffer
-            try {
+        try {
+            if (in == null) {
+                // The HEAD organ has no upstream.
+                return;
+            }
+            while (!sessionEnded && (in.getStatus() != OrganLifeCycleStatus.DONE || !checkIfRunningTaskEmpty())) { // If prev organ not stopped (e,g outlet have stuff or stomach still have task running, keep poll it.)
+                // if prev organ's stomach still have contents, we need keep fetching its buffer
                 lastTick.set(System.currentTimeMillis());
                 IN prey = in.outlet.poll(5, TimeUnit.MILLISECONDS); // set a 5ms delay to avoid spam the CPU, need test if 10ms is good too so we can let CPU sleep more times
+                if (sessionEnded) return;
                 if (prey == null) continue;
                 PipelineTask<Void> wrapper = new PipelineTask<>(null, this, "Initializing Task");
                 wrapper.setDelegate(CompletableFuture.runAsync(() -> {
+                            if (sessionEnded) return;
                             digest(prey, output -> publish(prey, output), wrapper);
                             wrapper.setComment(false, "Completed.");
                         }, digestEnergy) // run digest executor.
@@ -73,14 +75,10 @@ public abstract class BanOrgan<IN, OUT> {
                             return null;
                         }));
                 runningTasks.add(wrapper); // TIMING! This could let runningTasks.size() == 0 be true, that's why getStatus() must check if loopRunning.
-            } catch (InterruptedException e) {
-                loopRunning.set(false);
-                Thread.currentThread().interrupt();
-                return;
             }
-        }
-        try {
-            finishDigestion();
+            if (!sessionEnded) {
+                finishDigestion();
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } finally {
