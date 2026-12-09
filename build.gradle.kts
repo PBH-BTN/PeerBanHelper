@@ -97,7 +97,7 @@ dependencies {
     // Core dependencies
     implementation("com.vdurmont:semver4j:3.1.0")
     // Javalin
-    implementation("io.javalin:javalin:7.2.4") {
+    implementation("io.javalin:javalin:7.3.0") {
         exclude(group = "org.eclipse.jetty.ee10.websocket", module = "jetty-ee10-websocket-jetty-server")
     }
     runtimeOnly("org.webjars:swagger-ui:5.36.0")
