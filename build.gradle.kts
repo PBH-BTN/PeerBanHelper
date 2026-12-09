@@ -141,7 +141,7 @@ dependencies {
     implementation("com.fasterxml.jackson.datatype:jackson-datatype-jsr310")
 
     // Plugin framework
-    implementation("org.pf4j:pf4j:3.14.1")
+    implementation("org.pf4j:pf4j:3.16.1")
     implementation("org.pf4j:pf4j-spring:0.10.0") {
         exclude(group = "log4j", module = "log4j")
         exclude(group = "org.apache.logging.log4j", module = "log4j-api")
