@@ -182,7 +182,7 @@ dependencies {
     compileOnly("com.install4j:install4j-runtime:13.2")
 
     // sentry
-    implementation(platform("io.sentry:sentry-bom:8.65.0")) //import bom
+    implementation(platform("io.sentry:sentry-bom:8.67.0")) //import bom
     implementation("io.sentry:sentry")
     implementation("io.sentry:sentry-logback")
     implementation("io.sentry:sentry-jdbc")
