@@ -1,7 +1,7 @@
 plugins {
     java
     application
-    id("com.gorylenko.gradle-git-properties") version "4.0.1"
+    id("com.gorylenko.gradle-git-properties") version "4.0.2"
     id("com.install4j.gradle") version "13.2" apply false
     id("io.spring.dependency-management") version "1.1.7"
     kotlin("jvm")
@@ -46,11 +46,11 @@ repositories {
 }
 
 val flatlafVersion = "3.8"
-val nettyVersion = "4.2.21.Final"
+val nettyVersion = "4.2.22.Final"
 val sqliteVersion = "3.54.1.0"
 val springVersion = "7.1.0"
 val flywayVersion = "13.13.0"
-val oshiVersion = "7.8.0"
+val oshiVersion = "7.8.2"
 // val jettyVersion = "12.1.12"
 
 configurations.all {
@@ -59,7 +59,7 @@ configurations.all {
 
 dependencyManagement {
     imports {
-        mavenBom("com.baomidou:mybatis-plus-bom:3.5.18")
+        mavenBom("com.baomidou:mybatis-plus-bom:3.5.19")
     }
 }
 dependencies {
@@ -74,7 +74,7 @@ dependencies {
     implementation("org.xerial:sqlite-jdbc:${sqliteVersion}")
     implementation("org.xerial:sqlite-jdbc:${sqliteVersion}:natives-android")
     implementation("com.h2database:h2:2.3.232")
-    implementation("org.postgresql:postgresql:42.7.14")
+    implementation("org.postgresql:postgresql:42.7.15")
     implementation("com.mysql:mysql-connector-j:26.10.0") {
         exclude(group = "com.google.protobuf", module = "protobuf-java")
     }
