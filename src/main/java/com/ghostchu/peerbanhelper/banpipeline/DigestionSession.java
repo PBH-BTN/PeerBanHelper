@@ -150,11 +150,7 @@ public class DigestionSession implements AutoCloseable {
         organs.add(updateSnapshotOrgan);
         // 等待数据并完成数据转换操作
         banWaveWatchDog.feed();
-        try {
-            return convertBanDetails(extractFromLastOrgan(updateSnapshotOrgan, banWaveWatchDog));
-        } finally {
-            updateSnapshotOrgan.endSession();
-        }
+        return convertBanDetails(extractFromLastOrgan(updateSnapshotOrgan, banWaveWatchDog));
     }
 
     /**
@@ -259,7 +255,10 @@ public class DigestionSession implements AutoCloseable {
     }
 
     @Override
-    public void close() throws Exception {
+    public void close() {
+        if (!organs.isEmpty()) {
+            organs.getLast().endSession();
+        }
     }
 
     public record ProcessingStatistics(
