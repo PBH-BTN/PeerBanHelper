@@ -4210,16 +4210,14 @@ export default class DSLParser extends Parser {
               }
               this.state = 471
               _la = this._input.LA(1)
-              if (
-                !(
-                  ((_la - 35) & ~0x1f) == 0 &&
-                  ((1 << (_la - 35)) &
-                    ((1 << (DSLParser.BitRightShiftNoSign - 35)) |
-                      (1 << (DSLParser.BitLeftShift - 35)) |
-                      (1 << (DSLParser.BitRightShift - 35)))) !==
-                    0
-                )
-              ) {
+              if (!(
+                ((_la - 35) & ~0x1f) == 0 &&
+                ((1 << (_la - 35)) &
+                  ((1 << (DSLParser.BitRightShiftNoSign - 35)) |
+                    (1 << (DSLParser.BitLeftShift - 35)) |
+                    (1 << (DSLParser.BitRightShift - 35)))) !==
+                  0
+              )) {
                 this._errHandler.recoverInline(this)
               } else {
                 this._errHandler.reportMatch(this)
@@ -4655,19 +4653,17 @@ export default class DSLParser extends Parser {
       this.enterOuterAlt(localctx, 1)
       this.state = 554
       _la = this._input.LA(1)
-      if (
-        !(
-          (_la & ~0x1f) == 0 &&
-          ((1 << _la) &
-            ((1 << DSLParser.NotEqual) |
-              (1 << DSLParser.GreatThanOrEqual) |
-              (1 << DSLParser.GreatThan) |
-              (1 << DSLParser.LessThanOrEqual) |
-              (1 << DSLParser.LessThan) |
-              (1 << DSLParser.Equal))) !==
-            0
-        )
-      ) {
+      if (!(
+        (_la & ~0x1f) == 0 &&
+        ((1 << _la) &
+          ((1 << DSLParser.NotEqual) |
+            (1 << DSLParser.GreatThanOrEqual) |
+            (1 << DSLParser.GreatThan) |
+            (1 << DSLParser.LessThanOrEqual) |
+            (1 << DSLParser.LessThan) |
+            (1 << DSLParser.Equal))) !==
+          0
+      )) {
         this._errHandler.recoverInline(this)
       } else {
         this._errHandler.reportMatch(this)
@@ -4695,14 +4691,12 @@ export default class DSLParser extends Parser {
       this.enterOuterAlt(localctx, 1)
       this.state = 556
       _la = this._input.LA(1)
-      if (
-        !(
-          (_la & ~0x1f) == 0 &&
-          ((1 << _la) &
-            ((1 << DSLParser.Multiply) | (1 << DSLParser.Divide) | (1 << DSLParser.Mode))) !==
-            0
-        )
-      ) {
+      if (!(
+        (_la & ~0x1f) == 0 &&
+        ((1 << _la) &
+          ((1 << DSLParser.Multiply) | (1 << DSLParser.Divide) | (1 << DSLParser.Mode))) !==
+          0
+      )) {
         this._errHandler.recoverInline(this)
       } else {
         this._errHandler.reportMatch(this)
@@ -4786,14 +4780,12 @@ export default class DSLParser extends Parser {
       this.enterOuterAlt(localctx, 1)
       this.state = 562
       _la = this._input.LA(1)
-      if (
-        !(
-          (_la & ~0x1f) == 0 &&
-          ((1 << _la) &
-            ((1 << DSLParser.Multiply) | (1 << DSLParser.Divide) | (1 << DSLParser.Mode))) !==
-            0
-        )
-      ) {
+      if (!(
+        (_la & ~0x1f) == 0 &&
+        ((1 << _la) &
+          ((1 << DSLParser.Multiply) | (1 << DSLParser.Divide) | (1 << DSLParser.Mode))) !==
+          0
+      )) {
         this._errHandler.recoverInline(this)
       } else {
         this._errHandler.reportMatch(this)
@@ -5006,18 +4998,16 @@ export default class DSLParser extends Parser {
       this.enterOuterAlt(localctx, 1)
       this.state = 605
       _la = this._input.LA(1)
-      if (
-        !(
-          ((_la - 38) & ~0x1f) == 0 &&
-          ((1 << (_la - 38)) &
-            ((1 << (DSLParser.Number - 38)) |
-              (1 << (DSLParser.NumberHex - 38)) |
-              (1 << (DSLParser.BooleanTrue - 38)) |
-              (1 << (DSLParser.BooleanFalse - 38)) |
-              (1 << (DSLParser.String - 38)))) !==
-            0
-        )
-      ) {
+      if (!(
+        ((_la - 38) & ~0x1f) == 0 &&
+        ((1 << (_la - 38)) &
+          ((1 << (DSLParser.Number - 38)) |
+            (1 << (DSLParser.NumberHex - 38)) |
+            (1 << (DSLParser.BooleanTrue - 38)) |
+            (1 << (DSLParser.BooleanFalse - 38)) |
+            (1 << (DSLParser.String - 38)))) !==
+          0
+      )) {
         this._errHandler.recoverInline(this)
       } else {
         this._errHandler.reportMatch(this)
