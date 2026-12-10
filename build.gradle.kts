@@ -47,7 +47,7 @@ repositories {
 
 val flatlafVersion = "3.8"
 val nettyVersion = "4.2.22.Final"
-val sqliteVersion = "3.54.1.0"
+val sqliteVersion = "3.55.0.0"
 val springVersion = "7.1.0"
 val flywayVersion = "13.13.0"
 val oshiVersion = "7.8.2"
