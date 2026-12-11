@@ -83,7 +83,7 @@ public final class AntiVampire extends AbstractRuleFeatureModule implements Relo
             var peerId = peer.getPeerId().toLowerCase(Locale.ROOT);
             if (peerId.startsWith("-xl")) {
                 isXunlei = true;
-                if (peerId.startsWith("-xl0019")) {
+                if (peerId.startsWith("-xl0019") || peerId.startsWith("-xl0020")) {
                     isXunlei0019 = true;
                 }
             }
@@ -92,7 +92,8 @@ public final class AntiVampire extends AbstractRuleFeatureModule implements Relo
             var clientName = peer.getClientName().toLowerCase(Locale.ROOT);
             if (clientName.startsWith("xunlei")) {
                 isXunlei = true;
-                if (clientName.contains("0019") || clientName.contains("0.0.1.9")) {
+                if (clientName.contains("0019") || clientName.contains("0.0.1.9")
+                    || clientName.contains("0020") || clientName.contains("0.0.2.0")) {
                     isXunlei0019 = true;
                 }
             }
