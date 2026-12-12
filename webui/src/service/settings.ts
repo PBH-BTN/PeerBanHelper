@@ -100,11 +100,12 @@ export async function RequestLifecycleAction(
   endpoint: string
 ): Promise<CommonResponse<string>> {
   const endpointStore = useEndpointStore()
-  await waitForServer(endpointStore.serverAvailable, AbortSignal.timeout(5000))
+  const signal = AbortSignal.timeout(5000)
+  await waitForServer(endpointStore.serverAvailable, signal)
   if (endpointStore.endpoint !== endpoint) throw new DOMException('Endpoint changed', 'AbortError')
 
   const url = new URL(urlJoin(endpoint, '/api/general/', action), location.href)
-  return fetch(url, { method: 'POST', headers: getCommonHeader() }).then((res) => {
+  return fetch(url, { method: 'POST', headers: getCommonHeader(), signal }).then((res) => {
     endpointStore.assertResponseLogin(res)
     return res.json()
   })
