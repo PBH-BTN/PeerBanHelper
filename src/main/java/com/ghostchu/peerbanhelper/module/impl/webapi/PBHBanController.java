@@ -16,6 +16,7 @@ import com.ghostchu.peerbanhelper.module.impl.webapi.dto.BanLogDTO;
 import com.ghostchu.peerbanhelper.module.impl.webapi.dto.TorrentEntityDTO;
 import com.ghostchu.peerbanhelper.util.IPAddressUtil;
 import com.ghostchu.peerbanhelper.util.ipdb.IPDBManager;
+import com.ghostchu.peerbanhelper.util.ipdb.IPGeoData;
 import com.ghostchu.peerbanhelper.util.query.Orderable;
 import com.ghostchu.peerbanhelper.util.query.PBHPage;
 import com.ghostchu.peerbanhelper.util.query.Pageable;
@@ -233,7 +234,7 @@ public final class PBHBanController extends AbstractFeatureModule {
         // We always sort by ban time (desc) as default
         var banStream = getBanResponseStream(ctx.req().getLocale().toString(),
                 ignoreBanForDisconnect,
-                search);
+                search, new BanFilters(ctx));
 
         List<BanDTO> allResults = banStream.toList();
         long total = allResults.size();
@@ -252,7 +253,8 @@ public final class PBHBanController extends AbstractFeatureModule {
 
     }
 
-    private @NotNull Stream<BanDTO> getBanResponseStream(String locale, boolean ignoreBanForDisconnect, String search) {
+    private @NotNull Stream<BanDTO> getBanResponseStream(String locale, boolean ignoreBanForDisconnect,
+                                                       String search, BanFilters filters) {
         var banResponseList = banList.toMap()
                 .entrySet()
                 .stream()
@@ -265,6 +267,7 @@ public final class PBHBanController extends AbstractFeatureModule {
                         || Arrays.stream(b.getKey().toStandardStrings()).anyMatch(ip -> ip.toLowerCase(Locale.ROOT).contains(search.toLowerCase(Locale.ROOT)))
                         || b.getValue().toString().toLowerCase(Locale.ROOT).contains(search.toLowerCase(Locale.ROOT)))
                 .map(entry -> new BanDTO(entry.getKey().toCompressedString(), new BakedBanMetadata(locale, entry.getValue()), null))
+                .filter(ban -> filters.matchesMetadata(ban.getBanMetadata()))
                 .sorted((o1, o2) -> o2.getBanMetadata().getBanAt().compareTo(o1.getBanMetadata().getBanAt()));
 
         banResponseList = banResponseList.peek(response -> {
@@ -274,7 +277,44 @@ public final class PBHBanController extends AbstractFeatureModule {
                 response.setIpGeoData(nullableGeoData);
             }
         });
-        return banResponseList;
+        return banResponseList.filter(ban -> filters.matchesGeo(ban.getIpGeoData()));
+    }
+
+    record BanFilters(String reason, String clientName, String peerId, String country, String city, String asn) {
+        BanFilters(Context ctx) {
+            this(param(ctx, "reason"), param(ctx, "clientName"), param(ctx, "peerId"),
+                    param(ctx, "country"), param(ctx, "city"), param(ctx, "asn"));
+        }
+
+        private static String param(Context ctx, String name) {
+            return Objects.requireNonNullElse(ctx.queryParam(name), "").strip().toLowerCase(Locale.ROOT);
+        }
+
+        private static boolean matches(String value, String filter) {
+            return filter.isEmpty() || value != null && value.toLowerCase(Locale.ROOT).contains(filter);
+        }
+
+        boolean matchesMetadata(BakedBanMetadata metadata) {
+            var peer = metadata.getPeer();
+            return matches(metadata.getDescription(), reason)
+                    && matches(peer == null ? null : peer.getClientName(), clientName)
+                    && matches(peer == null ? null : peer.getId(), peerId);
+        }
+
+        boolean matchesGeo(IPGeoData geo) {
+            if (country.isEmpty() && city.isEmpty() && asn.isEmpty()) return true;
+            if (geo == null) return false;
+            if (!country.isEmpty()) {
+                var location = geo.getCountry();
+                if (location == null) return false;
+                if (!country.equalsIgnoreCase(location.getIso()) && !matches(location.getName(), country)) return false;
+            }
+            if (!matches(geo.getCity() == null ? null : geo.getCity().getName(), city)) return false;
+            if (asn.isEmpty()) return true;
+            if (geo.getAs() == null || geo.getAs().getNumber() == null) return false;
+            var number = geo.getAs().getNumber().toString();
+            return asn.equals(number) || asn.equals("as" + number);
+        }
     }
 
     private static final class HandleBanDeleteResponseSchema implements ApiSchemaProvider {

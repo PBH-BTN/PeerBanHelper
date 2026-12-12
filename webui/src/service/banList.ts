@@ -1,4 +1,4 @@
-import { type BanList, type UnbanResult } from '@/api/model/banlist'
+import type { BanFilters, BanList, UnbanResult } from '@/api/model/banlist'
 import { type CommonResponse, type CommonResponseWithPage } from '@/api/model/common'
 import { useEndpointStore } from '@/stores/endpoint'
 import urlJoin from 'url-join'
@@ -37,6 +37,7 @@ export async function getBanListPaginated(params: {
   page: number
   pageSize?: number
   search?: string
+  filters?: BanFilters
 }): Promise<CommonResponseWithPage<BanList[]>> {
   const endpointStore = useEndpointStore()
   await endpointStore.serverAvailable
@@ -48,6 +49,9 @@ export async function getBanListPaginated(params: {
   }
   if (params.search && params.search.trim() !== '') {
     url.searchParams.set('search', encodeURIComponent(params.search.trim()))
+  }
+  for (const [key, value] of Object.entries(params.filters ?? {})) {
+    if (value.trim()) url.searchParams.set(key, value.trim())
   }
 
   return fetch(url, {

@@ -17,8 +17,48 @@
           :placeholder="t('page.banlist.banlist.searchPlaceHolder')"
           allow-clear
           search-button
-          @search="handleSearch"
-        />
+          @search="searchString = $event"
+          @change="searchString = $event"
+        >
+          <template #suffix>
+            <a-popover v-model:popup-visible="showFilters" trigger="click" position="br">
+              <button
+                type="button"
+                class="filter-toggle"
+                :class="{ active: showFilters || hasFilters }"
+                :aria-label="t('page.banlist.filters')"
+                :aria-expanded="showFilters"
+                :title="t('page.banlist.filters')"
+                @mousedown.stop
+                @keydown.esc="showFilters = false"
+              >
+                <icon-up v-if="showFilters" />
+                <icon-down v-else />
+              </button>
+              <template #content>
+                <div class="filters" @keydown.esc="showFilters = false">
+                  <a-input
+                    v-for="(label, field) in filterFields"
+                    :key="field"
+                    v-model="filters[field]"
+                    :aria-label="t(label)"
+                    allow-clear
+                  >
+                    <template #prepend>{{ t(label) }}</template>
+                  </a-input>
+                  <a-space fill style="justify-content: space-between">
+                    <a-typography-text type="secondary">
+                      {{ t('page.banlist.filters.matches', { count: total }) }}
+                    </a-typography-text>
+                    <a-button type="text" :disabled="!hasFilters" @click="filters = {}">
+                      {{ t('page.banlist.filters.clear') }}
+                    </a-button>
+                  </a-space>
+                </div>
+              </template>
+            </a-popover>
+          </template>
+        </a-input-search>
       </a-space>
     </a-space>
     <!-- paginated list (no virtual scroll / infinite load) -->
@@ -76,13 +116,13 @@
 </template>
 
 <script setup lang="ts">
-import type { BanMetadata } from '@/api/model/banlist'
+import type { BanFilters, BanMetadata } from '@/api/model/banlist'
 import PeerCheckResults from '@/components/peerCheckResults.vue'
 import { getBanListPaginated, unbanIP } from '@/service/banList'
 import { useFirstPageOnlyAutoUpdatePlugin } from '@/stores/autoUpdate'
 import { useEndpointStore } from '@/stores/endpoint'
 import { Message } from '@arco-design/web-vue'
-import { useDebounceFn } from '@vueuse/core'
+import { watchDebounced } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { usePagination } from 'vue-request'
@@ -90,6 +130,17 @@ import banListItem from './banListItem.vue'
 const endpointState = useEndpointStore()
 const selectedBan = ref<BanMetadata>()
 const searchString = ref('')
+const showFilters = ref(false)
+const filters = ref<BanFilters>({})
+const filterFields = {
+  reason: 'page.banlist.banlist.listItem.reason',
+  clientName: 'page.banlist.filters.clientName',
+  peerId: 'page.banlist.filters.peerId',
+  country: 'page.banlist.filters.country',
+  city: 'page.banlist.filters.city',
+  asn: 'page.banlist.banlist.listItem.asn'
+}
+const hasFilters = computed(() => Object.values(filters.value).some((v) => v.trim()))
 const { t } = useI18n()
 
 const { total, data, current, pageSize, loading, changeCurrent, changePageSize, refresh, run } =
@@ -137,25 +188,50 @@ watch(
   }
 )
 
-run({ page: 1, pageSize: 10, search: '' })
-
 const list = computed(() => data.value?.data.results ?? [])
-const debouncedSearch = useDebounceFn((v: string) => {
-  searchString.value = v
-  changeCurrent(1)
-  run({ page: 1, pageSize: pageSize.value, search: v })
-}, 300)
-
-const handleSearch = (v: string) => {
-  if (searchString.value === v) return
-  debouncedSearch(v)
-}
+watchDebounced(
+  [searchString, filters],
+  () =>
+    run({
+      page: 1,
+      pageSize: pageSize.value,
+      search: searchString.value,
+      filters: { ...filters.value }
+    }),
+  { deep: true, debounce: 300 }
+)
 </script>
 
 <style scoped lang="less">
 .list-header {
   display: flex;
   justify-content: space-between;
+}
+
+.filter-toggle {
+  display: flex;
+  padding: 6px;
+  margin-right: -6px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+
+  &:hover,
+  &.active {
+    color: rgb(var(--primary-6));
+  }
+}
+
+.filters {
+  display: grid;
+  gap: 10px;
+  width: 300px;
+  max-width: calc(100vw - 64px);
+
+  :deep(.arco-input-prepend) {
+    min-width: 7em;
+  }
 }
 
 a {

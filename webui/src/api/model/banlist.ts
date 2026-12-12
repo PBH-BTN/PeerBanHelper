@@ -1,5 +1,9 @@
 import type { DownloaderBasicInfo } from './downloader'
 
+export type BanFilters = Partial<
+  Record<'reason' | 'clientName' | 'peerId' | 'country' | 'city' | 'asn', string>
+>
+
 export interface BanList {
   address: string
   banMetadata: BanMetadata

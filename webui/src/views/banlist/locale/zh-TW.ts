@@ -1,4 +1,11 @@
 export default {
+  'page.banlist.filters': '篩選',
+  'page.banlist.filters.clientName': '用戶端名稱',
+  'page.banlist.filters.peerId': 'Peer ID',
+  'page.banlist.filters.country': '國家/地區',
+  'page.banlist.filters.city': '城市',
+  'page.banlist.filters.matches': '共 {count} 筆',
+  'page.banlist.filters.clear': '清空篩選',
   'page.banlist.banlist': '封禁名單',
   'page.banlist.banlist.description': '以下是封禁列表（按時間倒序排列）',
   'page.banlist.banlist.searchPlaceHolder': '搜尋...',

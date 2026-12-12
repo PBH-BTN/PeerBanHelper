@@ -121,6 +121,12 @@ public final class OpenApiDocument {
                             false,
                             "Case-insensitive substring of the banned address or ban metadata.",
                             type("string")));
+            parameters.add(parameter("reason", "query", false, "Case-insensitive substring of the localized ban reason.", type("string")));
+            parameters.add(parameter("clientName", "query", false, "Case-insensitive client name substring.", type("string")));
+            parameters.add(parameter("peerId", "query", false, "Case-insensitive peer ID substring.", type("string")));
+            parameters.add(parameter("country", "query", false, "Country/region name substring or ISO code (case-insensitive).", type("string")));
+            parameters.add(parameter("city", "query", false, "Case-insensitive city name substring.", type("string")));
+            parameters.add(parameter("asn", "query", false, "Exact autonomous system number, optionally prefixed with AS.", type("string")));
             var ignoreDisconnect = type("boolean");
             ignoreDisconnect.addProperty("default", true);
             parameters.add(

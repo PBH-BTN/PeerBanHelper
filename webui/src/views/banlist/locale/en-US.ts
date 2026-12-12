@@ -1,4 +1,11 @@
 export default {
+  'page.banlist.filters': 'Filters',
+  'page.banlist.filters.clientName': 'Client name',
+  'page.banlist.filters.peerId': 'Peer ID',
+  'page.banlist.filters.country': 'Country/region',
+  'page.banlist.filters.city': 'City',
+  'page.banlist.filters.matches': 'Results: {count}',
+  'page.banlist.filters.clear': 'Clear filters',
   'page.banlist.banlist': 'Ban List',
   'page.banlist.banlist.description': 'Following is the ban list (sorted by time descending)',
   'page.banlist.banlist.searchPlaceHolder': 'Search...',

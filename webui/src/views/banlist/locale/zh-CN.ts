@@ -1,4 +1,11 @@
 export default {
+  'page.banlist.filters': '筛选',
+  'page.banlist.filters.clientName': '客户端名称',
+  'page.banlist.filters.peerId': 'Peer ID',
+  'page.banlist.filters.country': '国家/地区',
+  'page.banlist.filters.city': '城市',
+  'page.banlist.filters.matches': '共 {count} 条',
+  'page.banlist.filters.clear': '清空筛选',
   'page.banlist.banlist': '封禁名单',
   'page.banlist.banlist.description': '以下是封禁列表（按时间倒序排列）',
   'page.banlist.banlist.searchPlaceHolder': '搜索...',
