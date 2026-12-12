@@ -124,9 +124,10 @@ import { addBlackList } from '@/service/blacklist'
 import { getPeer } from '@/service/downloaders'
 import { useEndpointStore } from '@/stores/endpoint'
 import { formatFileSize } from '@/utils/file'
+import { compareIpWords, ipWords } from '@/utils/ip'
 import { formatIPAddressPort } from '@/utils/string'
 import { Message, Modal, type TableColumnData, type TableSortable } from '@arco-design/web-vue'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRequest } from 'vue-request'
 const { t, locale } = useI18n()
@@ -178,7 +179,9 @@ const confirmBlock = (ip: string) => {
   })
 }
 const sortable: TableSortable = { sortDirections: ['ascend', 'descend'] }
-const addressOrder = new Intl.Collator(undefined, { numeric: true })
+const addressWords = computed(
+  () => new Map(data.value?.data.map(({ peer }) => [peer.address.ip, ipWords(peer.address.ip)]))
+)
 const columns: TableColumnData[] = [
   {
     title: () => t('page.dashboard.peerList.column.address'),
@@ -189,7 +192,9 @@ const columns: TableColumnData[] = [
       sorter: (a, b, { direction }) => {
         const left = a.peer.address
         const right = b.peer.address
-        const order = addressOrder.compare(left.ip, right.ip) || left.port - right.port
+        const words = addressWords.value
+        const order =
+          compareIpWords(words.get(left.ip)!, words.get(right.ip)!) || left.port - right.port
         return direction === 'ascend' ? order : -order
       }
     }
