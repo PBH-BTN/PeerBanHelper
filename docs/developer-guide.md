@@ -44,6 +44,19 @@ java "-Dpbh.datadir=$testData" -Dpbh.port=19898 -Dpbh.serverAddress=127.0.0.1 -j
 
 配置重载、模块启停和进程重启是三个不同入口。改动某个参数时，先找它在运行时的读取点：每轮读取的值通常能直接生效，启动时复制到字段的值需要明确的刷新逻辑，连接池或监听端口的变化还涉及旧资源关闭。[启动代码](../src/main/java/com/ghostchu/peerbanhelper/Main.java) · [模块注册与关闭](../src/main/java/com/ghostchu/peerbanhelper/PeerBanHelper.java)
 
+### 让启动器支持 WebUI 重启和停机
+
+在「设置 → 运行状态」点击重启图标。按住 Shift 可切换为停止。两项能力由启动器独立声明，默认均关闭。
+
+| JVM 属性 | 环境变量 | 启用条件 |
+| --- | --- | --- |
+| `pbh.ability.gracefulshutdown` | `PBH_ABILITY_GRACEFULSHUTDOWN` | 进程以 `0` 退出后保持停止 |
+| `pbh.ability.restart` | `PBH_ABILITY_RESTART` | 启动器能在旧进程以 `42` 退出后重新启动 PBH |
+
+例如，直接运行 JAR 时，可在发行目录使用[随 FreeBSD 包提供的启动脚本](../pkg/pkg/work-dir/usr/local/lib/peerbanhelper/launch.sh)，执行 `sh launch.sh java -jar PeerBanHelper.jar nogui`。脚本会声明这两项能力，并且只在收到退出码 `42` 时重启。已有进程管理器的部署应由该管理器处理重启，避免重复拉起。官方 Compose 和群晖使用 `unless-stopped`，因此只声明重启能力。
+
+调用 `POST /api/general/restart` 或 `POST /api/general/shutdown` 需要写权限。`202` 表示已受理。确认重启完成时，检查 `GET /api/general/status` 的 `data.peerbanhelper.runtime_id` 已变化且 `ready` 为 `true`。
+
 ## 三、从下载器的一条 Peer 记录追到封禁
 
 一轮 BanWave 由 `DownloaderServerImpl` 调度。`DigestionSession` 连接以下七个阶段。若在 UI 看到 Peer 却始终没有封禁，可沿着同一下载器、同一 torrent、同一 Peer 对照各阶段的输入和输出。

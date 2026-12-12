@@ -8,6 +8,7 @@ services:
       - /var/packages/peerbanhelper/shares/peerbanhelper:/app/data
     network_mode: host
     environment:
+      - PBH_ABILITY_RESTART=true
       - PBH_USER_LOCALE=zh-CN
       - PBH_PKG_SYNOLOGY=true
     stop_grace_period: 30s

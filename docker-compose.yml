@@ -3,6 +3,8 @@ services:
   peerbanhelper:
     image: @IMAGE@
     restart: unless-stopped
+    environment:
+      - PBH_ABILITY_RESTART=true
     container_name: "peerbanhelper"
     volumes:
       - ./:/app/data

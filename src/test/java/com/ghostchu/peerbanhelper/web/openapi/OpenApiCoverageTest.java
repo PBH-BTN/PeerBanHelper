@@ -198,6 +198,7 @@ class OpenApiCoverageTest {
         assertEquals(endpoints.size(), operations);
         assertTrue(operations >= 130);
         var operationIds = new HashSet<String>();
+        var lifecycleRoutes = new HashSet<>(List.of("/api/general/restart", "/api/general/shutdown"));
         for (var parsed : endpoints) {
             var endpoint = parsed.endpoint;
             var operation =
@@ -207,6 +208,12 @@ class OpenApiCoverageTest {
             assertTrue(operationIds.add(operation.get("operationId").getAsString()));
             assertFalse(operation.getAsJsonArray("tags").isEmpty());
             var roles = endpoint.metadata(Roles.class).getRoles();
+            if (lifecycleRoutes.remove(endpoint.path)) {
+                assertEquals("POST", endpoint.method.name());
+                assertEquals(java.util.Set.of(Role.USER_WRITE), roles);
+                assertTrue(operation.getAsJsonObject("responses").keySet()
+                        .containsAll(List.of("202", "409", "501")));
+            }
             assertEquals(
                     !roles.isEmpty() && !roles.contains(Role.ANYONE),
                     operation.has("security"),
@@ -216,6 +223,7 @@ class OpenApiCoverageTest {
                     operation.getAsJsonObject("responses").has("402"),
                     endpoint.path);
         }
+        assertTrue(lifecycleRoutes.isEmpty(), "Missing lifecycle routes: " + lifecycleRoutes);
         assertReferencesResolve(document, document);
         var comments = paths.getAsJsonObject("/api/peer/btnComments").getAsJsonObject("get");
         assertTrue(

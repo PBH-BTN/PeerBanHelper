@@ -70,6 +70,8 @@ public class Main {
     @Getter
     private static final UUID runtimeInstanceId = UUID.randomUUID();
     @Getter
+    private static volatile boolean shutdownHookReady;
+    @Getter
     private static final EventBus eventBus = new EventBus();
     @Getter
     private static final ReloadManager reloadManager = new ReloadManager();
@@ -455,6 +457,7 @@ public class Main {
         shutdownThread.setDaemon(false);
         shutdownThread.setName("ShutdownThread");
         Runtime.getRuntime().addShutdownHook(shutdownThread);
+        shutdownHookReady = true;
     }
 
     private static void initGUI(String[] args) {
@@ -618,51 +621,11 @@ public class Main {
         }
     }
 
-    // 重启应用程序
     public static void restartApplication() {
         try {
-            var javaBin = System.getProperty("java.home") + File.separator + "bin" + File.separator + "java";
-            if (System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("win")) {
-                javaBin += ".exe";
-            }
-
-            var classpath = System.getProperty("java.class.path");
-            var jvmArgs = ManagementFactory.getRuntimeMXBean().getInputArguments().toArray(new String[0]);
-
-            // Build the command
-            var command = new java.util.ArrayList<String>();
-            command.add(javaBin);
-
-            for (var arg : jvmArgs) {
-                if (!arg.startsWith("-agentlib:jdwp") && !arg.startsWith("-Xrunjdwp")) {
-                    command.add(arg);
-                }
-            }
-
-            command.add("-cp");
-            command.add(classpath);
-            command.add(MainJumpLoader.class.getName());
-
-            // Add original startup arguments
-            if (startupArgs != null) {
-                command.addAll(Arrays.asList(startupArgs));
-            }
-
-            log.info("Restarting application with command: {}", String.join(" ", command));
-
-            // Start the new process
-            ProcessBuilder processBuilder = new ProcessBuilder(command);
-            processBuilder.inheritIO();
-            processBuilder.directory(new File(System.getProperty("user.dir")));
-            processBuilder.start();
-
-            // Exit the current process
-            System.exit(0);
-        } catch (Exception e) {
-            log.error("Failed to restart application", e);
-            throw new RuntimeException("Failed to restart application", e);
+            RestartLauncher.restart();
+        } catch (IOException e) {
+            throw new IllegalStateException("Failed to restart PeerBanHelper", e);
         }
     }
-
-
 }

@@ -65,6 +65,20 @@ export default {
   'page.settings.tab.info.btn.abilities.list.lastSuccess.failed': 'Failed',
   'page.settings.tab.info.btn.abilities.list.lastSuccessTime': 'Last Update Time',
 
+  'page.settings.tab.info.restart': 'Restart PeerBanHelper',
+  'page.settings.tab.info.restart.hint': 'Restart PeerBanHelper (hold Shift to stop instead)',
+  'page.settings.tab.info.restart.confirm': 'Restart PeerBanHelper? Monitoring will pause briefly.',
+  'page.settings.tab.info.restart.wait': 'Waiting for PeerBanHelper to restart…',
+  'page.settings.tab.info.restart.timeout':
+    'Restart timed out. Check whether PeerBanHelper is running.',
+  'page.settings.tab.info.shutdown': 'Stop PeerBanHelper',
+  'page.settings.tab.info.shutdown.confirm':
+    'Stop PeerBanHelper? You will need to start it again manually on the host.',
+  'page.settings.tab.info.shutdown.accepted':
+    'Shutdown requested. Refresh this page after starting PeerBanHelper again.',
+  'page.settings.tab.info.actionFailed':
+    'Request failed. Check the service status and supported actions.',
+
   'page.settings.tab.info.log.button': 'View Logs',
   'page.settings.tab.info.log.title': 'Logs',
   'page.settings.tab.info.log.enableAutoRefresh': 'Auto Refresh:',

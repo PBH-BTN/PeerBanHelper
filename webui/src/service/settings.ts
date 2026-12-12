@@ -73,12 +73,25 @@ export async function CheckModuleEnable(module: string): Promise<CommonResponse<
   })
 }
 
-export async function GetRunningInfo(): Promise<CommonResponse<RunningInfo>> {
+export async function GetRunningInfo(signal?: AbortSignal): Promise<CommonResponse<RunningInfo>> {
   const endpointStore = useEndpointStore()
   await endpointStore.serverAvailable
 
   const url = new URL(urlJoin(endpointStore.endpoint, '/api/general/status'), location.href)
-  return fetch(url, { headers: getCommonHeader() }).then((res) => {
+  return fetch(url, { headers: getCommonHeader(), signal, cache: 'no-store' }).then((res) => {
+    endpointStore.assertResponseLogin(res)
+    return res.json()
+  })
+}
+
+export async function RequestLifecycleAction(
+  action: 'restart' | 'shutdown'
+): Promise<CommonResponseWithoutData> {
+  const endpointStore = useEndpointStore()
+  await endpointStore.serverAvailable
+
+  const url = new URL(urlJoin(endpointStore.endpoint, '/api/general/', action), location.href)
+  return fetch(url, { method: 'POST', headers: getCommonHeader() }).then((res) => {
     endpointStore.assertResponseLogin(res)
     return res.json()
   })

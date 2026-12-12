@@ -44,6 +44,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.bspfsystems.yamlconfiguration.configuration.ConfigurationSection;
 import org.bspfsystems.yamlconfiguration.configuration.InvalidConfigurationException;
 import org.bspfsystems.yamlconfiguration.file.YamlConfiguration;
+import org.eclipse.jetty.ee10.servlet.ServletContextRequest;
+import org.eclipse.jetty.server.Request;
 import org.jetbrains.annotations.NotNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -64,12 +66,14 @@ import java.nio.file.Files;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.management.MBeanServer;
 
 @Slf4j
 @Component
 public final class PBHGeneralController extends AbstractFeatureModule {
+    private final AtomicBoolean exitRequested = new AtomicBoolean();
     private static final Gson GSON = JsonUtil.getGson().newBuilder()
             .setObjectToNumberStrategy(ToNumberPolicy.LONG_OR_DOUBLE)
             .create();
@@ -118,12 +122,64 @@ public final class PBHGeneralController extends AbstractFeatureModule {
                 .documentedRoutes()
                 .get("/api/general/heapdump", this::handleHeapDump, Role.USER_WRITE);
         routes.post("/api/general/reload", this::handleReloading, Role.USER_WRITE)
+                .post("/api/general/restart", this::handleRestart, Role.USER_WRITE)
+                .post("/api/general/shutdown", this::handleShutdown, Role.USER_WRITE)
                 .get("/api/general/global", this::handleGlobalConfigRead, Role.USER_READ)
                 .patch("/api/general/global", this::handleGlobalConfig, Role.USER_WRITE)
                 .get("/api/general/{configName}", this::handleConfigGet, Role.USER_READ)
                 .put("/api/general/{configName}", this::handleConfigPut, Role.USER_WRITE);
     }
 
+
+    @ApiOperation(summary = "Request a graceful restart", tag = "System", status = 202,
+            errors = {
+                @ApiError(status = 409, description = "Starting up or already exiting."),
+                @ApiError(status = 501, description = "Restart is not enabled by the launcher.")
+            })
+    private void handleRestart(Context context) {
+        requestExit(context, "restart", Main::restartApplication);
+    }
+
+    @ApiOperation(summary = "Request a graceful shutdown", tag = "System", status = 202,
+            errors = {
+                @ApiError(status = 409, description = "Starting up or already exiting."),
+                @ApiError(status = 501, description = "Shutdown is not enabled by the launcher.")
+            })
+    private void handleShutdown(Context context) {
+        requestExit(context, "gracefulshutdown", () -> System.exit(0));
+    }
+
+    private static boolean supports(String ability) {
+        return ExternalSwitch.parseBoolean("pbh.ability." + ability);
+    }
+
+    private void requestExit(Context context, String ability, Runnable action) {
+        if (!supports(ability)) {
+            context.status(HttpStatus.NOT_IMPLEMENTED).json(new StdResp(false, null, null));
+            return;
+        }
+        var request = ServletContextRequest.getServletContextRequest(context.req());
+        if (!Main.isShutdownHookReady() || !exitRequested.compareAndSet(false, true)) {
+            context.status(HttpStatus.CONFLICT).json(new StdResp(false, null, null));
+            return;
+        }
+        // Javalin buffers json() until the handler returns. Wait for Jetty to finish the response.
+        Request.addCompletionListener(request, failure -> {
+            if (failure != null) {
+                exitRequested.set(false);
+                return;
+            }
+            Thread.ofPlatform().name("PBH-" + ability).start(() -> {
+                try {
+                    action.run();
+                } catch (RuntimeException e) {
+                    exitRequested.set(false);
+                    log.error("Unable to perform {}", ability, e);
+                }
+            });
+        });
+        context.status(HttpStatus.ACCEPTED).json(new StdResp(true, null, null));
+    }
 
     @ApiOperation(summary = "Schedule a NAT status refresh", tag = "System")
     private void handleRefreshNatStatus(@NotNull Context context) {
@@ -281,6 +337,10 @@ public final class PBHGeneralController extends AbstractFeatureModule {
         pbh.put("commit_id", Main.getMeta().getCommit());
         pbh.put("compile_time", compile_time / 1000);
         pbh.put("release", release);
+        pbh.put("runtime_id", Main.getRuntimeInstanceId());
+        pbh.put("ready", Main.isShutdownHookReady());
+        pbh.put("abilities", Map.of("restart", supports("restart"),
+                "gracefulshutdown", supports("gracefulshutdown")));
         pbh.put("uptime", (System.currentTimeMillis() - Main.getStartupAt()) / 1000);
         pbh.put("data_dir", Main.getDataDirectory().getAbsolutePath());
         pbh.put("database_type", DatabaseDriverConfig.databaseDriver.getType().name());
@@ -737,6 +797,13 @@ public final class PBHGeneralController extends AbstractFeatureModule {
                             ApiSchemas.described(ApiSchemas.type("integer"), "Unix seconds."),
                             "release",
                             ApiSchemas.type("string"),
+                            "runtime_id",
+                            ApiSchemas.described(ApiSchemas.type("string"), "Changes on each JVM startup."),
+                            "ready",
+                            ApiSchemas.described(ApiSchemas.type("boolean"), "Application startup is complete."),
+                            "abilities",
+                            ApiSchemas.object("restart", ApiSchemas.type("boolean"),
+                                    "gracefulshutdown", ApiSchemas.type("boolean")),
                             "uptime",
                             ApiSchemas.described(
                                     ApiSchemas.type("integer"), "Seconds since startup."),
