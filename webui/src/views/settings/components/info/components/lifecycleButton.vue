@@ -54,9 +54,11 @@ function confirmAction(selected: Action) {
       if (pending.value || disposed || endpointStore.endpoint !== endpoint) return
       pending.value = selected
       try {
-        // The page snapshot can predate a restart performed outside this tab.
+        // Only needed as a fallback if the restart response times out.
         const before =
-          selected === 'restart' ? await GetRunningInfo(AbortSignal.timeout(5000)) : undefined
+          selected === 'restart'
+            ? await GetRunningInfo(AbortSignal.timeout(5000)).catch(() => null)
+            : null
         if (disposed || endpointStore.endpoint !== endpoint) {
           pending.value = undefined
           return
@@ -68,7 +70,7 @@ function confirmAction(selected: Action) {
         }
         if (result === null) {
           Message.warning(t('page.settings.tab.info.actionUnknown'))
-          const previous = before?.data?.peerbanhelper?.runtime_id
+          const previous = before?.success && before.data?.peerbanhelper?.runtime_id
           if (previous) await waitForRestart(endpoint, previous)
           else pending.value = undefined
           return
