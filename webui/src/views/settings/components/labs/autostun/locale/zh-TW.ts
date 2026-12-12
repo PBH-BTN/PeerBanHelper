@@ -1,4 +1,7 @@
 export default {
+  'page.settings.tab.autostun.direct': '直連',
+  'page.settings.tab.autostun.direct_check':
+    '透過 TCP 檢測下載器監聽連接埠和映射位址。映射檢測需要路由器支援 NAT 回環。',
   'page.settings.tab.autostun': 'AutoSTUN',
   'page.settings.tab.autostun.title': 'AutoSTUN',
   'page.settings.tab.autostun.description':
