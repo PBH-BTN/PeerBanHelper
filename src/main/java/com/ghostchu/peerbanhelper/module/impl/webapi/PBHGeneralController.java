@@ -149,12 +149,8 @@ public final class PBHGeneralController extends AbstractFeatureModule {
         requestExit(context, "gracefulshutdown", () -> System.exit(0));
     }
 
-    private static boolean supports(String ability) {
-        return ExternalSwitch.parseBoolean("pbh.ability." + ability);
-    }
-
     private void requestExit(Context context, String ability, Runnable action) {
-        if (!supports(ability)) {
+        if (!Main.supportsLifecycleAction(ability)) {
             context.status(HttpStatus.NOT_IMPLEMENTED).json(new StdResp(false, null, null));
             return;
         }
@@ -339,8 +335,8 @@ public final class PBHGeneralController extends AbstractFeatureModule {
         pbh.put("release", release);
         pbh.put("runtime_id", Main.getRuntimeInstanceId());
         pbh.put("ready", Main.isShutdownHookReady());
-        pbh.put("abilities", Map.of("restart", supports("restart"),
-                "gracefulshutdown", supports("gracefulshutdown")));
+        pbh.put("abilities", Map.of("restart", Main.supportsLifecycleAction("restart"),
+                "gracefulshutdown", Main.supportsLifecycleAction("gracefulshutdown")));
         pbh.put("uptime", (System.currentTimeMillis() - Main.getStartupAt()) / 1000);
         pbh.put("data_dir", Main.getDataDirectory().getAbsolutePath());
         pbh.put("database_type", DatabaseDriverConfig.databaseDriver.getType().name());

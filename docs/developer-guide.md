@@ -53,7 +53,9 @@ java "-Dpbh.datadir=$testData" -Dpbh.port=19898 -Dpbh.serverAddress=127.0.0.1 -j
 | `pbh.ability.gracefulshutdown` | `PBH_ABILITY_GRACEFULSHUTDOWN` | 进程以 `0` 退出后保持停止 |
 | `pbh.ability.restart` | `PBH_ABILITY_RESTART` | 启动器能在旧进程以 `42` 退出后重新启动 PBH |
 
-例如，直接运行 JAR 时，可在发行目录使用[随 FreeBSD 包提供的启动脚本](../pkg/pkg/work-dir/usr/local/lib/peerbanhelper/launch.sh)，执行 `sh launch.sh java -jar PeerBanHelper.jar nogui`。脚本会声明这两项能力，并且只在收到退出码 `42` 时重启。已有进程管理器的部署应由该管理器处理重启，避免重复拉起。官方 Compose 和群晖使用 `unless-stopped`，因此只声明重启能力。
+例如，直接运行 JAR 时，可在发行目录使用[随 FreeBSD 包提供的启动脚本](../pkg/pkg/work-dir/usr/local/lib/peerbanhelper/launch.sh)，执行 `sh launch.sh java -jar PeerBanHelper.jar nogui`。脚本会声明这两项能力，并且只在收到退出码 `42` 时重启。已有进程管理器的部署应由该管理器处理重启，避免重复拉起。
+
+Docker 和群晖部署由平台管理容器。即使显式开启上述开关，PBH 也会隐藏按钮并拒绝两项 API 请求。请通过 Docker 或群晖套件中心重启和停止服务。
 
 调用 `POST /api/general/restart` 或 `POST /api/general/shutdown` 需要写权限。`202` 表示已受理。确认重启完成时，检查 `GET /api/general/status` 的 `data.peerbanhelper.runtime_id` 已变化且 `ready` 为 `true`。
 

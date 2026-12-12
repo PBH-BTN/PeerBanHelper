@@ -621,7 +621,17 @@ public class Main {
         }
     }
 
+    public static boolean supportsLifecycleAction(String ability) {
+        // Container restart policies are outside PBH's control, even with explicit ability flags.
+        return !ExternalSwitch.parse("pbh.release", "").toLowerCase(Locale.ROOT).contains("docker")
+                && !ExternalSwitch.parseBoolean("pbh.pkg.synology")
+                && ExternalSwitch.parseBoolean("pbh.ability." + ability);
+    }
+
     public static void restartApplication() {
+        if (!supportsLifecycleAction("restart")) {
+            throw new UnsupportedOperationException("Restart is unavailable on this deployment");
+        }
         try {
             RestartLauncher.restart();
         } catch (IOException e) {
