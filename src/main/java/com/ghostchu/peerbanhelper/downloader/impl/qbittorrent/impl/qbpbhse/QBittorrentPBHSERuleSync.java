@@ -19,17 +19,16 @@ import java.util.regex.Pattern;
 
 @Slf4j
 final class QBittorrentPBHSERuleSync {
+    private static final JsonPrimitive MARKER = new JsonPrimitive("PEERBANHELPER-PUSH-RULE");
     private final OkHttpClient client;
     private final String endpoint;
-    private final JsonPrimitive marker;
     private final QBittorrentPBHSEConfigImpl config;
     private Rules applied;
     private long retryAfter;
 
-    QBittorrentPBHSERuleSync(OkHttpClient client, String endpoint, String id, QBittorrentPBHSEConfigImpl config) {
+    QBittorrentPBHSERuleSync(OkHttpClient client, String endpoint, QBittorrentPBHSEConfigImpl config) {
         this.client = client.newBuilder().callTimeout(3, TimeUnit.SECONDS).build();
         this.endpoint = endpoint;
-        this.marker = new JsonPrimitive("PeerBanHelper:" + id);
         this.config = config;
     }
 
@@ -49,7 +48,7 @@ final class QBittorrentPBHSERuleSync {
             boolean privateConflict = config.isSyncRules() && config.isIgnorePrivate()
                     && !new JsonPrimitive(true).equals(preferences.get("shield_ignore_private_torrents"));
             if (privateConflict) {
-                log.warn("Cannot sync {} rules while Shield Edition filtering includes private torrents", marker);
+                log.warn("Cannot sync {} rules while Shield Edition filtering includes private torrents", config.getName());
             }
             merge(preferences, changes, "shield_peer_id_rules", privateConflict ? List.of() : rules.peerId());
             merge(preferences, changes, "shield_client_name_rules", privateConflict ? List.of() : rules.clientName());
@@ -61,7 +60,7 @@ final class QBittorrentPBHSERuleSync {
         } catch (IOException | RuntimeException e) {
             applied = null;
             retryAfter = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(1);
-            log.warn("Shield Edition rule sync failed for {}. Will retry in one minute.", marker, e);
+            log.warn("Shield Edition rule sync failed for {}. Will retry in one minute.", config.getName(), e);
         }
     }
 
@@ -84,14 +83,14 @@ final class QBittorrentPBHSERuleSync {
         JsonArray current = preferences.getAsJsonArray(key);
         JsonArray merged = new JsonArray();
         for (var entry : current) {
-            if (!marker.equals(entry.getAsJsonObject().get("comment"))) merged.add(entry);
+            if (!MARKER.equals(entry.getAsJsonObject().get("comment"))) merged.add(entry);
         }
         for (String pattern : patterns(rules, key.equals("shield_peer_id_rules"))) {
             JsonObject rule = new JsonObject();
             rule.addProperty("matchType", "regex");
             rule.addProperty("pattern", pattern);
             rule.addProperty("enabled", true);
-            rule.add("comment", marker);
+            rule.add("comment", MARKER);
             merged.add(rule);
         }
         if (!current.equals(merged)) changes.add(key, merged);
@@ -105,10 +104,10 @@ final class QBittorrentPBHSERuleSync {
         List<String> patterns = new ArrayList<>();
         for (String raw : rules) {
             var element = JsonParser.parseString(raw);
-            if (!element.isJsonObject()) return List.of();
+            if (!element.isJsonObject()) continue;
             var rule = element.getAsJsonObject();
-            // A single FALSE result overrides every positive match in this PBH rule group.
-            if (rule.has("if") || rule.has("hit") || rule.has("miss")) return List.of();
+            // Shield cannot evaluate PBH conditions or custom actions. Keep these rules local.
+            if (rule.has("if") || rule.has("hit") || rule.has("miss")) continue;
             if (!rule.has("content")) continue;
             String content = rule.get("content").getAsString();
             if (content.isEmpty()) continue;

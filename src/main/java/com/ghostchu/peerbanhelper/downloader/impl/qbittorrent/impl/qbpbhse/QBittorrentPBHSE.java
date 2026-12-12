@@ -29,7 +29,7 @@ public final class QBittorrentPBHSE extends AbstractQbittorrent {
 
     private QBittorrentPBHSE(String id, QBittorrentPBHSEConfigImpl config, AlertManager alertManager, HTTPUtil httpUtil, NatAddressProvider natAddressProvider) {
         super(id, config, alertManager, httpUtil, natAddressProvider);
-        ruleSync = new QBittorrentPBHSERuleSync(httpClient, apiEndpoint, id, config);
+        ruleSync = new QBittorrentPBHSERuleSync(httpClient, apiEndpoint, config);
     }
 
     public static QBittorrentPBHSE loadFromConfig(String id, JsonObject section, AlertManager alertManager, HTTPUtil httpUtil, NatAddressProvider natAddressProvider) {

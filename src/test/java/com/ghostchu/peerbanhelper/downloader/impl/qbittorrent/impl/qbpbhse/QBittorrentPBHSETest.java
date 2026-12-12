@@ -28,7 +28,7 @@ class QBittorrentPBHSETest {
             {"method":"CONTAINS","content":"SP ."}""";
 
     @Test
-    void preservesCaseFoldingWhitespaceAndExclusions() {
+    void preservesCaseFoldingAndWhitespace() {
         var patterns = QBittorrentPBHSERuleSync.patterns(List.of(PREFIX, NAME,
                 """
                 {"method":"REGEX","content":"Ab|Cd"}"""), false);
@@ -37,12 +37,23 @@ class QBittorrentPBHSETest {
         assertTrue(Pattern.compile(patterns.get(1)).matcher("xxxsp .").find());
         assertFalse(Pattern.compile(patterns.get(1)).matcher("xxxSP X").find());
         assertFalse(Pattern.compile(patterns.get(2)).matcher("Abc").find());
-        assertTrue(QBittorrentPBHSERuleSync.patterns(List.of(PREFIX,
+    }
+
+    @Test
+    void skipsExtendedRulesIndividually() {
+        var mixed = List.of(PREFIX,
                 """
-                {"method":"EQUALS","content":"-hp","hit":"FALSE"}"""), false).isEmpty());
-        assertTrue(QBittorrentPBHSERuleSync.patterns(List.of(PREFIX,
+                {"method":"EQUALS","content":"-hp","if":false}""",
                 """
-                {"method":"EQUALS","content":"-hp","if":false}"""), false).isEmpty());
+                {"method":"CONTAINS","content":"x","if":{"method":"EQUALS","content":"y"}}""",
+                """
+                {"method":"EQUALS","content":"-hp","hit":"FALSE"}""",
+                """
+                {"method":"STARTS_WITH","content":"a","miss":"TRUE"}""", NAME);
+        for (boolean peerId : List.of(true, false)) {
+            assertEquals(QBittorrentPBHSERuleSync.patterns(List.of(PREFIX, NAME), peerId),
+                    QBittorrentPBHSERuleSync.patterns(mixed, peerId));
+        }
     }
 
     @Test
@@ -87,7 +98,7 @@ class QBittorrentPBHSETest {
         }).build();
         var config = new QBittorrentPBHSEConfigImpl();
         config.setSyncRules(true);
-        var sync = new QBittorrentPBHSERuleSync(client, "http://localhost/api/v2", "test", config);
+        var sync = new QBittorrentPBHSERuleSync(client, "http://localhost/api/v2", config);
         sync.sync(profile);
         sync.sync(profile);
         assertEquals(1, attempts.get());
@@ -101,7 +112,8 @@ class QBittorrentPBHSETest {
         profile.set("module.client-name-blacklist.enabled", true);
         profile.set("module.client-name-blacklist.banned-client-name", List.of(NAME));
         var remote = JsonUtil.readObject("""
-                {"shield_peer_id_rules":[{"comment":"manual","matchType":"equals","pattern":"keep","enabled":false}],
+                {"shield_peer_id_rules":[{"comment":"manual","matchType":"equals","pattern":"keep","enabled":false},
+                 {"comment":"PEERBANHELPER-PUSH-RULE","matchType":"equals","pattern":"old","enabled":true}],
                  "shield_client_name_rules":[],"shield_ignore_private_torrents":true}""");
         List<JsonObject> writes = new ArrayList<>();
         HTTPUtil http = mock(HTTPUtil.class);
@@ -151,6 +163,11 @@ class QBittorrentPBHSETest {
             assertEquals(1, writes.size());
             assertEquals(2, writes.getFirst().size());
             assertEquals(2, remote.getAsJsonArray("shield_peer_id_rules").size());
+            var pushed = remote.getAsJsonArray("shield_peer_id_rules").get(1).getAsJsonObject();
+            assertEquals("PEERBANHELPER-PUSH-RULE", pushed.get("comment").getAsString());
+            assertNotEquals("old", pushed.get("pattern").getAsString());
+            assertEquals("PEERBANHELPER-PUSH-RULE", remote.getAsJsonArray("shield_client_name_rules")
+                    .get(0).getAsJsonObject().get("comment").getAsString());
             var torrent = new QBittorrentTorrent();
             torrent.setHash("test");
             var peers = qb.getPeers(torrent);
