@@ -78,29 +78,30 @@ public final class AntiVampire extends AbstractRuleFeatureModule implements Relo
 
     private CheckResult checkXunleiPreset(@NotNull Torrent torrent, @NotNull Peer peer, @NotNull Downloader downloader, StructuredData<String, Object> structuredData) {
         boolean isXunlei = false;
-        boolean isXunlei0019 = false;
+        String xunleiVersion = null;
         if (peer.getPeerId() != null) {
             var peerId = peer.getPeerId().toLowerCase(Locale.ROOT);
             if (peerId.startsWith("-xl")) {
                 isXunlei = true;
-                if (peerId.startsWith("-xl0019") || peerId.startsWith("-xl0020")) {
-                    isXunlei0019 = true;
-                }
+                if (peerId.startsWith("-xl0019")) xunleiVersion = "0019";
+                if (peerId.startsWith("-xl0020")) xunleiVersion = "0020";
             }
         }
-        if (peer.getClientName() != null) {
+        if (xunleiVersion == null && peer.getClientName() != null) {
             var clientName = peer.getClientName().toLowerCase(Locale.ROOT);
             if (clientName.startsWith("xunlei")) {
                 isXunlei = true;
-                if (clientName.contains("0019") || clientName.contains("0.0.1.9")
-                    || clientName.contains("0020") || clientName.contains("0.0.2.0")) {
-                    isXunlei0019 = true;
+                if (clientName.contains("0019") || clientName.contains("0.0.1.9")) {
+                    xunleiVersion = "0019";
+                } else if (clientName.contains("0020") || clientName.contains("0.0.2.0")) {
+                    xunleiVersion = "0020";
                 }
             }
         }
 
         structuredData.add("isXunlei", isXunlei)
-                .add("isXunlei0019", isXunlei0019)
+                .add("isXunlei0019", "0019".equals(xunleiVersion))
+                .add("isXunlei0020", "0020".equals(xunleiVersion))
                 .add("peerId", peer.getPeerId())
                 .add("clientName", peer.getClientName())
                 .add("torrentSeeding", torrent.isSeeding());
@@ -108,16 +109,15 @@ public final class AntiVampire extends AbstractRuleFeatureModule implements Relo
         if (!isXunlei) {
             return null; // 不是迅雷客户端的直接过
         }
-        if (!isXunlei0019) {
+        if (xunleiVersion == null) {
             return new CheckResult(getClass(), PeerAction.BAN, banDuration, new TranslationComponent(Lang.MODULE_ANTI_VAMPIRE_TITLE), new TranslationComponent(Lang.MODULE_ANTI_VAMPIRE_DESCRIPTION_XUNLEI_NON_0019),
                     StructuredData.create().add("xunleiType", "non-0019").add("seeding", torrent.isSeeding()));
         }
-        // 是迅雷，也是迅雷 0019的
-
-        // 不允许做种连接
         if (torrent.isSeeding()) {
-            return new CheckResult(getClass(), PeerAction.BAN, banDuration, new TranslationComponent(Lang.MODULE_ANTI_VAMPIRE_TITLE), new TranslationComponent(Lang.MODULE_ANTI_VAMPIRE_DESCRIPTION_XUNLEI_0019_SEEDING),
-                    StructuredData.create().add("xunleiType", "0019").add("seeding", torrent.isSeeding()));
+            var reason = "0020".equals(xunleiVersion) ? Lang.MODULE_ANTI_VAMPIRE_DESCRIPTION_XUNLEI_0020_SEEDING
+                    : Lang.MODULE_ANTI_VAMPIRE_DESCRIPTION_XUNLEI_0019_SEEDING;
+            return new CheckResult(getClass(), PeerAction.BAN, banDuration, new TranslationComponent(Lang.MODULE_ANTI_VAMPIRE_TITLE), new TranslationComponent(reason),
+                    StructuredData.create().add("xunleiType", xunleiVersion).add("seeding", true));
         }
         return null;
     }

@@ -64,6 +64,19 @@ export default {
   'page.settings.tab.info.btn.abilities.list.lastSuccess.failed': '失敗',
   'page.settings.tab.info.btn.abilities.list.lastSuccessTime': '上次更新時間',
 
+  'page.settings.tab.info.restart': '重新啟動 PeerBanHelper',
+  'page.settings.tab.info.restart.hint': '重新啟動 PeerBanHelper（按住 Shift 切換為停止）',
+  'page.settings.tab.info.restart.confirm':
+    '確定要重新啟動 PeerBanHelper 嗎？重新啟動期間將暫停監控。',
+  'page.settings.tab.info.restart.wait': '正在等待 PeerBanHelper 重新啟動…',
+  'page.settings.tab.info.restart.timeout': '等待重新啟動逾時，請檢查服務狀態。',
+  'page.settings.tab.info.shutdown': '停止 PeerBanHelper',
+  'page.settings.tab.info.shutdown.confirm':
+    '確定要停止 PeerBanHelper 嗎？停止後需在部署平台手動啟動。',
+  'page.settings.tab.info.shutdown.accepted':
+    '已受理停止請求。重新啟動 PeerBanHelper 後，請重新整理頁面。',
+  'page.settings.tab.info.actionFailed': '無法完成操作，請檢查服務狀態和平台支援的操作。',
+
   'page.settings.tab.info.log.button': '查看日誌',
   'page.settings.tab.info.log.title': '日誌',
   'page.settings.tab.info.log.enableAutoRefresh': '自動重新整理:',
