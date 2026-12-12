@@ -76,6 +76,8 @@ export default {
     'Stop PeerBanHelper? You will need to start it again manually on the host.',
   'page.settings.tab.info.shutdown.accepted':
     'Shutdown requested. Refresh this page after starting PeerBanHelper again.',
+  'page.settings.tab.info.actionUnknown':
+    'The request timed out but may have been accepted. Check the service status before trying again.',
   'page.settings.tab.info.actionFailed':
     'Request failed. Check the service status and supported actions.',
 

@@ -75,6 +75,8 @@ export default {
     '確定要停止 PeerBanHelper 嗎？停止後需在部署平台手動啟動。',
   'page.settings.tab.info.shutdown.accepted':
     '已受理停止請求。重新啟動 PeerBanHelper 後，請重新整理頁面。',
+  'page.settings.tab.info.actionUnknown':
+    '請求逾時，操作可能已受理。請先確認服務狀態，避免重複操作。',
   'page.settings.tab.info.actionFailed': '無法完成操作，請檢查服務狀態和平台支援的操作。',
 
   'page.settings.tab.info.log.button': '查看日誌',

@@ -98,17 +98,22 @@ export async function GetRunningInfo(signal?: AbortSignal): Promise<CommonRespon
 export async function RequestLifecycleAction(
   action: 'restart' | 'shutdown',
   endpoint: string
-): Promise<CommonResponse<string>> {
+): Promise<CommonResponse<string> | null> {
   const endpointStore = useEndpointStore()
-  const signal = AbortSignal.timeout(5000)
-  await waitForServer(endpointStore.serverAvailable, signal)
+  await waitForServer(endpointStore.serverAvailable, AbortSignal.timeout(5000))
   if (endpointStore.endpoint !== endpoint) throw new DOMException('Endpoint changed', 'AbortError')
 
   const url = new URL(urlJoin(endpoint, '/api/general/', action), location.href)
-  return fetch(url, { method: 'POST', headers: getCommonHeader(), signal }).then((res) => {
+  const signal = AbortSignal.timeout(5000)
+  try {
+    const res = await fetch(url, { method: 'POST', headers: getCommonHeader(), signal })
     endpointStore.assertResponseLogin(res)
-    return res.json()
-  })
+    return await res.json()
+  } catch (error) {
+    // A lost response does not tell us whether the server accepted the action.
+    if (signal.aborted) return null
+    throw error
+  }
 }
 
 export async function GetBtnStatus(): Promise<CommonResponse<BTNStatus>> {
