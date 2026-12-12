@@ -17,6 +17,7 @@
       :loading="!loading && !data"
       table-layout-fixed
       class="peer-table"
+      :scroll="{ x: 1240 }"
       :virtual-list-props="{ height: 500 }"
       :pagination="false"
     >
@@ -41,33 +42,17 @@
           </div>
         </a-space>
       </template>
-      <template #speed="{ record }">
-        <a-space fill style="justify-content: space-between">
-          <a-space fill direction="vertical">
-            <a-typography-text>
-              <icon-arrow-up class="green" />
-              {{ formatFileSize(record.peer.uploadSpeed) }}/s
-            </a-typography-text>
-            <a-typography-text>
-              <icon-arrow-down class="red" />
-              {{ formatFileSize(record.peer.downloadSpeed) }}/s
-            </a-typography-text>
-          </a-space>
-        </a-space>
+      <template #uploadSpeed="{ record }">
+        <icon-arrow-up class="green" /> {{ formatFileSize(record.peer.uploadSpeed) }}/s
       </template>
-      <template #uploadDownload="{ record }">
-        <a-space fill style="justify-content: space-between">
-          <a-space fill direction="vertical">
-            <a-typography-text
-              ><icon-arrow-up class="green" />
-              {{ formatFileSize(record.peer.uploaded) }}</a-typography-text
-            >
-            <a-typography-text
-              ><icon-arrow-down class="red" />
-              {{ formatFileSize(record.peer.downloaded) }}</a-typography-text
-            >
-          </a-space>
-        </a-space>
+      <template #downloadSpeed="{ record }">
+        <icon-arrow-down class="red" /> {{ formatFileSize(record.peer.downloadSpeed) }}/s
+      </template>
+      <template #uploaded="{ record }">
+        <icon-arrow-up class="green" /> {{ formatFileSize(record.peer.uploaded) }}
+      </template>
+      <template #downloaded="{ record }">
+        <icon-arrow-down class="red" /> {{ formatFileSize(record.peer.downloaded) }}
       </template>
       <template #progress="{ record }">
         <a-space>
@@ -77,16 +62,28 @@
           </a-typography-text>
         </a-space>
       </template>
-      <template #debug="{ record }">
-        <a-button
-          size="mini"
-          :title="t('page.dashboard.peerList.debug')"
-          :aria-label="t('page.dashboard.peerList.debug')"
-          :disabled="!record.checkResults?.length"
-          @click="selected = record"
-        >
-          <template #icon><icon-bug /></template>
-        </a-button>
+      <template #actions="{ record }">
+        <a-space>
+          <a-button
+            size="mini"
+            :title="t('page.dashboard.peerList.debug')"
+            :aria-label="t('page.dashboard.peerList.debug')"
+            :disabled="!record.checkResults?.length"
+            @click="selected = record"
+          >
+            <template #icon><icon-bug /></template>
+          </a-button>
+          <a-button
+            v-if="endpointStore.isModuleEnabled('ip-address-blocker')"
+            size="mini"
+            status="danger"
+            :title="t('page.dashboard.peerList.block')"
+            :aria-label="t('page.dashboard.peerList.block')"
+            @click="confirmBlock(record.peer.address.ip)"
+          >
+            <template #icon><icon-stop /></template>
+          </a-button>
+        </a-space>
       </template>
       <template #flags="{ record }">
         <p>
@@ -122,13 +119,18 @@ import type { PeerInfo } from '@/api/model/downloader'
 import PeerCheckResults from '@/components/peerCheckResults.vue'
 import CountryFlag from '@/components/countryFlag.vue'
 import queryIpLink from '@/components/queryIpLink.vue'
+import { ArcoI18nMessages } from '@/locale'
+import { addBlackList } from '@/service/blacklist'
 import { getPeer } from '@/service/downloaders'
+import { useEndpointStore } from '@/stores/endpoint'
 import { formatFileSize } from '@/utils/file'
 import { formatIPAddressPort } from '@/utils/string'
+import { Message, Modal, type TableColumnData, type TableSortable } from '@arco-design/web-vue'
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRequest } from 'vue-request'
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const endpointStore = useEndpointStore()
 const visible = ref(false)
 const selected = ref<PeerInfo>()
 const downloader = ref('')
@@ -153,41 +155,80 @@ const { data, loading, run, cancel } = useRequest(getPeer, {
   manual: true,
   pollingInterval: 1000
 })
-const columns = [
+const confirmBlock = (ip: string) => {
+  Modal.confirm({
+    width: 'min(464px, 92vw)',
+    modalStyle: { boxSizing: 'border-box', overflowWrap: 'anywhere' },
+    title: t('page.dashboard.peerList.block'),
+    content: t('page.dashboard.peerList.blockConfirm', { ip }),
+    okText: t('page.dashboard.peerList.block'),
+    cancelText: ArcoI18nMessages[locale.value]?.modal.cancelText,
+    okButtonProps: { status: 'danger' },
+    onBeforeOk: async () => {
+      try {
+        const resp = await addBlackList(ip, 'ip')
+        if (!resp.success) throw new Error(resp.message)
+        Message.success(resp.message)
+        return true
+      } catch (error) {
+        Message.error(error instanceof Error ? error.message : String(error))
+        return false
+      }
+    }
+  })
+}
+const sortable: TableSortable = { sortDirections: ['ascend', 'descend'] }
+const addressOrder = new Intl.Collator(undefined, { numeric: true })
+const columns: TableColumnData[] = [
   {
     title: () => t('page.dashboard.peerList.column.address'),
-    slotName: 'peerAddress'
+    dataIndex: 'peer.address.ip',
+    slotName: 'peerAddress',
+    sortable: {
+      ...sortable,
+      sorter: (a, b, { direction }) => {
+        const left = a.peer.address
+        const right = b.peer.address
+        const order = addressOrder.compare(left.ip, right.ip) || left.port - right.port
+        return direction === 'ascend' ? order : -order
+      }
+    }
   },
   {
     title: () => t('page.dashboard.peerList.column.flag'),
-    slotName: 'flags'
+    dataIndex: 'peer.flags',
+    slotName: 'flags',
+    width: 96,
+    sortable
   },
   {
     title: 'Peer ID',
-    dataIndex: 'peer.id'
+    dataIndex: 'peer.id',
+    sortable
   },
   {
     title: () => t('page.dashboard.peerList.column.clientName'),
-    dataIndex: 'peer.clientName'
+    dataIndex: 'peer.clientName',
+    sortable
   },
-  {
-    title: () => t('page.dashboard.peerList.column.speed'),
-    slotName: 'speed'
-  },
-  {
-    title: () => t('page.dashboard.peerList.column.uploadedDownloaded'),
-    slotName: 'uploadDownload'
-  },
+  ...['uploadSpeed', 'downloadSpeed', 'uploaded', 'downloaded'].map((field) => ({
+    title: () => t(`page.dashboard.peerList.column.${field}`),
+    dataIndex: `peer.${field}`,
+    slotName: field,
+    sortable
+  })),
   {
     title: () => t('page.dashboard.peerList.column.progress'),
-    slotName: 'progress'
+    dataIndex: 'peer.progress',
+    slotName: 'progress',
+    sortable
   },
   {
-    title: () => t('page.dashboard.peerList.debug'),
-    dataIndex: 'checkResults',
-    slotName: 'debug',
-    align: 'center' as const,
-    width: 72
+    title: () => t('page.dashboard.peerList.column.actions'),
+    slotName: 'actions',
+    align: 'center',
+    fixed: 'right',
+    width: 88
   }
 ]
 const parseFlags = (flags: string) =>
@@ -211,21 +252,16 @@ const parseFlags = (flags: string) =>
 }
 
 .peer-table :deep(col:first-child) {
-  width: 25%;
+  width: 18%;
 }
 
 .peer-table :deep(col:nth-child(4)) {
-  width: 18%;
+  width: 13%;
 }
 
 .peer-table :deep(.arco-table-cell) {
   overflow: hidden;
-}
-
-@media (max-width: 640px) {
-  .peer-table :deep(.arco-table-cell) {
-    padding-inline: 2px;
-  }
+  padding-inline: 8px;
 }
 
 .peer-address {
