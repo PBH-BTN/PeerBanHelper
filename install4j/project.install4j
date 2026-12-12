@@ -17,6 +17,7 @@
       <variable name="startupFlagPlatformNoGUI" value="-XX:-UseBASE64Intrinsics -XX:+UseCompactObjectHeaders -XX:SoftMaxHeapSize=386M -Djdk.attach.allowAttachSelf=true -XX:MaxRAMPercentage=85.0 -XX:+UseG1GC -XX:G1PeriodicGCInterval=60000 -XX:MaxHeapFreeRatio=15 -XX:MinHeapFreeRatio=5 -Xss512k -XX:+UseStringDeduplication -XX:-ShrinkHeapInSteps -Dfile.encoding=UTF-8 -Dpbh.usePlatformConfigLocation=true -Dpbh.release=install4j --enable-native-access=ALL-UNNAMED" overrideWindows="true" valueWindows="-Dsun.net.useExclusiveBind=false -XX:OnError=&quot;scripts\win-error-handler.bat %p&quot; ${compiler:startupFlagPlatformNoGUI}" overrideMacos="true" valueMacos="-XX:OnError=&quot;scripts/macos-error-handler.sh %p&quot; ${compiler:startupFlagPlatformNoGUI}" overrideUnix="true" valueUnix="-XX:OnError=&quot;scripts/linux-error-handler.sh %p&quot; ${compiler:startupFlagPlatformNoGUI}" />
       <variable name="jvmOptionsFile" value="${LOCALAPPDATA}\PeerBanHelper\java.vmoptions" overrideWindows="true" valueWindows="${LOCALAPPDATA}\PeerBanHelper\java.vmoptions" overrideMacos="true" valueMacos="${user.home}/Library/Application Support/PeerBanHelper" overrideUnix="true" valueUnix="${user.home}/.config/PeerBanHelper" />
       <variable name="publisherName" value="PBH-BTN Community" />
+      <variable name="updateServers" value="${compiler:sys.updatesUrl}|https://github.com/PBH-BTN/PeerBanHelper/releases/latest/download/updates.xml" description="Full HTTPS URLs of trusted updates.xml files, separated by |. The first server is the default. Both updaters use this list." />
     </variables>
     <jreBundles jdkProviderId="JBR" release="25/25.0.5.1-b635.117" />
   </application>
@@ -874,12 +875,91 @@ return !Files.getFileStore(dir).isReadOnly() &amp;&amp; ((Util.isWindows() &amp;
                   </property>
                 </serializedBean>
               </action>
+              <action name="Load update servers" id="474" beanClass="com.install4j.runtime.beans.actions.control.SetVariableAction" actionElevationType="none" failureStrategy="quit">
+                <serializedBean>
+                  <property name="script">
+                    <object class="com.install4j.api.beans.ScriptProperty">
+                      <property name="value" type="string">String override = (String)context.getVariable("updatesUrl");
+if (override != null &amp;&amp; !override.trim().isEmpty()) {
+    return new String[] { override };
+}
+
+java.util.Set&lt;String&gt; urls = new java.util.LinkedHashSet&lt;&gt;();
+for (String value : context.getCompilerVariable("updateServers").split("[|]")) {
+    String url = value.trim();
+    try {
+        java.net.URI uri = new java.net.URI(url);
+        if ("https".equalsIgnoreCase(uri.getScheme()) &amp;&amp; uri.getHost() != null
+                &amp;&amp; uri.getUserInfo() == null &amp;&amp; uri.getFragment() == null
+                &amp;&amp; uri.getPort() != 0 &amp;&amp; uri.getPort() &lt;= 65535) {
+            urls.add(url);
+        }
+    } catch (java.net.URISyntaxException ignored) {
+        // A malformed mirror must not prevent use of the other servers.
+    }
+}
+if (urls.isEmpty()) {
+    urls.add(context.getCompilerVariable("sys.updatesUrl"));
+}
+context.setVariable("updatesUrl", urls.iterator().next());
+return urls.toArray(new String[0]);</property>
+                    </object>
+                  </property>
+                  <property name="variableName" type="string">updateServerUrls</property>
+                </serializedBean>
+              </action>
+              <action name="Check update servers in parallel" id="475" beanClass="com.install4j.runtime.beans.actions.control.RunScriptAction" actionElevationType="none" failureStrategy="quit">
+                <serializedBean>
+                  <property name="script">
+                    <object class="com.install4j.api.beans.ScriptProperty">
+                      <property name="value" type="string">import java.util.Map;
+import java.util.concurrent.*;
+
+java.util.List&lt;Callable&lt;Map.Entry&lt;String, UpdateDescriptor&gt;&gt;&gt; checks = new java.util.ArrayList&lt;&gt;();
+for (String url : (String[])context.getVariable("updateServerUrls")) {
+    checks.add(() -&gt; {
+        UpdateCheckRequest request = new UpdateCheckRequest(url)
+                .applicationDisplayMode(ApplicationDisplayMode.UNATTENDED)
+                .connectTimeout(3000).readTimeout(3000);
+        UpdateDescriptor descriptor = UpdateChecker.getUpdateDescriptor(request);
+        UpdateDescriptorEntry entry = descriptor.getEntryForCurrentMediaFileId();
+        if (entry == null || entry.getNewVersion().isBlank() || entry.getFileSize() &lt;= 0
+                || !entry.getFileName().matches("[A-Za-z0-9][A-Za-z0-9._+-]*")
+                || !entry.getSha256Sum().matches("[a-fA-F0-9]{64}")
+                || !"https".equalsIgnoreCase(entry.getURL().getProtocol())) {
+            throw new java.io.IOException("No usable update entry for this installation");
+        }
+        return Map.entry(url, descriptor);
+    });
+}
+
+ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
+try {
+    // Reuse the first valid response, including its download base URL.
+    Map.Entry&lt;String, UpdateDescriptor&gt; selected = pool.invokeAny(checks, 5, TimeUnit.SECONDS);
+    context.setVariable("updatesUrl", selected.getKey());
+    context.setVariable("updateDescriptor", selected.getValue());
+} catch (ExecutionException | TimeoutException unavailable) {
+    Util.logInfo(null, "No update server responded successfully. Retrying the first server.");
+} catch (InterruptedException interrupted) {
+    Thread.currentThread().interrupt();
+    return false;
+} finally {
+    pool.shutdownNow();
+}
+return true;</property>
+                    </object>
+                  </property>
+                </serializedBean>
+                <condition>((String[])context.getVariable("updateServerUrls")).length &gt; 1</condition>
+              </action>
               <action id="150" beanClass="com.install4j.runtime.beans.actions.update.CheckForUpdateAction" actionElevationType="none" failureStrategy="quit">
                 <serializedBean>
                   <property name="showError" type="boolean" value="false" />
                   <property name="url" type="string">${installer:updatesUrl?:${compiler:sys.updatesUrl}}</property>
                   <property name="variable" type="string">updateDescriptor</property>
                 </serializedBean>
+                <condition>context.getVariable("updateDescriptor") == null</condition>
               </action>
               <action name="Update descriptor entry" id="151" beanClass="com.install4j.runtime.beans.actions.control.SetVariableAction" failureStrategy="quit">
                 <serializedBean>
@@ -943,14 +1023,67 @@ if (entry == null) {
                       <property name="variableName" type="string">updaterDownloadFile</property>
                     </serializedBean>
                   </action>
+                  <action name="Prepare update download" id="479" beanClass="com.install4j.runtime.beans.actions.control.SetVariableAction" failureStrategy="quit" errorMessage="${i18n:updater.server.prepareFailed}">
+                    <serializedBean>
+                      <property name="failIfNull" type="boolean" value="true" />
+                      <property name="script">
+                        <object class="com.install4j.api.beans.ScriptProperty">
+                          <property name="value" type="string">import java.nio.file.*;
+
+UpdateDescriptorEntry entry = (UpdateDescriptorEntry)context.getVariable("updateDescriptorEntry");
+if (!entry.getFileName().matches("[A-Za-z0-9][A-Za-z0-9._+-]*")
+        || !"https".equalsIgnoreCase(entry.getURL().getProtocol())
+        || entry.getFileSize() &lt;= 0 || !entry.getSha256Sum().matches("[a-fA-F0-9]{64}")) {
+    return null;
+}
+Path target = Path.of((String)context.getVariable("updaterDownloadFile"));
+Files.createDirectories(target.getParent());
+Path partial = Files.createTempFile(target.getParent(), "pbh-update-", ".part");
+partial.toFile().deleteOnExit();
+return partial.toString();</property>
+                        </object>
+                      </property>
+                      <property name="variableName" type="string">updaterPartialFile</property>
+                    </serializedBean>
+                  </action>
                   <action id="156" beanClass="com.install4j.runtime.beans.actions.net.DownloadFileAction" failureStrategy="quit">
                     <serializedBean>
                       <property name="targetFile">
                         <object class="java.io.File">
-                          <string>${installer:updaterDownloadFile}</string>
+                          <string>${installer:updaterPartialFile}</string>
                         </object>
                       </property>
                       <property name="url" type="string">${installer:updaterDownloadUrl}</property>
+                    </serializedBean>
+                  </action>
+                  <action name="Verify update size and SHA-256" id="480" beanClass="com.install4j.runtime.beans.actions.control.RunScriptAction" failureStrategy="quit" errorMessage="${i18n:updater.server.verifyFailed}">
+                    <serializedBean>
+                      <property name="script">
+                        <object class="com.install4j.api.beans.ScriptProperty">
+                          <property name="value" type="string">import java.nio.file.*;
+import java.security.*;
+
+UpdateDescriptorEntry entry = (UpdateDescriptorEntry)context.getVariable("updateDescriptorEntry");
+Path partial = Path.of((String)context.getVariable("updaterPartialFile"));
+try {
+    if (Files.size(partial) != entry.getFileSize()) {
+        return false;
+    }
+    MessageDigest digest = MessageDigest.getInstance("SHA-256");
+    try (DigestInputStream input = new DigestInputStream(Files.newInputStream(partial), digest)) {
+        input.transferTo(java.io.OutputStream.nullOutputStream());
+    }
+    if (!java.util.HexFormat.of().formatHex(digest.digest()).equalsIgnoreCase(entry.getSha256Sum())) {
+        return false;
+    }
+    Path target = Path.of((String)context.getVariable("updaterDownloadFile"));
+    Files.move(partial, target, StandardCopyOption.REPLACE_EXISTING);
+    return true;
+} finally {
+    Files.deleteIfExists(partial);
+}</property>
+                        </object>
+                      </property>
                     </serializedBean>
                   </action>
                   <group name="Installer" id="157" beanClass="com.install4j.runtime.beans.groups.ActionGroup">
@@ -1135,7 +1268,11 @@ file.getParent() != null || (file.getName().endsWith(".app") &amp;&amp; director
           <launcher id="235" />
         </launcherIds>
         <startup>
-          <screen id="168" beanClass="com.install4j.runtime.beans.screens.StartupScreen" rollbackBarrierExitCode="0" />
+          <screen id="168" beanClass="com.install4j.runtime.beans.screens.StartupScreen" rollbackBarrierExitCode="0">
+            <actions>
+              <link id="476" targetId="474" />
+            </actions>
+          </screen>
         </startup>
         <screens>
           <screen name="Welcome" id="169" beanClass="com.install4j.runtime.beans.screens.FormScreen" styleId="7">
@@ -1152,6 +1289,34 @@ file.getParent() != null || (file.getName().endsWith(".app") &amp;&amp; director
                 <externalParametrizationPropertyNames>
                   <propertyName>labelText</propertyName>
                 </externalParametrizationPropertyNames>
+              </formComponent>
+            </formComponents>
+          </screen>
+          <screen name="Choose update server" id="477" beanClass="com.install4j.runtime.beans.screens.FormScreen" styleId="450">
+            <serializedBean>
+              <property name="title" type="string">${i18n:updater.server.title}</property>
+              <property name="subTitle" type="string">${i18n:updater.server.subtitle}</property>
+            </serializedBean>
+            <condition>!context.isUnattended()</condition>
+            <validation>String[] urls = (String[])context.getVariable("updateServerUrls");
+Integer index = (Integer)context.getVariable("updateServerIndex");
+if (index == null || index &lt; 0 || index &gt;= urls.length) {
+    Util.showErrorMessage(context.getMessage("updater.server.required"));
+    return false;
+}
+context.setVariable("updatesUrl", urls[index]);
+return true;</validation>
+            <formComponents>
+              <formComponent id="478" beanClass="com.install4j.runtime.beans.formcomponents.ListComponent">
+                <serializedBean>
+                  <property name="fillVertical" type="boolean" value="true" />
+                  <property name="labelText" type="string">${i18n:updater.server.label}</property>
+                  <property name="listEntries" type="array" elementType="string" length="1">
+                    <element index="0">${installer:updateServerUrls}</element>
+                  </property>
+                  <property name="multiSelection" type="boolean" value="false" />
+                  <property name="variableName" type="string">updateServerIndex</property>
+                </serializedBean>
               </formComponent>
             </formComponents>
           </screen>
@@ -1466,16 +1631,18 @@ context.goForward(1, true, true);
                       <property name="variableName" type="string">updaterDownloadFile</property>
                     </serializedBean>
                   </action>
+                  <link id="481" targetId="479" />
                   <action id="203" beanClass="com.install4j.runtime.beans.actions.net.DownloadFileAction" actionElevationType="elevated" failureStrategy="quit">
                     <serializedBean>
                       <property name="targetFile">
                         <object class="java.io.File">
-                          <string>${installer:updaterDownloadFile}</string>
+                          <string>${installer:updaterPartialFile}</string>
                         </object>
                       </property>
                       <property name="url" type="string">${installer:updaterDownloadUrl}</property>
                     </serializedBean>
                   </action>
+                  <link id="482" targetId="480" />
                   <action id="204" beanClass="com.install4j.runtime.beans.actions.files.SetModeAction" actionElevationType="elevated">
                     <serializedBean>
                       <property name="files" type="array" class="java.io.File" length="1">

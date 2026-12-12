@@ -6,6 +6,13 @@ launcher.peerbanhelper.nogui.lowram=PeerBanHelper (無GUI, 控制台, 小記憶�
 launcher.peerbanhelper.service=PeerBanHelper (服務)
 launcher.peerbanhelper.updater=PeerBanHelper 檢查更新
 
+updater.server.title=選擇更新伺服器
+updater.server.subtitle=本次選擇僅適用於手動檢查。自動更新會自行選擇伺服器。
+updater.server.label=更新伺服器
+updater.server.required=請選擇一個更新伺服器。
+updater.server.prepareFailed=無法準備下載，請檢查更新資訊和目的資料夾。
+updater.server.verifyFailed=更新套件驗證失敗，請嘗試其他更新伺服器。
+
 checkbox.followsystemstartup=登入時自動啟動到系統匣
 peerbanhelper.description=PeerBanHelper
 
