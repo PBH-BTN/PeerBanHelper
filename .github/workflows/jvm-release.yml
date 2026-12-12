@@ -49,19 +49,13 @@ jobs:
     needs: Build_Installers
     uses: ./.github/workflows/build_portable.yml
 
-  Empty_Old_S3_Files:
-    name: Delete Outdate file in S3
-    if: ${{ github.event_name == 'release' && !github.event.release.prerelease }}
-    needs: [Build_Executable, Build_Installers, Build_SPK, Build_DEB, Build_PKG, Build_Portable]
-    uses: ./.github/workflows/delete_old_s3_objects.yml
-    secrets: inherit
-
   Upload_Updates_To_S3:
     name: Update To S3
     if: ${{ github.event_name == 'release' && !github.event.release.prerelease }}
-    needs: [ Build_Executable, Build_Installers, Build_SPK, Build_DEB, Build_PKG, Build_Portable, Empty_Old_S3_Files ]
+    needs: [Build_Executable, Build_Installers, Build_SPK, Build_DEB, Build_PKG, Build_Portable]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: installer-dist
@@ -78,13 +72,29 @@ jobs:
           merge-multiple: true
           skip-decompress: true
           path: build/media
-      - uses: shallwefootball/s3-upload-action@master
+      - name: Check installer files before publishing
+        run: |
+          mkdir -p build/descriptor
+          mv build/media/updates.xml build/descriptor/
+          python3 .github/scripts/prepare-update-descriptor.py build/descriptor/updates.xml --media build/media
+      # Clients can still have the previous descriptor cached during a release.
+      - name: Upload versioned packages without clearing the previous release
+        uses: shallwefootball/s3-upload-action@master
         with:
           aws_key_id: ${{ secrets.S3_ACCESS_KEY }}
           aws_secret_access_key: ${{ secrets.S3_SECRET_KEY }}
           aws_bucket: ${{ secrets.S3_BUCKET }}
           endpoint: ${{ secrets.S3_ENDPOINT }}
           source_dir: 'build/media'
+          destination_dir: 'updates/latest'
+      - name: Publish the update descriptor last
+        uses: shallwefootball/s3-upload-action@master
+        with:
+          aws_key_id: ${{ secrets.S3_ACCESS_KEY }}
+          aws_secret_access_key: ${{ secrets.S3_SECRET_KEY }}
+          aws_bucket: ${{ secrets.S3_BUCKET }}
+          endpoint: ${{ secrets.S3_ENDPOINT }}
+          source_dir: 'build/descriptor'
           destination_dir: 'updates/latest'
 
   Clear_CloudFlare_Updates:
@@ -198,6 +208,28 @@ jobs:
           DIST: ${{ steps.set_version.outputs.version }}
         with:
           asset_paths: '["${{ env.DIST }}/PeerBanHelper*", "${{ env.DIST }}/peerbanhelper*", "peerbanhelper.torrent"]'
+
+  Publish_GitHub_Updates:
+    name: Publish install4j descriptor to GitHub Releases
+    if: ${{ github.event_name == 'release' && !github.event.release.prerelease }}
+    needs: [Build_Installers, Upload_Artifacts]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: installer-dist
+          path: build/descriptor
+      - name: Verify published assets and pin downloads to this release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ github.event.release.id }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?per_page=100" --paginate --slurp > build/assets.json
+          python3 .github/scripts/prepare-update-descriptor.py build/descriptor/updates.xml --github-assets build/assets.json
+          gh release upload "$GITHUB_REF_NAME" build/descriptor/updates.xml --clobber
 
   Publish_Changelog:
     name: Publish Changelog to Forum

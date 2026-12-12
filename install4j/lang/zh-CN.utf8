@@ -5,6 +5,14 @@ launcher.peerbanhelper.nogui=PeerBanHelper (无GUI, 控制台)
 launcher.peerbanhelper.nogui.lowram=PeerBanHelper (无GUI, 控制台, 小内存模式(使用更多CPU和磁盘IO))
 launcher.peerbanhelper.service=PeerBanHelper (服务)
 launcher.peerbanhelper.updater=PeerBanHelper 检查更新
+
+updater.server.title=选择更新服务器
+updater.server.subtitle=本次选择仅用于手动检查。自动更新会自行选择服务器。
+updater.server.label=更新服务器
+updater.server.required=请选择一个更新服务器。
+updater.server.prepareFailed=无法准备下载，请检查更新信息和目标文件夹。
+updater.server.verifyFailed=更新包校验失败，请尝试其他更新服务器。
+
 checkbox.followsystemstartup=登录时自动启动到系统托盘
 peerbanhelper.description=PeerBanHelper
 checkbox.registersystemservice=输入服务注册代码并将其注册为系统服务
