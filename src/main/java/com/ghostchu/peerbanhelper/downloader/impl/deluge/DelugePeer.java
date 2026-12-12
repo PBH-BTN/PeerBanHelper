@@ -21,6 +21,6 @@ public final class DelugePeer implements Peer {
 
     @Override
     public boolean isHandshaking() {
-        return downloadSpeed <= 0 && uploadSpeed <= 0;
+        return flags.isHandshake() || flags.isConnecting();
     }
 }
