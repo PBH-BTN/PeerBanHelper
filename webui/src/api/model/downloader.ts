@@ -19,6 +19,7 @@ export enum ClientStatusEnum {
 export enum ClientTypeEnum {
   qBittorrent = 'qbittorrent',
   qBittorrentEE = 'qbittorrentee',
+  qbpbhse = 'qbpbhse',
   BiglyBT = 'biglybt',
   Deluge = 'deluge',
   BitComet = 'bitcomet',
@@ -245,7 +246,8 @@ export type downloaderConfig =
   | aria2NextConfig
 
 export interface qBittorrentConfig {
-  type: ClientTypeEnum.qBittorrent
+  type: ClientTypeEnum.qBittorrent | ClientTypeEnum.qbpbhse
+  syncRules?: boolean
   name: string
   endpoint: string
   username: string

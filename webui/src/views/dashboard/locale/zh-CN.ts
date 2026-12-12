@@ -58,6 +58,9 @@ export default {
   'page.dashboard.editModal.label.useBasicAuth': '使用 Basic Auth',
   'page.dashboard.editModal.label.httpVersion': 'HTTP版本',
   'page.dashboard.editModal.label.httpVersion.description': '2.0性能更好，1.1兼容性更好',
+  'page.dashboard.editModal.label.syncRules': '同步反吸血规则',
+  'page.dashboard.editModal.label.syncRules.description':
+    '将支持的 Peer ID 和客户端名称黑名单规则同步到 Shield Edition。远端在握手时拒绝连接，不受 PBH 白名单约束，也不会生成 PBH 封禁记录。关闭后，下次扫描会清除本下载器同步的规则。',
   'page.dashboard.editModal.label.incrementBan': '增量封禁',
   'page.dashboard.editModal.label.incrementBan.description':
     '有助于缓解保存封禁列表时的下载器压力，但在部分下载器上可能会导致无法封禁Peers',

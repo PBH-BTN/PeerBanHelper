@@ -58,6 +58,9 @@ export default {
   'page.dashboard.editModal.label.httpVersion': 'HTTP Version',
   'page.dashboard.editModal.label.httpVersion.description':
     '2.0 is faster, which 1.1 is more compatible',
+  'page.dashboard.editModal.label.syncRules': 'Sync peer rules',
+  'page.dashboard.editModal.label.syncRules.description':
+    'Sync supported Peer ID and client name blacklist rules to Shield Edition. Handshake rejections bypass PBH allowlists and ban history. Turning this off removes rules synced by this downloader on the next scan.',
   'page.dashboard.editModal.label.incrementBan': 'Incremental Ban',
   'page.dashboard.editModal.label.incrementBan.description':
     'Helps to alleviate the downloader pressure when saving the ban list, but may cause the inability to ban Peers on some downloaders',
