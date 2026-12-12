@@ -77,9 +77,12 @@ public class BTStunInstance implements StunListener, AutoCloseable, NatAddressPr
     }
 
     synchronized void restart() {
+        if (shutdown.get()) return;
         if (this.tunnel != null) {
             if (this.tunnel.isValid()) return;
             closeTunnel();
+            // Keep the old mapping until its temporary port has been restored.
+            if (previousPort > 0) return;
         }
         directMapping = null;
         shutdownReason = null;
@@ -136,10 +139,7 @@ public class BTStunInstance implements StunListener, AutoCloseable, NatAddressPr
             }
         }
 
-        if (directMapping != null) {
-            startDirect(directMapping);
-            if (shutdown.get()) return;
-        }
+        if (directMapping != null && !startDirect(directMapping)) return;
 
         log.info(tlUI(Lang.BTSTUN_ON_TUNNEL_CREATED, downloader.getName(), inter.getHostString() + ":" + inter.getPort(), outer.getHostString() + ":" + outer.getPort()));
         if (directMapping != null) return;
@@ -165,10 +165,18 @@ public class BTStunInstance implements StunListener, AutoCloseable, NatAddressPr
         }
     }
 
-    private void startDirect(MappingResult mapping) {
+    private int readDirectPort() {
+        int port = downloader.getBTProtocolPort();
+        if (port < 1 || port > 65535) {
+            throw new IllegalStateException(tlUI(Lang.DOWNLOADER_FAILED_RETRIEVE_BT_PROTOCOL_PORT, downloader.getName(), port));
+        }
+        return port;
+    }
+
+    private boolean startDirect(MappingResult mapping) {
         int port = mapping.interAddress().getPort();
         try {
-            int current = downloader.getBTProtocolPort();
+            int current = readDirectPort();
             if (current != port) {
                 previousPort = current;
                 log.info(tlUI(Lang.BTSTUN_MODIFY_DOWNLOADER_BT_PORT, downloader.getName(), port));
@@ -179,16 +187,19 @@ public class BTStunInstance implements StunListener, AutoCloseable, NatAddressPr
             while (!shutdown.get()) {
                 try {
                     mapping.checkReachable();
-                    return;
+                    return true;
                 } catch (IOException e) {
                     if (System.nanoTime() >= deadline) throw e;
                     Thread.sleep(300);
                 }
             }
         } catch (Exception e) {
+            // Retire only this attempt. The instance scheduler will retry after cleanup.
+            closeTunnel();
+            onClose(e);
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-            onNotApplicable(new TranslationComponent(Lang.AUTOSTUN_DOWNLOADER_TUNNEL_ERRORED, e.toString()));
         }
+        return false;
     }
 
     @Override
@@ -254,13 +265,16 @@ public class BTStunInstance implements StunListener, AutoCloseable, NatAddressPr
         }
         if (directMapping != null && previousPort > 0) {
             try {
-                if (downloader.getBTProtocolPort() == directMapping.interAddress().getPort()) {
+                if (readDirectPort() == directMapping.interAddress().getPort()) {
                     downloader.setBTProtocolPort(previousPort);
+                    if (readDirectPort() != previousPort) {
+                        throw new IllegalStateException(tlUI(Lang.DOWNLOADER_FAILED_SAVE_BT_PROTOCOL_PORT, downloader.getName(), previousPort));
+                    }
                 }
+                previousPort = 0;
             } catch (Exception e) {
                 log.warn(tlUI(Lang.AUTOSTUN_DOWNLOADER_TUNNEL_UPDATE_PORT_FAILED, downloader.getName()), e);
             }
-            previousPort = 0;
         }
     }
 

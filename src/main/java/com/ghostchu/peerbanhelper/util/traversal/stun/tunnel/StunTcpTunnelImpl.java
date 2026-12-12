@@ -185,7 +185,8 @@ public class StunTcpTunnelImpl implements StunTcpTunnel {
 
 
     @Override
-    public void close() {
+    public synchronized void close() {
+        if (keepAliveService.isShutdown()) return;
         valid.set(false);
         keepAliveService.close();
         stunListener.onClose(null);
