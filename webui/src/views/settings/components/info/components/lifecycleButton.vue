@@ -33,8 +33,9 @@ useEventListener(window, 'blur', () => (shift.value = false))
 const pending = ref<Action>()
 const action = computed(() => {
   if (pending.value) return pending.value
-  if (shift.value && props.info.abilities?.gracefulshutdown) return 'shutdown'
-  return props.info.abilities?.restart ? 'restart' : undefined
+  const abilities = props.info.abilities
+  if (abilities?.gracefulshutdown && (!abilities.restart || shift.value)) return 'shutdown'
+  return abilities?.restart ? 'restart' : undefined
 })
 const tooltip = computed(() =>
   action.value === 'restart' && props.info.abilities?.gracefulshutdown
@@ -53,25 +54,29 @@ function confirmAction(selected: Action) {
       if (pending.value || disposed || endpointStore.endpoint !== endpoint) return
       pending.value = selected
       try {
-        const result = await RequestLifecycleAction(selected)
-        if (!result.success)
+        const result = await RequestLifecycleAction(selected, endpoint)
+        if (disposed || endpointStore.endpoint !== endpoint) {
+          pending.value = undefined
+          return
+        }
+        if (!result.success || (selected === 'restart' && !result.data))
           throw new Error(result.message || t('page.settings.tab.info.actionFailed'))
-      } catch (error) {
-        pending.value = undefined
-        Message.error(
-          (error instanceof Error && error.message) || t('page.settings.tab.info.actionFailed')
-        )
-        return
-      }
-      if (selected === 'shutdown') {
+        if (selected === 'restart') {
+          await waitForRestart(endpoint, result.data)
+          return
+        }
         Message.info({
           content: t('page.settings.tab.info.shutdown.accepted'),
           duration: 0,
           closable: true
         })
-        return
+      } catch (error) {
+        pending.value = undefined
+        if (disposed || endpointStore.endpoint !== endpoint) return
+        Message.error(
+          (error instanceof Error && error.message) || t('page.settings.tab.info.actionFailed')
+        )
       }
-      await waitForRestart(endpoint)
     }
   })
 }
@@ -79,8 +84,7 @@ function confirmAction(selected: Action) {
 let disposed = false
 onScopeDispose(() => (disposed = true))
 
-async function waitForRestart(endpoint: string) {
-  const previous = props.info.runtime_id
+async function waitForRestart(endpoint: string, previous: string) {
   const message = Message.loading({
     content: t('page.settings.tab.info.restart.wait'),
     duration: 0
@@ -88,12 +92,16 @@ async function waitForRestart(endpoint: string) {
   const deadline = Date.now() + 90000
   try {
     while (Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 2000))
+      await new Promise((resolve) => setTimeout(resolve, Math.min(2000, deadline - Date.now())))
       if (disposed || endpointStore.endpoint !== endpoint) return
-      const status = await GetRunningInfo(AbortSignal.timeout(5000)).catch(() => null)
+      const remaining = deadline - Date.now()
+      if (remaining <= 0) break
+      const signal = AbortSignal.timeout(Math.min(5000, remaining))
+      const status = await GetRunningInfo(signal).catch(() => null)
+      if (disposed || endpointStore.endpoint !== endpoint) return
       const current = status?.data?.peerbanhelper?.runtime_id
       if (status?.success && status.data.peerbanhelper.ready && current && current !== previous) {
-        if (!disposed && endpointStore.endpoint === endpoint) location.reload()
+        location.reload()
         return
       }
     }

@@ -73,9 +73,20 @@ export async function CheckModuleEnable(module: string): Promise<CommonResponse<
   })
 }
 
+// The connection check can stay pending when the server is offline.
+function waitForServer(available: Promise<void>, signal?: AbortSignal) {
+  if (!signal) return available
+  signal.throwIfAborted()
+  return new Promise<void>((resolve, reject) => {
+    const abort = () => reject(signal.reason)
+    signal.addEventListener('abort', abort, { once: true })
+    available.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
+  })
+}
+
 export async function GetRunningInfo(signal?: AbortSignal): Promise<CommonResponse<RunningInfo>> {
   const endpointStore = useEndpointStore()
-  await endpointStore.serverAvailable
+  await waitForServer(endpointStore.serverAvailable, signal)
 
   const url = new URL(urlJoin(endpointStore.endpoint, '/api/general/status'), location.href)
   return fetch(url, { headers: getCommonHeader(), signal, cache: 'no-store' }).then((res) => {
@@ -85,12 +96,14 @@ export async function GetRunningInfo(signal?: AbortSignal): Promise<CommonRespon
 }
 
 export async function RequestLifecycleAction(
-  action: 'restart' | 'shutdown'
-): Promise<CommonResponseWithoutData> {
+  action: 'restart' | 'shutdown',
+  endpoint: string
+): Promise<CommonResponse<string>> {
   const endpointStore = useEndpointStore()
-  await endpointStore.serverAvailable
+  await waitForServer(endpointStore.serverAvailable, AbortSignal.timeout(5000))
+  if (endpointStore.endpoint !== endpoint) throw new DOMException('Endpoint changed', 'AbortError')
 
-  const url = new URL(urlJoin(endpointStore.endpoint, '/api/general/', action), location.href)
+  const url = new URL(urlJoin(endpoint, '/api/general/', action), location.href)
   return fetch(url, { method: 'POST', headers: getCommonHeader() }).then((res) => {
     endpointStore.assertResponseLogin(res)
     return res.json()

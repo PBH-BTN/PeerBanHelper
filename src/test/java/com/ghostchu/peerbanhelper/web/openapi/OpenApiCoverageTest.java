@@ -213,6 +213,10 @@ class OpenApiCoverageTest {
                 assertEquals(java.util.Set.of(Role.USER_WRITE), roles);
                 assertTrue(operation.getAsJsonObject("responses").keySet()
                         .containsAll(List.of("202", "409", "501")));
+                var data = operation.getAsJsonObject("responses").getAsJsonObject("202")
+                        .getAsJsonObject("content").getAsJsonObject("application/json")
+                        .getAsJsonObject("schema").getAsJsonObject("properties").getAsJsonObject("data");
+                assertEquals("uuid", data.get("format").getAsString());
             }
             assertEquals(
                     !roles.isEmpty() && !roles.contains(Role.ANYONE),

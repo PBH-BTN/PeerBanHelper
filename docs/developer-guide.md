@@ -57,7 +57,7 @@ java "-Dpbh.datadir=$testData" -Dpbh.port=19898 -Dpbh.serverAddress=127.0.0.1 -j
 
 官方 Docker 和群晖部署均未声明这两项能力，因此默认隐藏按钮并拒绝两项 API 请求。自定义部署可按实际的进程管理策略，将支持的能力单独设为 `true`。
 
-调用 `POST /api/general/restart` 或 `POST /api/general/shutdown` 需要写权限。`202` 表示已受理。确认重启完成时，检查 `GET /api/general/status` 的 `data.peerbanhelper.runtime_id` 已变化且 `ready` 为 `true`。
+调用 `POST /api/general/restart` 或 `POST /api/general/shutdown` 需要写权限。`202` 响应的 `data` 是受理请求的实例 ID。确认重启完成时，检查 `GET /api/general/status` 的 `data.peerbanhelper.runtime_id` 与该 ID 不同且 `ready` 为 `true`。
 
 ## 三、从下载器的一条 Peer 记录追到封禁
 

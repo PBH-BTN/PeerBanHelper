@@ -132,6 +132,7 @@ public final class PBHGeneralController extends AbstractFeatureModule {
 
 
     @ApiOperation(summary = "Request a graceful restart", tag = "System", status = 202,
+            response = UUID.class, description = "Returns the runtime ID of the instance accepting the request.",
             errors = {
                 @ApiError(status = 409, description = "Starting up or already exiting."),
                 @ApiError(status = 501, description = "Restart is not enabled by the launcher.")
@@ -141,6 +142,7 @@ public final class PBHGeneralController extends AbstractFeatureModule {
     }
 
     @ApiOperation(summary = "Request a graceful shutdown", tag = "System", status = 202,
+            response = UUID.class, description = "Returns the runtime ID of the instance accepting the request.",
             errors = {
                 @ApiError(status = 409, description = "Starting up or already exiting."),
                 @ApiError(status = 501, description = "Shutdown is not enabled by the launcher.")
@@ -174,7 +176,7 @@ public final class PBHGeneralController extends AbstractFeatureModule {
                 }
             });
         });
-        context.status(HttpStatus.ACCEPTED).json(new StdResp(true, null, null));
+        context.status(HttpStatus.ACCEPTED).json(new StdResp(true, null, Main.getRuntimeInstanceId()));
     }
 
     @ApiOperation(summary = "Schedule a NAT status refresh", tag = "System")
