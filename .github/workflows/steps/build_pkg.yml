@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: project_version
-        uses: ./.github/actions/project-version
+        uses: ./.github/workflows/project_version.yml
       - uses: actions/download-artifact@v8
         with:
           name: gradle-dist
