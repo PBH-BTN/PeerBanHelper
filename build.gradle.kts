@@ -19,7 +19,9 @@ java {
 
 
 repositories {
-    mavenCentral()
+    maven {
+        url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+    }
     maven {
         name = "spring-snapshots"
         url = uri("https://repo.spring.io/snapshot")
@@ -36,13 +38,14 @@ repositories {
         url = uri("https://jitpack.io")
     }
     maven {
-        name = "maven-snapshots"
-        url = uri("https://s01.oss.sonatype.org/content/repositories/snapshots/")
-    }
-    maven {
         name = "reposilite-repository"
         url = uri("https://maven.reposilite.com/snapshots")
     }
+    maven {
+        name = "maven-snapshots"
+        url = uri("https://s01.oss.sonatype.org/content/repositories/snapshots/")
+    }
+    mavenCentral()
 }
 
 val flatlafVersion = "3.8"
