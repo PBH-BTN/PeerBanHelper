@@ -8,9 +8,9 @@ import lombok.NoArgsConstructor;
 @Data
 public class ConfigRequest {
 
-    private Long maxDownloadSpeed;
+    private Double maxDownloadSpeed;
 
-    private Long maxUploadSpeed;
+    private Double maxUploadSpeed;
 
     public JsonObject toRequestJSON() {
         final JsonObject ret = new JsonObject();

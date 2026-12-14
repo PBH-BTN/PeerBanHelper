@@ -6,6 +6,8 @@ import com.ghostchu.peerbanhelper.bittorrent.peer.Peer;
 import com.ghostchu.peerbanhelper.bittorrent.peer.PeerFlag;
 import com.ghostchu.peerbanhelper.bittorrent.torrent.Torrent;
 import com.ghostchu.peerbanhelper.bittorrent.tracker.Tracker;
+import com.ghostchu.peerbanhelper.bittorrent.tracker.TrackerImpl;
+import com.ghostchu.peerbanhelper.downloader.DownloaderFeatureFlag;
 import com.ghostchu.peerbanhelper.downloader.AbstractDownloader;
 import com.ghostchu.peerbanhelper.downloader.DownloaderLoginResult;
 import com.ghostchu.peerbanhelper.downloader.DownloaderSpeedLimiter;
@@ -29,24 +31,21 @@ import org.bspfsystems.yamlconfiguration.configuration.ConfigurationSection;
 import org.bspfsystems.yamlconfiguration.file.YamlConfiguration;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.slf4j.Logger;
 import raccoonfink.deluge.DelugeException;
 import raccoonfink.deluge.DelugeServer;
 import raccoonfink.deluge.requests.ConfigRequest;
-import raccoonfink.deluge.responses.ConfigResponse;
 import raccoonfink.deluge.responses.DelugeListMethodsResponse;
 import raccoonfink.deluge.responses.PBHActiveTorrentsResponse;
-import raccoonfink.deluge.responses.PBHStatisticsResponse;
 
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.stream.Collectors;
 import java.util.List;
 
-import static com.ghostchu.peerbanhelper.text.TextManager.tlUI;
-
 public final class Deluge extends AbstractDownloader {
-    private static final Logger log = org.slf4j.LoggerFactory.getLogger(Deluge.class);
     private static final List<String> MUST_HAVE_METHODS = ImmutableList.of(
             "peerbanhelperadapter.replace_blocklist",
             "peerbanhelperadapter.unban_ips",
@@ -55,6 +54,9 @@ public final class Deluge extends AbstractDownloader {
     );
     private final DelugeServer client;
     private final Config config;
+    private volatile Set<String> methods = Set.of();
+    private Set<String> confirmedBans;
+    private String revision;
 
     public Deluge(String id, Config config, AlertManager alertManager, HTTPUtil httpUtil, NatAddressProvider natAddressProvider) {
         super(id, alertManager, natAddressProvider);
@@ -120,7 +122,8 @@ public final class Deluge extends AbstractDownloader {
                 return new DownloaderLoginResult(DownloaderLoginResult.Status.INCORRECT_CREDENTIAL, new TranslationComponent(Lang.DOWNLOADER_LOGIN_INCORRECT_CRED));
             }
             DelugeListMethodsResponse listMethodsResponse = this.client.listMethods();
-            if (!new HashSet<>(listMethodsResponse.getDelugeSupportedMethods()).containsAll(MUST_HAVE_METHODS)) {
+            methods = Set.copyOf(listMethodsResponse.getDelugeSupportedMethods());
+            if (!methods.containsAll(MUST_HAVE_METHODS)) {
                 return new DownloaderLoginResult(DownloaderLoginResult.Status.MISSING_COMPONENTS, new TranslationComponent(Lang.DOWNLOADER_DELUGE_PLUGIN_NOT_INSTALLED));
             }
             return new DownloaderLoginResult(DownloaderLoginResult.Status.SUCCESS, new TranslationComponent(Lang.STATUS_TEXT_OK));
@@ -130,54 +133,79 @@ public final class Deluge extends AbstractDownloader {
     }
 
     @Override
-    public @NotNull List<? extends Torrent> getTorrents() {
-        List<Torrent> torrents = new ArrayList<>();
-        try {
-            for (PBHActiveTorrentsResponse.ActiveTorrentsResponseDTO activeTorrent : this.client.getActiveTorrents().getActiveTorrents()) {
-                List<Peer> peers = new ArrayList<>();
-                for (PBHActiveTorrentsResponse.ActiveTorrentsResponseDTO.PeersDTO peer : activeTorrent.getPeers()) {
-                    var peerId = StrUtil.toStringHex(peer.getPeerId());
-                    if (peerId.length() > 8) {
-                        peerId = peerId.substring(0, 8);
-                    }
-                    DelugePeer delugePeer = new DelugePeer(
-                            addressTranslate(new PeerAddress(peer.getIp(), peer.getPort(), peer.getIp())),
-                            peerId,
-                            peer.getClientName(),
-                            peer.getTotalDownload(),
-                            peer.getPayloadDownSpeed(),
-                            peer.getTotalUpload(),
-                            peer.getPayloadUpSpeed(),
-                            peer.getProgress() / 100.0d,
-                            parsePeerFlag(peer.getFlags(), peer.getSource())
-                    );
-                    if (delugePeer.getPeerAddress().getIp() != null && !delugePeer.getPeerAddress().getIp().isBlank()) {
-                        peers.add(delugePeer);
-                    }
-                }
-                Torrent torrent = new DelugeTorrent(
-                        activeTorrent.getId(),
-                        activeTorrent.getName(),
-                        activeTorrent.getInfoHash(),
-                        activeTorrent.getProgress() / 100.0d,
-                        activeTorrent.getSize(),
-                        activeTorrent.getCompletedSize(),
-                        activeTorrent.getUploadPayloadRate(),
-                        activeTorrent.getDownloadPayloadRate(),
-                        peers,
-                        activeTorrent.getPriv() != null && activeTorrent.getPriv()
-                );
-                torrents.add(torrent);
-            }
-        } catch (DelugeException e) {
-            log.error(tlUI(Lang.DOWNLOADER_DELUGE_API_ERROR), e);
+    public @NotNull List<DownloaderFeatureFlag> getFeatureFlags() {
+        var flags = new ArrayList<DownloaderFeatureFlag>();
+        flags.add(DownloaderFeatureFlag.UNBAN_IP);
+        if (methods.contains("peerbanhelperadapter.get_session_totals")) {
+            flags.add(DownloaderFeatureFlag.TRAFFIC_STATS);
         }
-        return torrents;
+        if (methods.contains("peerbanhelperadapter.get_network_config")
+                && methods.contains("peerbanhelperadapter.set_network_config")) {
+            flags.add(DownloaderFeatureFlag.LIVE_UPDATE_BT_PROTOCOL_PORT);
+        }
+        if (methods.contains("peerbanhelperadapter.update_blocklist")) {
+            flags.add(DownloaderFeatureFlag.RANGE_BAN_IP);
+        }
+        return flags;
+    }
+
+    @Override
+    public @NotNull List<? extends Torrent> getTorrents() {
+        return fetchTorrents(true);
     }
 
     @Override
     public @NotNull List<? extends Torrent> getAllTorrents() {
-        return getTorrents();
+        return fetchTorrents(false);
+    }
+
+    @SneakyThrows
+    private List<Torrent> fetchTorrents(boolean activeOnly) {
+        var response = !activeOnly && methods.contains("peerbanhelperadapter.get_torrents_info")
+                ? client.getAllTorrents() : client.getActiveTorrents();
+        List<Torrent> torrents = new ArrayList<>();
+        for (var entry : response.getActiveTorrents()) {
+            if (activeOnly && config.isIgnorePrivate() && Boolean.TRUE.equals(entry.getPriv())) {
+                continue;
+            }
+            List<Peer> peers = new ArrayList<>();
+            for (PBHActiveTorrentsResponse.ActiveTorrentsResponseDTO.PeersDTO peer : entry.getPeers()) {
+                if (peer.getIp() == null || peer.getIp().isBlank() || peer.getPort() == null
+                        || peer.getPort() <= 0 || peer.getPort() > 65535) {
+                    continue;
+                }
+                var peerId = StrUtil.toStringHex(peer.getPeerId());
+                if (peerId.length() > 8) {
+                    peerId = peerId.substring(0, 8);
+                }
+                DelugePeer delugePeer = new DelugePeer(
+                        addressTranslate(new PeerAddress(peer.getIp(), peer.getPort(), peer.getIp())),
+                        peerId,
+                        peer.getClientName(),
+                        peer.getTotalDownload(),
+                        peer.getPayloadDownSpeed(),
+                        peer.getTotalUpload(),
+                        peer.getPayloadUpSpeed(),
+                        peer.getProgressPpm() != null ? peer.getProgressPpm() / 1_000_000.0d : peer.getProgress(),
+                        parsePeerFlag(peer.getFlags(), peer.getSource())
+                );
+                peers.add(delugePeer);
+            }
+            Torrent torrent = new DelugeTorrent(
+                    entry.getId(),
+                    entry.getName(),
+                    entry.getInfoHash(),
+                    entry.getProgress() / 100.0d,
+                    entry.getSize(),
+                    entry.getCompletedSize(),
+                    entry.getUploadPayloadRate(),
+                    entry.getDownloadPayloadRate(),
+                    peers,
+                    entry.getPriv() != null && entry.getPriv()
+            );
+            torrents.add(torrent);
+        }
+        return torrents;
     }
 
     @Override
@@ -189,100 +217,115 @@ public final class Deluge extends AbstractDownloader {
     }
 
     @Override
+    @SneakyThrows
     public @NotNull List<? extends Tracker> getTrackers(@NotNull Torrent torrent) {
-        return List.of();
+        var groups = new TreeMap<Integer, List<String>>();
+        for (var entry : client.getTrackers(torrent.getId())) {
+            groups.computeIfAbsent(entry.tier(), ignored -> new ArrayList<>()).add(entry.url());
+        }
+        return groups.values().stream().map(TrackerImpl::new).toList();
     }
 
     @Override
+    @SneakyThrows
     public void setTrackers(@NotNull Torrent torrent, @NotNull List<? extends Tracker> trackers) {
-
+        List<DelugeServer.TrackerEntry> entries = new ArrayList<>();
+        for (int tier = 0; tier < trackers.size(); tier++) {
+            for (String url : trackers.get(tier).getTrackersInGroup()) {
+                entries.add(new DelugeServer.TrackerEntry(url, tier));
+            }
+        }
+        client.setTrackers(torrent.getId(), entries);
     }
 
     @SneakyThrows
     @Override
-    public void setBanList(@NotNull Collection<IPAddress> fullList, @Nullable Collection<BanMetadata> added, @Nullable Collection<BanMetadata> removed, boolean applyFullList) {
-        if (removed != null && removed.isEmpty() && added != null && config.isIncrementBan() && !applyFullList) {
-            setBanListIncrement(added);
-        } else {
-            setBanListFull(fullList);
+    public synchronized void setBanList(@NotNull Collection<IPAddress> fullList, @Nullable Collection<BanMetadata> added,
+                                        @Nullable Collection<BanMetadata> removed, boolean applyFullList) {
+        boolean ranges = methods.contains("peerbanhelperadapter.update_blocklist");
+        boolean incremental = config.isIncrementBan() && !applyFullList && added != null && removed != null;
+        // Diff the mapped sets. Multiple addresses can share a remapped subnet.
+        Set<String> desired = fullList.stream().flatMap(ip -> remapBanListAddress(ip, ranges).stream())
+                .map(Deluge::formatAddress).collect(Collectors.toSet());
+        Set<String> previous = confirmedBans;
+        confirmedBans = null;
+        String previousRevision = revision;
+        revision = null;
+        if (incremental && ranges && previousRevision != null) {
+            revision = client.updateBlocklist(difference(desired, previous),
+                    difference(previous, desired), previousRevision);
+        } else if (incremental && !ranges && removed.isEmpty() && previous != null
+                && desired.containsAll(previous)) {
+            client.banPeers(List.copyOf(difference(desired, previous)));
+            confirmedBans = desired;
+            return;
         }
+        if (revision == null) {
+            revision = client.replaceBlocklist(desired);
+        }
+        confirmedBans = desired;
     }
 
-    private void setBanListFull(Collection<IPAddress> fullList) {
-        try {
-            this.client.replaceBannedPeers(fullList.stream().flatMap(ipaddr -> remapBanListAddress(ipaddr).stream().map(IPAddress::toCompressedString)).distinct().toList());
-        } catch (DelugeException e) {
-            log.error(tlUI(Lang.DOWNLOADER_DELUGE_API_ERROR), e);
-        }
+    private static Set<String> difference(Set<String> left, Set<String> right) {
+        Set<String> result = new HashSet<>(left);
+        result.removeAll(right);
+        return result;
     }
 
-    private void setBanListIncrement(Collection<BanMetadata> added) {
-        try {
-            this.client.banPeers(added.stream().flatMap(bm -> remapBanListAddress(bm.getPeer().getAddress().getAddress()).stream().map(IPAddress::toCompressedString)).distinct().toList());
-        } catch (DelugeException e) {
-            log.error(tlUI(Lang.DOWNLOADER_DELUGE_API_ERROR), e);
+    private static String formatAddress(IPAddress address) {
+        String lower = address.getLower().withoutPrefixLength().toCompressedString();
+        if (!address.isMultiple()) return lower;
+        Integer prefix = address.getPrefixLengthForSingleBlock();
+        if (prefix == null) {
+            throw new IllegalArgumentException("Expected a single CIDR block: " + address);
         }
+        return lower + "/" + prefix;
     }
 
     @Override
+    @SneakyThrows
     public @NotNull DownloaderStatistics getStatistics() {
-        try {
-            PBHStatisticsResponse resp = this.client.queryStatistics();
-            var dto = resp.getStatistics();
-            return new DownloaderStatistics(dto.getTotalPayloadUpload(), dto.getTotalPayloadDownload());
-        } catch (DelugeException e) {
-            log.error(tlUI(Lang.DOWNLOADER_DELUGE_API_ERROR), e);
+        if (!methods.contains("peerbanhelperadapter.get_session_totals")) {
+            return new DownloaderStatistics(0, 0);
         }
-        return new DownloaderStatistics(0, 0);
+        var dto = client.queryStatistics().getStatistics();
+        return new DownloaderStatistics(dto.getTotalPayloadUpload(), dto.getTotalPayloadDownload());
     }
 
-    /**
-     * 获取当前下载器的限速配置
-     *
-     * @return 限速配置，如果不支持或者请求错误，则可能返回 null
-     */
     @Override
-    public @Nullable DownloaderSpeedLimiter getSpeedLimiter() {
-        try {
-            ConfigResponse resp = this.client.getConfig();
-            var dto = resp.getConfig();
-            long downloadLimit = dto.getMaxDownloadSpeed() * 1024; // Deluge 接口的单位是 KB/s
-            long uploadLimit = dto.getMaxUploadSpeed() * 1024;
-            return new DownloaderSpeedLimiter(uploadLimit, downloadLimit);
-        } catch (DelugeException e) {
-            log.error(tlUI(Lang.DOWNLOADER_DELUGE_API_ERROR), e);
-        }
-        return null;
+    @SneakyThrows
+    public @NotNull DownloaderSpeedLimiter getSpeedLimiter() {
+        var limits = client.getConfig().getConfig();
+        // Deluge accepts fractional KiB/s and uses -1 for unlimited.
+        return new DownloaderSpeedLimiter(Math.max(0, Math.round(limits.getMaxUploadSpeed() * 1024)),
+                Math.max(0, Math.round(limits.getMaxDownloadSpeed() * 1024)));
     }
 
-    /**
-     * 设置当前下载器的限速配置
-     *
-     * @param speedLimiter 限速配置
-     */
     @Override
+    @SneakyThrows
     public void setSpeedLimiter(@NotNull DownloaderSpeedLimiter speedLimiter) {
-        long uploadLimit = speedLimiter.isUploadUnlimited() ? 0 : speedLimiter.upload() / 1024;
-        long downloadLimit = speedLimiter.isDownloadUnlimited() ? 0 : speedLimiter.download() / 1024;
-        var config = new ConfigRequest();
-        config.setMaxDownloadSpeed(downloadLimit);
-        config.setMaxUploadSpeed(uploadLimit);
-
-        try {
-            this.client.setConfig(config);
-        } catch (DelugeException e) {
-            log.error(tlUI(Lang.DOWNLOADER_DELUGE_API_ERROR), e);
-        }
+        var limits = new ConfigRequest();
+        limits.setMaxDownloadSpeed(speedLimiter.isDownloadUnlimited() ? -1 : speedLimiter.download() / 1024.0);
+        limits.setMaxUploadSpeed(speedLimiter.isUploadUnlimited() ? -1 : speedLimiter.upload() / 1024.0);
+        client.setConfig(limits);
     }
 
     @Override
+    @SneakyThrows
     public int getBTProtocolPort() {
-        return 0;
+        return methods.contains("peerbanhelperadapter.get_network_config") ? client.getListenPort() : 0;
     }
 
     @Override
+    @SneakyThrows
     public void setBTProtocolPort(int port) {
-
+        if (port < 1 || port > 65535) {
+            throw new IllegalArgumentException("Invalid listen port: " + port);
+        }
+        if (!methods.contains("peerbanhelperadapter.set_network_config")) {
+            throw new UnsupportedOperationException("Deluge adapter does not support changing the listen port");
+        }
+        client.setListenPort(port);
     }
 
     @Override
@@ -297,9 +340,9 @@ public final class Deluge extends AbstractDownloader {
         boolean remoteChoked = (peerFlag & (1 << 3)) != 0;
         boolean supportsExtensions = (peerFlag & (1 << 4)) != 0;
         boolean outgoingConnection = (peerFlag & (1 << 5)) != 0;
-        boolean localConnection = (peerFlag & (1 << 6)) != 0;
-        boolean handshake = (peerFlag & (1 << 7)) != 0;
-        boolean connecting = (peerFlag & (1 << 8)) != 0;
+        boolean localConnection = outgoingConnection; // libtorrent aliases local_connection to outgoing_connection
+        boolean handshake = (peerFlag & (1 << 6)) != 0;
+        boolean connecting = (peerFlag & (1 << 7)) != 0;
         boolean onParole = (peerFlag & (1 << 9)) != 0;
         boolean seed = (peerFlag & (1 << 10)) != 0;
         boolean optimisticUnchoke = (peerFlag & (1 << 11)) != 0;
@@ -342,7 +385,7 @@ public final class Deluge extends AbstractDownloader {
         private String rpcUrl;
         @ApiField("Apply individual new bans when an incremental update is possible")
         private boolean incrementBan;
-        @ApiField("Private-torrent filtering preference stored with the configuration")
+        @ApiField("Exclude private torrents from peer monitoring")
         private boolean ignorePrivate;
         @ApiField("Pause PeerBanHelper monitoring for this downloader")
         private boolean paused;

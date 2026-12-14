@@ -29,9 +29,9 @@ public class ConfigResponse extends DelugeResponse {
     public static class ConfigRequestDTO {
 
         @SerializedName("max_download_speed")
-        private Long maxDownloadSpeed;
+        private Double maxDownloadSpeed;
 
         @SerializedName("max_upload_speed")
-        private Long maxUploadSpeed;
+        private Double maxUploadSpeed;
     }
 }
