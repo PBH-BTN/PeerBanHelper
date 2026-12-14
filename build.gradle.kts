@@ -120,7 +120,7 @@ dependencies {
     // Markdown
     implementation("org.commonmark:commonmark:0.33.0")
     // Compression
-    implementation("org.tukaani:xz:1.12")
+    implementation("org.tukaani:xz:1.13")
     // DNS
     implementation("dnsjava:dnsjava:3.7.1")
     // UI - FlatLaf
