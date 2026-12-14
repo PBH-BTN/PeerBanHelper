@@ -48,13 +48,16 @@ public class RunCheckModuleOrgan extends BanOrgan<FetchedPeersBatch, CheckResult
     @Override
     public void digest(FetchedPeersBatch input, Consumer<CheckResultBatch> outlet, PipelineTask<?> wrapper) throws RuntimeException {
         for (var invocation : moduleManager.getInvocations(RuleFeatureModule.class)) {
+            if (sessionEnded) return;
             var downloader = input.downloader();
             var torrent = input.torrent();
             var peers = input.peers();
             var prefix = "[" + invocation.name() + "] (" + torrent.getId() + "): ";
             AtomicInteger newSpawned = new AtomicInteger();
             peers.forEach(peer -> {
+                if (sessionEnded) return;
                 CompletableFuture<Void> future = CompletableFuture.runAsync(() -> invocation.invoke(ruleFeatureModule -> {
+                    if (sessionEnded) return;
                     newSpawned.addAndGet(1);
                     wrapper.setComment(false, prefix + "Checking possible BadConfig...)");
                     var badConfigCheck = checkIfPossibleBadConfig(downloader, torrent, peer);
@@ -69,9 +72,10 @@ public class RunCheckModuleOrgan extends BanOrgan<FetchedPeersBatch, CheckResult
                             wrapper.setComment(false, prefix + "Waiting: until outlet have space");
                             outlet.accept(result);
                         } else {
+                            wrapper.setComment(false, prefix + "Waiting for thread lock (non-thread-safe)");
+                            ruleFeatureModule.getThreadLock().lockInterruptibly();
                             try {
-                                wrapper.setComment(false, prefix + "Waiting for thread lock (non-thread-safe)");
-                                ruleFeatureModule.getThreadLock().lock();
+                                if (sessionEnded) return;
                                 wrapper.setComment(false, prefix + "Executing: non-thread-safe");
                                 var result = new CheckResultBatch(downloader, torrent, peer, ruleFeatureModule.shouldBanPeer(torrent, peer, downloader, wrapper));
                                 wrapper.setComment(false, prefix + "Waiting: until outlet have space");
@@ -81,6 +85,8 @@ public class RunCheckModuleOrgan extends BanOrgan<FetchedPeersBatch, CheckResult
                                 ruleFeatureModule.getThreadLock().unlock();
                             }
                         }
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
                     } catch (RuntimeException e) {
                         log.warn(tlUI(Lang.MODULE_CHECK_UNEXCEPTED_EXCEPTION, ruleFeatureModule.getName(), ruleFeatureModule.getClass().getName()), e);
                     }
@@ -111,8 +117,8 @@ public class RunCheckModuleOrgan extends BanOrgan<FetchedPeersBatch, CheckResult
 
     @Override
     public void endSession() {
-        jobRunExecutor.shutdown();
         super.endSession();
+        jobRunExecutor.shutdownNow();
     }
 
     private boolean isPeerHavePossibleBadNatConfig(Peer peer) {
