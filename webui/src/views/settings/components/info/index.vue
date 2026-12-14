@@ -142,16 +142,10 @@
       <a-typography-title :heading="3">
         {{ t('page.settings.tab.info.title') }}
       </a-typography-title>
-      <a-space>
-        <LifecycleButton
-          v-if="data?.data.peerbanhelper.abilities"
-          :info="data.data.peerbanhelper"
-        />
-        <a-button type="primary" @click="showLog = true">
-          <template #icon> <icon-eye /> </template>
-          {{ t('page.settings.tab.info.log.button') }}
-        </a-button>
-      </a-space>
+      <a-button type="primary" @click="showLog = true">
+        <template #icon> <icon-eye /> </template>
+        {{ t('page.settings.tab.info.log.button') }}
+      </a-button>
     </a-space>
     <a-split :size="0.5" :min="0" :max="1" disabled>
       <template #first>
@@ -526,7 +520,6 @@ import { useRequest } from 'vue-request'
 
 import { Message } from '@arco-design/web-vue'
 import btnAbilitiesModal from './components/btnAbilitiesModal.vue'
-import LifecycleButton from './components/lifecycleButton.vue'
 
 dayjs.extend(RelativeTime)
 dayjs.extend(Duration)
