@@ -17,7 +17,6 @@ java {
     targetCompatibility = JavaVersion.VERSION_25
 }
 
-
 repositories {
     maven {
         url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
