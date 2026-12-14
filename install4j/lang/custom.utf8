@@ -8,6 +8,9 @@ launcher.peerbanhelper.updater=PeerBanHelper Update Check
 
 checkbox.followsystemstartup=Launch automatically to system tray on login
 peerbanhelper.description=PeerBanHelper
+downgrade.warning=PeerBanHelper {0} is installed. This installer will replace it with version {1}.\nThe older version may be incompatible with your settings or database. Back up your data first.\nDo you want to downgrade?
+downgrade.cancel=No, cancel installation
+downgrade.confirm=Yes, downgrade
 
 checkbox.registersystemservice=Enter service registration code and install as a system service
 checkbox.registersystemservice.help=<html>[Advanced User Feature] Registering as a system service may have many side effects. Only after consulting the documentation or requesting technical support can you obtain the service registration code and install PeerBanHelper as a system service.

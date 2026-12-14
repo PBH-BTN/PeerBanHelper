@@ -8,6 +8,9 @@ launcher.peerbanhelper.updater=PeerBanHelper 檢查更新
 
 checkbox.followsystemstartup=登入時自動啟動到系統匣
 peerbanhelper.description=PeerBanHelper
+downgrade.warning=目前已安裝 PeerBanHelper {0}，此安裝程式將以舊版 {1} 覆蓋現有版本。\n舊版可能與現有設定或資料庫不相容，建議先備份資料。\n確定要降級嗎？
+downgrade.cancel=否，取消安裝
+downgrade.confirm=是，繼續降級
 
 checkbox.registersystemservice=輸入服務註冊代碼並將其註冊為系統服務
 checkbox.registersystemservice.help=<html>[進階使用者功能]註冊為系統服務將會帶來許多副作用，只有在查閱文件或請求技術支援之後，才能獲得服務註冊代碼，並以系統服務方式安裝PeerBanHelper。

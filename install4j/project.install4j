@@ -446,6 +446,64 @@ return true;
           </screen>
           <screen id="15" beanClass="com.install4j.runtime.beans.screens.InstallationScreen" styleId="450" rollbackBarrier="true" rollbackBarrierExitCode="0">
             <actions>
+              <action name="Check installed version before replacement" id="474" beanClass="com.install4j.runtime.beans.actions.control.RunScriptAction" actionElevationType="none" failureStrategy="quit">
+                <serializedBean>
+                  <property name="script">
+                    <object class="com.install4j.api.beans.ScriptProperty">
+                      <property name="value" type="string">import javax.swing.JOptionPane;
+import javax.swing.SwingUtilities;
+import java.util.concurrent.FutureTask;
+
+ApplicationRegistry.ApplicationInfo installed = ApplicationRegistry.getApplicationInfoByDir(context.getInstallationDirectory());
+if (installed == null || !context.getApplicationId().equals(installed.getId())) {
+    return true;
+}
+
+String current = installed.getVersion();
+String target = context.getVersion();
+if (context.getBooleanVariable("sys.automaticUpdate")) {
+    if (UpdateChecker.isVersionLessThanOrEqual(target, current)) {
+        context.finish(0);
+    }
+    return true;
+}
+
+if (!UpdateChecker.isVersionGreaterThan(current, target)) {
+    return true;
+}
+
+if (!context.isUnattended()) {
+    String message = context.getMessage("downgrade.warning", current, target);
+    String[] options = {context.getMessage("downgrade.cancel"), context.getMessage("downgrade.confirm")};
+    if (context.isConsole()) {
+        try {
+            if (Util.showOptionDialog(message, options, JOptionPane.WARNING_MESSAGE) == 1) {
+                return true;
+            }
+        } catch (com.install4j.api.context.UserCanceledException ignored) {
+            // Treat console cancellation as a refusal.
+        }
+    } else {
+        // install4j maps closing its option dialog to the last button.
+        FutureTask&lt;Integer&gt; prompt = new FutureTask&lt;&gt;(() -> JOptionPane.showOptionDialog(
+            UiUtil.getParentWindow(), message, context.getApplicationName(),
+            JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[0]));
+        if (SwingUtilities.isEventDispatchThread()) {
+            prompt.run();
+        } else {
+            SwingUtilities.invokeLater(prompt);
+        }
+        if (prompt.get() == 1) {
+            return true;
+        }
+    }
+}
+context.finish(1);
+return false;</property>
+                    </object>
+                  </property>
+                </serializedBean>
+              </action>
               <action id="270" beanClass="com.install4j.runtime.beans.actions.UninstallPreviousAction" actionElevationType="none" rollbackBarrierExitCode="0" failureStrategy="ask" failureAskIgnore="false" />
               <action id="17" beanClass="com.install4j.runtime.beans.actions.InstallFilesAction" actionElevationType="elevated" rollbackBarrierExitCode="0" failureStrategy="quit" errorMessage="${i18n:FileCorrupted}" />
               <action id="18" beanClass="com.install4j.runtime.beans.actions.desktop.CreateDefaultStartMenuEntriesAction" actionElevationType="elevated" rollbackBarrierExitCode="0">
@@ -976,6 +1034,7 @@ if (entry == null) {
                       </action>
                       <action id="159" beanClass="com.install4j.runtime.beans.actions.update.ScheduleUpdateAction" actionElevationType="none" failureStrategy="quit">
                         <serializedBean>
+                          <property name="checkNewerVersion" type="boolean" value="true" />
                           <property name="installerFile">
                             <object class="java.io.File">
                               <string>${installer:updaterDownloadFile}</string>
@@ -1070,6 +1129,7 @@ file.getParent() != null || (file.getName().endsWith(".app") &amp;&amp; director
                       </action>
                       <action id="165" beanClass="com.install4j.runtime.beans.actions.update.ScheduleUpdateAction" actionElevationType="none" failureStrategy="quit">
                         <serializedBean>
+                          <property name="checkNewerVersion" type="boolean" value="true" />
                           <property name="installerFile">
                             <object class="java.io.File">
                               <string>${installer:updaterStagingDir}</string>
