@@ -19,35 +19,35 @@ jobs:
       repository-projects: read
       statuses: read
     secrets: inherit
-    uses: ./.github/workflows/steps/build_gradle.yml
+    uses: ./.github/workflows/steps/step_build_gradle.yml
 
   Build_Installers:
     name: Generate Installers
     needs: Build_Executable
-    uses: ./.github/workflows/steps/build_installers.yml
+    uses: ./.github/workflows/steps/step_build_installers.yml
     secrets: inherit
 
   Build_SPK:
     name: Generate Synology Package
     needs: Build_Executable
-    uses: ./.github/workflows/build_spk.yml
+    uses: ./.github/workflows/step_build_spk.yml
     with:
       image: registry.cn-hangzhou.aliyuncs.com/ghostchu/peerbanhelper:${{ github.ref_name }}
 
   Build_DEB:
     name: Generate Debian Package
     needs: Build_Executable
-    uses: ./.github/workflows/steps/build_deb.yml
+    uses: ./.github/workflows/steps/step_build_deb.yml
 
   Build_PKG:
     name: Generate FreeBSD Package
     needs: Build_Executable
-    uses: ./.github/workflows/steps/build_pkg.yml
+    uses: ./.github/workflows/steps/step_build_pkg.yml
 
   Build_Portable:
     name: Generate Portable Version
     needs: Build_Installers
-    uses: ./.github/workflows/steps/build_portable.yml
+    uses: ./.github/workflows/steps/step_build_portable.yml
 
   Upload_Updates_To_S3:
     name: Update To S3
@@ -101,7 +101,7 @@ jobs:
     name: Clear CloudFlare Cache
     if: ${{ github.event_name == 'release' && !github.event.release.prerelease }}
     needs: [Upload_Updates_To_S3]
-    uses: ./.github/workflows/flush_cloudflare_cache.yml
+    uses: ./.github/workflows/util_flush_cloudflare_cache.yml
     secrets: inherit
 
   Upload_SPK_To_Repo:

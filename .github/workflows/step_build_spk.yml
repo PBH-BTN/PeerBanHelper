@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: project_version
-        uses: ./.github/workflows/project_version.yml
+        uses: ./.github/workflows/util_project_version.yml
       - name: Install dependencies
         run: |
           sudo apt-get update

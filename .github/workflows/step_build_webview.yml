@@ -17,7 +17,7 @@ on:
       - 'src/main/java/com/ghostchu/peerbanhelper/gui/impl/swing/mainwindow/SwingMainWindow.java'
       - 'src/main/java/com/ghostchu/peerbanhelper/gui/impl/swing/mainwindow/component/WebUITab.java'
       - 'test/webview/**'
-      - '.github/workflows/steps/build_webview.yml'
+      - '.github/workflows/steps/step_build_webview.yml'
 permissions:
   contents: read
   actions: read

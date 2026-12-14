@@ -16,7 +16,7 @@ defaults:
 
 jobs:
   Build:
-    uses: ./.github/workflows/build_fe.yml
+    uses: ./.github/workflows/step_build_fe.yml
   Lint:
     needs: Build
     runs-on: ubuntu-latest
