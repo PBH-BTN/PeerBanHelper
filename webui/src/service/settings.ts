@@ -73,47 +73,15 @@ export async function CheckModuleEnable(module: string): Promise<CommonResponse<
   })
 }
 
-// The connection check can stay pending when the server is offline.
-function waitForServer(available: Promise<void>, signal?: AbortSignal) {
-  if (!signal) return available
-  signal.throwIfAborted()
-  return new Promise<void>((resolve, reject) => {
-    const abort = () => reject(signal.reason)
-    signal.addEventListener('abort', abort, { once: true })
-    available.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
-  })
-}
-
-export async function GetRunningInfo(signal?: AbortSignal): Promise<CommonResponse<RunningInfo>> {
+export async function GetRunningInfo(): Promise<CommonResponse<RunningInfo>> {
   const endpointStore = useEndpointStore()
-  await waitForServer(endpointStore.serverAvailable, signal)
+  await endpointStore.serverAvailable
 
   const url = new URL(urlJoin(endpointStore.endpoint, '/api/general/status'), location.href)
-  return fetch(url, { headers: getCommonHeader(), signal, cache: 'no-store' }).then((res) => {
+  return fetch(url, { headers: getCommonHeader() }).then((res) => {
     endpointStore.assertResponseLogin(res)
     return res.json()
   })
-}
-
-export async function RequestLifecycleAction(
-  action: 'restart' | 'shutdown',
-  endpoint: string
-): Promise<CommonResponse<string> | null> {
-  const endpointStore = useEndpointStore()
-  await waitForServer(endpointStore.serverAvailable, AbortSignal.timeout(5000))
-  if (endpointStore.endpoint !== endpoint) throw new DOMException('Endpoint changed', 'AbortError')
-
-  const url = new URL(urlJoin(endpoint, '/api/general/', action), location.href)
-  const signal = AbortSignal.timeout(5000)
-  try {
-    const res = await fetch(url, { method: 'POST', headers: getCommonHeader(), signal })
-    endpointStore.assertResponseLogin(res)
-    return await res.json()
-  } catch (error) {
-    // A lost response does not tell us whether the server accepted the action.
-    if (signal.aborted) return null
-    throw error
-  }
 }
 
 export async function GetBtnStatus(): Promise<CommonResponse<BTNStatus>> {
