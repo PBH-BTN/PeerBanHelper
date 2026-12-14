@@ -49,6 +49,7 @@ jobs:
           cache: 'gradle'
           cache-dependency-path: |
             gradle/wrapper/gradle-wrapper.properties
+            settings.gradle.kts
             build.gradle.kts
       - name: Make gradlew executable
         run: chmod +x ./gradlew
