@@ -358,8 +358,8 @@ jobs:
             linux/arm64/v8
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}-jvm-universal
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+#          cache-from: type=gha  @Ghost-chu: DO NOT ENABLE IT, IT WILL EVICT THE Gradle CACHE, AND LEAD TO 429 IN BUILD PHASE
+#          cache-to: type=gha,mode=max
           build-args: |
             GIT_HASH=${{ github.sha }}
       - name: Log in to Aliyun ACR
@@ -396,5 +396,5 @@ jobs:
             linux/arm64/v8
           tags: ${{ steps.meta-acr.outputs.tags }}
           labels: ${{ steps.meta-acr.outputs.labels }}-jvm-universal
-          cache-from: type=gha
-          cache-to: type=gha,mode=min
+#          cache-from: type=gha
+#          cache-to: type=gha,mode=min
