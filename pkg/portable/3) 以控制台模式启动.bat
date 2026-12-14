@@ -12,6 +12,7 @@ set "JAVA_EXEC=%JAVA_BIN%\java.exe"
 :: 1. Do NOT put any spaces BEFORE or AFTER the ^ character.
 :: 2. Every new line MUST start with a space to separate args.
 :: ============================================================
+:run
 "%JAVA_EXEC%"^
  -XX:+UseCompactObjectHeaders^
  -XX:-UseBASE64Intrinsics^
@@ -33,6 +34,7 @@ set "JAVA_EXEC=%JAVA_BIN%\java.exe"
  -Dstderr.encoding=UTF-8^
  -Dconsole.encoding=UTF-8^
  -jar PeerBanHelper.jar nogui
+if "%errorlevel%"=="42" goto run
 
 pause
 endlocal

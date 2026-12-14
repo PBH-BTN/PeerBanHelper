@@ -51,6 +51,12 @@ export type RunningInfo = {
     compile_time: number
     release: string
     uptime: number
+    runtime_id?: string
+    ready?: boolean
+    abilities?: {
+      restart: boolean
+      gracefulshutdown: boolean
+    }
   }
 }
 
