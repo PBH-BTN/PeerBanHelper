@@ -19,7 +19,7 @@ on:
 jobs:
   Build_Executable:
     name: Build JAR Files
-    uses: ./.github/workflows/steps/step_build_gradle.yml
+    uses: ./.github/workflows/step_build_gradle.yml
     secrets: inherit
   Embedded_GUI:
     permissions:
@@ -27,32 +27,32 @@ jobs:
       actions: read
     if: inputs.verify_embedded_gui
     needs: Build_Portable
-    uses: ./.github/workflows/steps/step_build_webview.yml
+    uses: ./.github/workflows/step_build_webview.yml
     with:
       packaged: true
   Build_Installers:
     name: Generate Installers
     needs: Build_Executable
-    uses: ./.github/workflows/steps/step_build_installers.yml
+    uses: ./.github/workflows/step_build_installers.yml
     secrets: inherit
   Build_Portable:
     name: Generate Portable Version
     needs: Build_Installers
-    uses: ./.github/workflows/steps/step_build_portable.yml
+    uses: ./.github/workflows/step_build_portable.yml
   Build_SPK:
     name: Generate Synology Package
     needs: Build_Executable
-    uses: ./.github/workflows/steps/step_build_spk.yml
+    uses: ./.github/workflows/step_build_spk.yml
     with:
       image: ghostchu/peerbanhelper-snapshot:sha-${{ github.sha }}
   Build_DEB:
     name: Generate Debian Package
     needs: Build_Executable
-    uses: ./.github/workflows/steps/step_build_deb.yml
+    uses: ./.github/workflows/step_build_deb.yml
   Build_PKG:
     name: Generate FreeBSD Package
     needs: Build_Executable
-    uses: ./.github/workflows/steps/step_build_pkg.yml
+    uses: ./.github/workflows/step_build_pkg.yml
   Create_Torrent:
     name: Create Torrent
     needs: [ Build_Executable, Build_Installers, Build_SPK, Build_DEB, Build_PKG, Build_Portable ]
