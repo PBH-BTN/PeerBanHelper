@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <install4j version="13.1.1" transformSequenceNumber="13">
   <directoryPresets config="../native/qt6" />
-  <application name="PeerBanHelper" applicationId="7121-2388-2769-9582" mediaDir="./output" compression="9" lzmaCompression="true" shortName="PeerBanHelper" publisher="${compiler:publisherName}" publisherWeb="https://github.com/PBH-BTN" version="9.4.0" allPathsRelative="true" backupOnSave="true" autoSave="true" convertDotsToUnderscores="false" convertSpacesToUnderscores="false" macVolumeId="6106cfe6eb875954" javaMinVersion="25" javaMaxVersion="25">
+  <application name="PeerBanHelper" applicationId="7121-2388-2769-9582" mediaDir="./output" compression="9" lzmaCompression="true" shortName="PeerBanHelper" publisher="${compiler:publisherName}" publisherWeb="https://github.com/PBH-BTN" version="9.7.1" allPathsRelative="true" backupOnSave="true" autoSave="true" convertDotsToUnderscores="false" convertSpacesToUnderscores="false" macVolumeId="6106cfe6eb875954" javaMinVersion="25" javaMaxVersion="25">
     <languages>
       <principalLanguage id="en" customLocalizationFile="./lang/custom.utf8" />
       <additionalLanguages>
@@ -486,7 +486,7 @@ if (!context.isUnattended()) {
         }
     } else {
         // install4j maps closing its option dialog to the last button.
-        FutureTask&lt;Integer&gt; prompt = new FutureTask&lt;&gt;(() -> JOptionPane.showOptionDialog(
+        FutureTask&lt;Integer&gt; prompt = new FutureTask&lt;&gt;(() -&gt; JOptionPane.showOptionDialog(
             UiUtil.getParentWindow(), message, context.getApplicationName(),
             JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[0]));
         if (SwingUtilities.isEventDispatchThread()) {
@@ -970,12 +970,13 @@ return urls.toArray(new String[0]);</property>
                 <serializedBean>
                   <property name="script">
                     <object class="com.install4j.api.beans.ScriptProperty">
-                      <property name="value" type="string">import java.util.Map;
+                      <property name="value" type="string">import java.util.*;
 import java.util.concurrent.*;
+import java.util.function.Function;
 
-java.util.List&lt;Callable&lt;Map.Entry&lt;String, UpdateDescriptor&gt;&gt;&gt; checks = new java.util.ArrayList&lt;&gt;();
-for (String url : (String[])context.getVariable("updateServerUrls")) {
-    checks.add(() -&gt; {
+List&lt;String&gt; serverUrls = Arrays.asList((String[])context.getVariable("updateServerUrls"));
+Function&lt;String, Map.Entry&lt;String, UpdateDescriptor&gt;&gt; probe = url -&gt; {
+    try {
         UpdateCheckRequest request = new UpdateCheckRequest(url)
                 .applicationDisplayMode(ApplicationDisplayMode.UNATTENDED)
                 .connectTimeout(3000).readTimeout(3000);
@@ -984,26 +985,75 @@ for (String url : (String[])context.getVariable("updateServerUrls")) {
         if (entry == null || entry.getNewVersion().isBlank() || entry.getFileSize() &lt;= 0
                 || !entry.getFileName().matches("[A-Za-z0-9][A-Za-z0-9._+-]*")
                 || !entry.getSha256Sum().matches("[a-fA-F0-9]{64}")
-                || !"https".equalsIgnoreCase(entry.getURL().getProtocol())) {
-            throw new java.io.IOException("No usable update entry for this installation");
+                || entry.getURL() == null
+                || !"https".equalsIgnoreCase(entry.getURL().getProtocol())
+                || entry.getURL().getHost() == null || entry.getURL().getHost().isBlank()) {
+            return null;
         }
         return Map.entry(url, descriptor);
-    });
+    } catch (Exception failure) {
+        Util.logInfo(null, "Update server probe failed: " + url + " (" + failure + ")");
+        return null;
+    }
+};
+
+List&lt;Map.Entry&lt;String, UpdateDescriptor&gt;&gt; successful = new ArrayList&lt;&gt;();
+List&lt;String&gt; retryUrls = new ArrayList&lt;&gt;();
+List&lt;Callable&lt;Map.Entry&lt;String, UpdateDescriptor&gt;&gt;&gt; checks = new ArrayList&lt;&gt;();
+for (String url : serverUrls) {
+    checks.add(() -&gt; probe.apply(url));
 }
 
 ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
 try {
-    // Reuse the first valid response, including its download base URL.
-    Map.Entry&lt;String, UpdateDescriptor&gt; selected = pool.invokeAny(checks, 5, TimeUnit.SECONDS);
-    context.setVariable("updatesUrl", selected.getKey());
-    context.setVariable("updateDescriptor", selected.getValue());
-} catch (ExecutionException | TimeoutException unavailable) {
-    Util.logInfo(null, "No update server responded successfully. Retrying the first server.");
+    List&lt;Future&lt;Map.Entry&lt;String, UpdateDescriptor&gt;&gt;&gt; results = pool.invokeAll(checks, 5, TimeUnit.SECONDS);
+    for (int i = 0; i &lt; results.size(); i++) {
+        Future&lt;Map.Entry&lt;String, UpdateDescriptor&gt;&gt; result = results.get(i);
+        if (result.isCancelled()) {
+            retryUrls.add(serverUrls.get(i));
+            continue;
+        }
+        try {
+            Map.Entry&lt;String, UpdateDescriptor&gt; response = result.get();
+            if (response == null) {
+                retryUrls.add(serverUrls.get(i));
+            } else {
+                successful.add(response);
+            }
+        } catch (ExecutionException unavailable) {
+            retryUrls.add(serverUrls.get(i));
+        }
+    }
 } catch (InterruptedException interrupted) {
     Thread.currentThread().interrupt();
     return false;
 } finally {
     pool.shutdownNow();
+}
+
+// Retry timed-out or failed servers in order so a slow healthy mirror can still be used.
+for (String url : retryUrls) {
+    Map.Entry&lt;String, UpdateDescriptor&gt; response = probe.apply(url);
+    if (response != null) {
+        successful.add(response);
+    }
+}
+
+Map.Entry&lt;String, UpdateDescriptor&gt; selected = null;
+String selectedVersion = null;
+for (Map.Entry&lt;String, UpdateDescriptor&gt; response : successful) {
+    UpdateDescriptorEntry entry = response.getValue().getEntryForCurrentMediaFileId();
+    String version = entry.getNewVersion();
+    if (selected == null || UpdateChecker.isVersionGreaterThan(version, selectedVersion)) {
+        selected = response;
+        selectedVersion = version;
+    }
+}
+if (selected != null) {
+    context.setVariable("updatesUrl", selected.getKey());
+    context.setVariable("updateDescriptor", selected.getValue());
+} else {
+    Util.logInfo(null, "No update server responded with a usable descriptor. Retrying the first server.");
 }
 return true;</property>
                     </object>
@@ -1331,6 +1381,39 @@ file.getParent() != null || (file.getName().endsWith(".app") &amp;&amp; director
           <screen id="168" beanClass="com.install4j.runtime.beans.screens.StartupScreen" rollbackBarrierExitCode="0">
             <actions>
               <link id="476" targetId="474" />
+              <action name="Load update servers" id="483" beanClass="com.install4j.runtime.beans.actions.control.SetVariableAction" actionElevationType="none" failureStrategy="quit">
+                <serializedBean>
+                  <property name="script">
+                    <object class="com.install4j.api.beans.ScriptProperty">
+                      <property name="value" type="string">String override = (String)context.getVariable("updatesUrl");
+if (override != null &amp;&amp; !override.trim().isEmpty()) {
+    return new String[] { override };
+}
+
+java.util.Set&lt;String&gt; urls = new java.util.LinkedHashSet&lt;&gt;();
+for (String value : context.getCompilerVariable("updateServers").split("[|]")) {
+    String url = value.trim();
+    try {
+        java.net.URI uri = new java.net.URI(url);
+        if ("https".equalsIgnoreCase(uri.getScheme()) &amp;&amp; uri.getHost() != null
+                &amp;&amp; uri.getUserInfo() == null &amp;&amp; uri.getFragment() == null
+                &amp;&amp; uri.getPort() != 0 &amp;&amp; uri.getPort() &lt;= 65535) {
+            urls.add(url);
+        }
+    } catch (java.net.URISyntaxException ignored) {
+        // A malformed mirror must not prevent use of the other servers.
+    }
+}
+if (urls.isEmpty()) {
+    urls.add(context.getCompilerVariable("sys.updatesUrl"));
+}
+context.setVariable("updatesUrl", urls.iterator().next());
+return urls.toArray(new String[0]);</property>
+                    </object>
+                  </property>
+                  <property name="variableName" type="string">updateServerUrls</property>
+                </serializedBean>
+              </action>
             </actions>
           </screen>
         </startup>
@@ -1359,8 +1442,14 @@ file.getParent() != null || (file.getName().endsWith(".app") &amp;&amp; director
             </serializedBean>
             <condition>!context.isUnattended()</condition>
             <validation>String[] urls = (String[])context.getVariable("updateServerUrls");
-Integer index = (Integer)context.getVariable("updateServerIndex");
-if (index == null || index &lt; 0 || index &gt;= urls.length) {
+Object selection = context.getVariable("updateServerIndex");
+int index = -1;
+if (selection instanceof int[] &amp;&amp; ((int[])selection).length &gt; 0) {
+    index = ((int[])selection)[0];
+} else if (selection instanceof Integer) {
+    index = (Integer)selection;
+}
+if (urls == null || index &lt; 0 || index &gt;= urls.length) {
     Util.showErrorMessage(context.getMessage("updater.server.required"));
     return false;
 }
