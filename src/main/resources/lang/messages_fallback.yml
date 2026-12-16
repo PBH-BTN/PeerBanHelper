@@ -204,7 +204,7 @@ DOWNLOADER_BC_FAILED_REQUEST_PEERS_LIST_IN_TORRENT: "请求 Torrent 的 Peers �
 DOWNLOADER_BC_FAILED_SAVE_BANLIST: "无法保存 {} ({}) 的 Banlist！{} - {}\n{}"
 DOWNLOADER_BC_CONFIG_IP_FILTER_SUCCESS: "BitComet IpFilter 配置自动修正成功"
 DOWNLOADER_BC_CONFIG_IP_FILTER_FAILED: "BitComet IpFilter 配置自动修正失败"
-DOWNLOADER_BC_VERSION_UNACCEPTABLE: "当前使用的 BitComet 版本不受支持，请升级到 {} 或者更高版本"
+DOWNLOADER_BC_VERSION_UNACCEPTABLE: "当前使用的 BitComet 版本不受支持，支持版本范围为 {} 至 {}，当前版本：{}"
 JAVALIN_PORT_IN_USE: "端口监听失败，端口 {} 已被其它进程占用。这可能是因为：(1)有两个 PeerBanHelper 正在运行（特别是您可能选择了安装为系统服务，这种情况下将会自动启动）(2)其它程序正在使用此端口（如 Uplay/Ubisoft Connect）；请跟随故障排除指南解决此问题。https://docs.pbh-btn.com/docs/faq"
 JAVALIN_PORT_REQUIRE_PRIVILEGES: "端口监听失败，监听 {} 端口需要权限提升。请更换一个 WebUI 端口或以管理员身份运行 PeerBanHelper"
 SPRING_CONTEXT_LOADING: "Spring Context 正在进行上下文装配以启动 PeerBanHelper，在低端设备上可能需要一段时间"

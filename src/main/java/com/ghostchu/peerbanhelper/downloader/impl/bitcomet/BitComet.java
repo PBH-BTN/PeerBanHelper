@@ -155,17 +155,14 @@ public final class BitComet extends AbstractDownloader {
             // 进行版本检查
             boolean bcVerAcceptable = false;
             var bcSemver = new Semver(loginResponse.getVersion(), Semver.SemverType.LOOSE);
-            if (bcSemver.getMajor() > 2) {
+            var bcSupportStartSemver = new Semver("2.18", Semver.SemverType.LOOSE);
+            var bcSupportEndSemver = new Semver("2.23", Semver.SemverType.LOOSE);  // 2.24 的破坏性 API 更改导致任何有用的反吸血数据都拿不到了，所以我们限定一下
+            if (bcSemver.isGreaterThanOrEqualTo(bcSupportStartSemver)
+                    && bcSemver.isLowerThanOrEqualTo(bcSupportEndSemver)) {
                 bcVerAcceptable = true;
-            } else {
-                if (bcSemver.getMajor() == 2) {
-                    if (bcSemver.getMinor() >= 18) {
-                        bcVerAcceptable = true;
-                    }
-                }
             }
             if (!bcVerAcceptable) {
-                return new DownloaderLoginResult(DownloaderLoginResult.Status.MISSING_COMPONENTS, new TranslationComponent(Lang.DOWNLOADER_BC_VERSION_UNACCEPTABLE, "2.18"));
+                return new DownloaderLoginResult(DownloaderLoginResult.Status.MISSING_COMPONENTS, new TranslationComponent(Lang.DOWNLOADER_BC_VERSION_UNACCEPTABLE, bcSupportStartSemver.toString(), bcSupportEndSemver.toString(), loginResponse.getVersion()));
             }
             // 版本检查结束
             Map<String, String> inviteTokenRetrievePayload = new HashMap<>();
