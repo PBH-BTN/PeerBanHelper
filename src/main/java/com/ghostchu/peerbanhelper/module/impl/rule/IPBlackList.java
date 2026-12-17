@@ -427,7 +427,7 @@ public final class IPBlackList extends AbstractRuleFeatureModule implements Relo
                 log.error(tlUI(Lang.MODULE_IBL_EXCEPTION_GEOIP), e);
             }
             return pass( StructuredData.create().add("endReason", "Check passed"));
-        }, true);
+        }, true, true);
     }
 
     private CheckResult checkIPDB(InetAddress addr) {

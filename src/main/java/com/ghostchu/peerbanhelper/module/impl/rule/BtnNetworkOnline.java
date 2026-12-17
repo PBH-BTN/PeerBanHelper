@@ -257,7 +257,7 @@ public final class BtnNetworkOnline extends AbstractRuleFeatureModule implements
             } else {
                 return pass(StructuredData.create().add("endReason", "Script executed but returned no action: " + script.name()));
             }
-        }, script.cacheable());
+        }, script.cacheable(), false);
     }
 
     private @NotNull CheckResult checkShouldBanLegacy(@NotNull Torrent torrent, @NotNull Peer peer, @NotNull Downloader downloader, PipelineTask<?> task) {
@@ -298,7 +298,7 @@ public final class BtnNetworkOnline extends AbstractRuleFeatureModule implements
                 }
             }
             return finalResult;
-        }, true);
+        }, true, false);
     }
 
     private CheckResult checkPortRule(BtnRulesetParsed rule, Torrent torrent, Peer peer) {

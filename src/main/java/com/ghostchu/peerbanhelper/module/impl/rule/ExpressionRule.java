@@ -377,7 +377,7 @@ public final class ExpressionRule extends AbstractRuleFeatureModule implements R
             } else {
                 return pass(StructuredData.create().add("endReason", "Script execution returned no action").add("scriptName", script.name()));
             }
-        }, script.cacheable());
+        }, script.cacheable(), false);
     }
 
     @Override
