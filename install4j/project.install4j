@@ -1064,7 +1064,11 @@ for (String value : context.getCompilerVariable("updateServers").split("[|]")) {
 if (urls.isEmpty()) {
     urls.add(context.getCompilerVariable("sys.updatesUrl"));
 }
-return urls.toArray(new String[0]);</property>
+String[] servers = urls.toArray(new String[0]);
+if (context.getVariable("updatesUrl") == null || ((String)context.getVariable("updatesUrl")).trim().isEmpty()) {
+    context.setVariable("updatesUrl", servers[0]);
+}
+return servers;</property>
                     </object>
                   </property>
                   <property name="variableName" type="string">updateServerUrls</property>
@@ -1079,7 +1083,8 @@ import java.util.concurrent.*;
 import java.util.function.Function;
 
 List&lt;String&gt; serverUrls = Arrays.asList((String[])context.getVariable("updateServerUrls"));
-Function&lt;String, Map.Entry&lt;String, UpdateDescriptor&gt;&gt; probe = url -&gt; {
+Function&lt;String, Map.Entry&lt;String, Map.Entry&lt;UpdateDescriptor, Long&gt;&gt;&gt; probe = url -&gt; {
+    long startedAt = System.nanoTime();
     try {
         UpdateCheckRequest request = new UpdateCheckRequest(url)
                 .applicationDisplayMode(ApplicationDisplayMode.UNATTENDED)
@@ -1094,31 +1099,31 @@ Function&lt;String, Map.Entry&lt;String, UpdateDescriptor&gt;&gt; probe = url -&
                 || entry.getURL().getHost() == null || entry.getURL().getHost().isBlank()) {
             return null;
         }
-        return Map.entry(url, descriptor);
+        return Map.entry(url, Map.entry(descriptor, System.nanoTime() - startedAt));
     } catch (Exception failure) {
         Util.logInfo(null, "Update server probe failed: " + url + " (" + failure + ")");
         return null;
     }
 };
 
-List&lt;Map.Entry&lt;String, UpdateDescriptor&gt;&gt; successful = new ArrayList&lt;&gt;();
+List&lt;Map.Entry&lt;String, Map.Entry&lt;UpdateDescriptor, Long&gt;&gt;&gt; successful = new ArrayList&lt;&gt;();
 List&lt;String&gt; retryUrls = new ArrayList&lt;&gt;();
-List&lt;Callable&lt;Map.Entry&lt;String, UpdateDescriptor&gt;&gt;&gt; checks = new ArrayList&lt;&gt;();
+List&lt;Callable&lt;Map.Entry&lt;String, Map.Entry&lt;UpdateDescriptor, Long&gt;&gt;&gt;&gt; checks = new ArrayList&lt;&gt;();
 for (String url : serverUrls) {
     checks.add(() -&gt; probe.apply(url));
 }
 
 ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
 try {
-    List&lt;Future&lt;Map.Entry&lt;String, UpdateDescriptor&gt;&gt;&gt; results = pool.invokeAll(checks, 5, TimeUnit.SECONDS);
+    List&lt;Future&lt;Map.Entry&lt;String, Map.Entry&lt;UpdateDescriptor, Long&gt;&gt;&gt;&gt; results = pool.invokeAll(checks, 5, TimeUnit.SECONDS);
     for (int i = 0; i &lt; results.size(); i++) {
-        Future&lt;Map.Entry&lt;String, UpdateDescriptor&gt;&gt; result = results.get(i);
+        Future&lt;Map.Entry&lt;String, Map.Entry&lt;UpdateDescriptor, Long&gt;&gt;&gt; result = results.get(i);
         if (result.isCancelled()) {
             retryUrls.add(serverUrls.get(i));
             continue;
         }
         try {
-            Map.Entry&lt;String, UpdateDescriptor&gt; response = result.get();
+            Map.Entry&lt;String, Map.Entry&lt;UpdateDescriptor, Long&gt;&gt; response = result.get();
             if (response == null) {
                 retryUrls.add(serverUrls.get(i));
             } else {
@@ -1137,16 +1142,17 @@ try {
 
 // Retry timed-out or failed servers in order so a slow healthy mirror can still be used.
 for (String url : retryUrls) {
-    Map.Entry&lt;String, UpdateDescriptor&gt; response = probe.apply(url);
+    Map.Entry&lt;String, Map.Entry&lt;UpdateDescriptor, Long&gt;&gt; response = probe.apply(url);
     if (response != null) {
         successful.add(response);
     }
 }
 
-Map.Entry&lt;String, UpdateDescriptor&gt; selected = null;
+Map.Entry&lt;String, Map.Entry&lt;UpdateDescriptor, Long&gt;&gt; selected = null;
 String selectedVersion = null;
-for (Map.Entry&lt;String, UpdateDescriptor&gt; response : successful) {
-    UpdateDescriptor descriptor = response.getValue();
+List&lt;Map.Entry&lt;String, Map.Entry&lt;UpdateDescriptorEntry, Long&gt;&gt;&gt; candidates = new ArrayList&lt;&gt;();
+for (Map.Entry&lt;String, Map.Entry&lt;UpdateDescriptor, Long&gt;&gt; response : successful) {
+    UpdateDescriptor descriptor = response.getValue().getKey();
     UpdateDescriptorEntry entry = descriptor.getEntryForCurrentMediaFileId();
     if (entry == null) {
         continue;
@@ -1159,11 +1165,20 @@ for (Map.Entry&lt;String, UpdateDescriptor&gt; response : successful) {
     if (selected == null || UpdateChecker.isVersionGreaterThan(version, selectedVersion)) {
         selected = response;
         selectedVersion = version;
+        candidates.clear();
+    }
+    if (version.equals(selectedVersion)) {
+        candidates.add(Map.entry(response.getKey(), Map.entry(possibleEntry, response.getValue().getValue())));
+        if (response.getValue().getValue() &lt; selected.getValue().getValue()) {
+            selected = response;
+        }
     }
 }
 if (selected != null) {
     context.setVariable("updatesUrl", selected.getKey());
-    context.setVariable("updateDescriptor", selected.getValue());
+    context.setVariable("updateDescriptor", selected.getValue().getKey());
+    candidates.sort(Comparator.comparingLong(candidate -&gt; candidate.getValue().getValue()));
+    context.setVariable("updateDescriptorCandidates", candidates);
 } else {
     Util.logInfo(null, "No update server responded with a usable descriptor. Retrying the first server.");
 }
@@ -1266,14 +1281,68 @@ return partial.toString();</property>
                       <property name="variableName" type="string">updaterPartialFile</property>
                     </serializedBean>
                   </action>
-                  <action id="156" beanClass="com.install4j.runtime.beans.actions.net.DownloadFileAction" failureStrategy="quit">
+                  <action name="Download and verify update" id="156" beanClass="com.install4j.runtime.beans.actions.control.RunScriptAction" failureStrategy="quit" errorMessage="${i18n:updater.server.verifyFailed}">
                     <serializedBean>
-                      <property name="targetFile">
-                        <object class="java.io.File">
-                          <string>${installer:updaterPartialFile}</string>
+                      <property name="script">
+                        <object class="com.install4j.api.beans.ScriptProperty">
+                          <property name="value" type="string">import java.nio.file.*;
+import java.security.*;
+import java.util.*;
+
+List&lt;Map.Entry&lt;String, Map.Entry&lt;UpdateDescriptorEntry, Long&gt;&gt;&gt; candidates =
+        (List&lt;Map.Entry&lt;String, Map.Entry&lt;UpdateDescriptorEntry, Long&gt;&gt;&gt;)context.getVariable("updateDescriptorCandidates");
+Path initialPartial = Path.of((String)context.getVariable("updaterPartialFile"));
+Path downloadDirectory = Path.of((String)context.getVariable("updaterDownloadFile")).getParent();
+Files.deleteIfExists(initialPartial);
+for (int i = 0; i &lt; candidates.size(); i++) {
+    Map.Entry&lt;String, Map.Entry&lt;UpdateDescriptorEntry, Long&gt;&gt; candidate = candidates.get(i);
+    UpdateDescriptorEntry entry = candidate.getValue().getKey();
+    if (!entry.getFileName().matches("[A-Za-z0-9][A-Za-z0-9._+-]*")
+            || !"https".equalsIgnoreCase(entry.getURL().getProtocol())
+            || entry.getFileSize() &lt;= 0 || !entry.getSha256Sum().matches("[a-fA-F0-9]{64}")) {
+        continue;
+    }
+    Path target = downloadDirectory.resolve(entry.getFileName());
+    Path partial = Files.createTempFile(downloadDirectory, "pbh-update-", ".part");
+    try {
+        java.net.URLConnection connection = entry.getURL().openConnection();
+        connection.setConnectTimeout(10000);
+        try (java.io.InputStream input = connection.getInputStream()) {
+            Files.copy(input, partial, StandardCopyOption.REPLACE_EXISTING);
+        }
+        if (Files.size(partial) != entry.getFileSize()) {
+            continue;
+        }
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (DigestInputStream input = new DigestInputStream(Files.newInputStream(partial), digest)) {
+            input.transferTo(java.io.OutputStream.nullOutputStream());
+        }
+        if (!HexFormat.of().formatHex(digest.digest()).equalsIgnoreCase(entry.getSha256Sum())) {
+            continue;
+        }
+        Files.move(partial, target, StandardCopyOption.REPLACE_EXISTING);
+        context.setVariable("updateDescriptorEntry", entry);
+        context.setVariable("updaterDownloadFile", target.toString());
+        context.setVariable("updaterNewVersion", entry.getNewVersion());
+        context.setVariable("updaterDownloadSize", entry.getFileSizeVerbose());
+        context.setVariable("updaterComment", entry.getComment());
+        context.setVariable("updaterDownloadUrl", entry.getURL().toExternalForm());
+        context.setVariable("isArchive", entry.isArchive() ? Boolean.TRUE : Boolean.FALSE);
+        context.setVariable("isDmg", entry.getFileName().toLowerCase().endsWith(".dmg"));
+        return true;
+    } catch (Exception failure) {
+        Util.logInfo(null, "Update download or verification failed: " + candidate.getKey() + " (" + failure + ")");
+    } finally {
+        try {
+            Files.deleteIfExists(partial);
+        } catch (Exception cleanupFailure) {
+            Util.logInfo(null, "Could not remove temporary update file: " + partial + " (" + cleanupFailure + ")");
+        }
+    }
+}
+return false;</property>
                         </object>
                       </property>
-                      <property name="url" type="string">${installer:updaterDownloadUrl}</property>
                     </serializedBean>
                   </action>
                   <action name="Verify update size and SHA-256" id="480" beanClass="com.install4j.runtime.beans.actions.control.RunScriptAction" failureStrategy="quit" errorMessage="${i18n:updater.server.verifyFailed}">
@@ -1281,27 +1350,7 @@ return partial.toString();</property>
                       <property name="script">
                         <object class="com.install4j.api.beans.ScriptProperty">
                           <property name="value" type="string">import java.nio.file.*;
-import java.security.*;
-
-UpdateDescriptorEntry entry = (UpdateDescriptorEntry)context.getVariable("updateDescriptorEntry");
-Path partial = Path.of((String)context.getVariable("updaterPartialFile"));
-try {
-    if (Files.size(partial) != entry.getFileSize()) {
-        return false;
-    }
-    MessageDigest digest = MessageDigest.getInstance("SHA-256");
-    try (DigestInputStream input = new DigestInputStream(Files.newInputStream(partial), digest)) {
-        input.transferTo(java.io.OutputStream.nullOutputStream());
-    }
-    if (!java.util.HexFormat.of().formatHex(digest.digest()).equalsIgnoreCase(entry.getSha256Sum())) {
-        return false;
-    }
-    Path target = Path.of((String)context.getVariable("updaterDownloadFile"));
-    Files.move(partial, target, StandardCopyOption.REPLACE_EXISTING);
-    return true;
-} finally {
-    Files.deleteIfExists(partial);
-}</property>
+return Files.isRegularFile(Path.of((String)context.getVariable("updaterDownloadFile"))); </property>
                         </object>
                       </property>
                     </serializedBean>
@@ -1518,7 +1567,11 @@ for (String value : context.getCompilerVariable("updateServers").split("[|]")) {
 if (urls.isEmpty()) {
     urls.add(context.getCompilerVariable("sys.updatesUrl"));
 }
-return urls.toArray(new String[0]);</property>
+String[] servers = urls.toArray(new String[0]);
+if (context.getVariable("updatesUrl") == null || ((String)context.getVariable("updatesUrl")).trim().isEmpty()) {
+    context.setVariable("updatesUrl", servers[0]);
+}
+return servers;</property>
                     </object>
                   </property>
                   <property name="variableName" type="string">updateServerUrls</property>
