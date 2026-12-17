@@ -582,7 +582,7 @@ MODULE_PCB_PEER_ABNORMAL_COLD_START: "Peer 报告进度为 {}，按上传量推�
 DOWNLOADER_TR_KNOWN_INCOMPATIBILITY_NEW: "由于 Transmission 使用滑动窗口计算 Peer 总计下载量，其提供值会上下浮动，且我们不知道具体统计周期。导致数据完全不准确，PeerBanHelper 可能会错误地封禁一些 Peer。因此 Transmission 的支持已停用。"
 
 BTN_ABILITY_IP_PERMISSIVE_LIST_TITLE: "IP 宽容列表"
-BTN_ABILITY_IP_PERMISSIVE_LIST_DESCRIPTION: "|"
+BTN_ABILITY_IP_PERMISSIVE_LIST_DESCRIPTION: |
   IP 宽容列表能力允许远程服务器下发需要宽容的 IP/CIDR 地址列表。位于此列表内的连接不会被 PeerBanHelper IP 类规则封禁。
   
   **规则版本:** {}

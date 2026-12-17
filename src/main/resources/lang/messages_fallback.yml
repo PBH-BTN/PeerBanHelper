@@ -585,7 +585,7 @@ DOWNLOADER_TR_KNOWN_INCOMPATIBILITY_NEW: "由于 Transmission 使用滑动窗口
 
 
 BTN_ABILITY_IP_PERMISSIVE_LIST_TITLE: "IP 宽容列表"
-BTN_ABILITY_IP_PERMISSIVE_LIST_DESCRIPTION: "|"
+BTN_ABILITY_IP_PERMISSIVE_LIST_DESCRIPTION: |
   IP 宽容列表能力允许远程服务器下发需要宽容的 IP/CIDR 地址列表。位于此列表内的连接不会被 PeerBanHelper IP 类规则封禁。  
   
   **规则版本:** {}  
