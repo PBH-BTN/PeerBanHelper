@@ -125,6 +125,7 @@ public final class PBHGeneralController extends AbstractFeatureModule {
                 .put("/api/general/{configName}", this::handleConfigPut, Role.USER_WRITE);
     }
 
+    @ApiOperation(summary = "Schedule a shutdown immediately", tag = "System")
     private void handleShutdown(@NotNull Context context) {
         Thread.ofPlatform().name("Shutdown").start(() -> {
             try {
