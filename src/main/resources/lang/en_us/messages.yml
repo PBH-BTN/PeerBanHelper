@@ -588,7 +588,7 @@ BTN_ABILITY_IP_PERMISSIVE_LIST_DESCRIPTION: |
   **Rule Version:** {}
   **Currently Loaded:** {} rules
 BTN_ABILITY_IP_PERMISSIVE_LIST_LOADED_FROM_CACHE: "Loaded IP Permissive List from local cache, rule version: {}, {} rules in total"
-BTN_ABILITY_IP_PERMISSIVE_LIST_LOAD_FAILED_FROM_CACHE: "Failed to load IP Permissive List from local cache, rule version: {}, {} rules in total"
+BTN_ABILITY_IP_PERMISSIVE_LIST_LOAD_FAILED_FROM_CACHE: "Failed to load IP Permissive List from local cache"
 BTN_ABILITY_PERMISSIVE_LIST_SYNC_SERVER: "[BTN Network] Sync IP Permissive List"
 BTN_ABILITY_IP_PERMISSIVE_LIST_LOADED_FROM_REMOTE_NO_CHANGES: "IP Permissive List is already up to date, rule version: {}, {} rules in total"
 BTN_ABILITY_IP_PERMISSIVE_LIST_LOADED_FROM_REMOTE: "Loaded IP Permissive List from remote server, rule version: {}, {} rules in total"
