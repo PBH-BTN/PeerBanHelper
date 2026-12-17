@@ -11,6 +11,7 @@ import com.ghostchu.peerbanhelper.bittorrent.torrent.Torrent;
 import com.ghostchu.peerbanhelper.downloader.Downloader;
 import com.ghostchu.peerbanhelper.module.AbstractRuleFeatureModule;
 import com.ghostchu.peerbanhelper.module.CheckResult;
+import com.ghostchu.peerbanhelper.module.CheckResults;
 import com.ghostchu.peerbanhelper.module.PeerAction;
 import com.ghostchu.peerbanhelper.text.Lang;
 import com.ghostchu.peerbanhelper.text.TranslationComponent;
@@ -333,20 +334,12 @@ public final class ExpressionRule extends AbstractRuleFeatureModule implements R
     @SneakyThrows
     @Override
     public @NotNull CheckResult shouldBanPeer(@NotNull Torrent torrent, @NotNull Peer peer, @NotNull Downloader downloader, @NotNull PipelineTask<?> task) {
-        AtomicReference<CheckResult> checkResult = new AtomicReference<>(pass());
         Map<CompiledScript, CompletableFuture<?>> map = new HashMap<>();
+        List<CheckResult> buffer = new ArrayList<>();
         for (CompiledScript compiledScript : scripts) {
             var f = CompletableFuture.runAsync(() -> {
                 CheckResult expressionRun = runExpression(compiledScript, torrent, peer, downloader);
-                if (expressionRun.action() == PeerAction.SKIP_ENFORCE) {
-                    checkResult.set(expressionRun); // 提前退出
-                    return;
-                }
-                if (expressionRun.action() == PeerAction.BAN) {
-                    if (checkResult.get().action() != PeerAction.SKIP_ENFORCE) {
-                        checkResult.set(expressionRun);
-                    }
-                }
+                buffer.add(expressionRun);
             }, parallelService);
             map.put(compiledScript, f);
         }
@@ -354,7 +347,7 @@ public final class ExpressionRule extends AbstractRuleFeatureModule implements R
             task.setComment(false, "Waiting for script complete: " + entry.getKey().name());
             entry.getValue().join();
         }
-        return checkResult.get();
+        return CheckResults.of(buffer).worstest();
     }
 
     public CheckResult runExpression(CompiledScript script, @NotNull Torrent torrent, @NotNull Peer peer, @NotNull Downloader downloader) {
