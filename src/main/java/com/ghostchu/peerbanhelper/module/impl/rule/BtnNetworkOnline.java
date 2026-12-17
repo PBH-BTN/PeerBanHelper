@@ -16,6 +16,7 @@ import com.ghostchu.peerbanhelper.downloader.Downloader;
 import com.ghostchu.peerbanhelper.event.btn.BtnRuleUpdateEvent;
 import com.ghostchu.peerbanhelper.module.AbstractRuleFeatureModule;
 import com.ghostchu.peerbanhelper.module.CheckResult;
+import com.ghostchu.peerbanhelper.module.CheckResults;
 import com.ghostchu.peerbanhelper.module.PeerAction;
 import com.ghostchu.peerbanhelper.text.Lang;
 import com.ghostchu.peerbanhelper.text.TranslationComponent;
@@ -120,39 +121,26 @@ public final class BtnNetworkOnline extends AbstractRuleFeatureModule implements
         task.setComment(false, "BTN: check should skip.");
         // 必须保证 SKIP 最高优先级
         var checkExceptionResult = checkShouldSkipEnforce(torrent, peer, downloader, task);
-        if (checkExceptionResult.action() == PeerAction.SKIP_ENFORCE) {
-            return checkExceptionResult;
-        }
         // 然后脚本引擎
+        var scriptResult = new CheckResult(getClass(), PeerAction.NO_ACTION, 0, new TranslationComponent(Lang.GENERAL_NA), new TranslationComponent("Script engine not executed"), StructuredData.create().add("status", "script_engine_not_executed"));
         if (allowScript) {
             task.setComment(false, "BTN: run script.");
-            var scriptResult = checkScript(torrent, peer, downloader, parallelService, task);
-            if (scriptResult.action() != PeerAction.NO_ACTION) {
-                return scriptResult;
-            }
+            scriptResult = checkScript(torrent, peer, downloader, parallelService, task);
         }
-        CheckResult checkFinalResult = null;
         // 然后是 Skip (permission)
         task.setComment(false, "BTN: check should skip (permissive).");
         var checkSkipPermissive = checkShouldSkipPermissive(torrent, peer, downloader, task);
-        if (checkSkipPermissive.action() == PeerAction.SKIP_PERMISSIVE) {
-            checkFinalResult = checkSkipPermissive;
-        }
         // 继续向下执行，因为 Skip Permissive 并不是最终结果，它可以被更高等级的 BAN 所覆盖
         // 然后是任何类型的 BAN
         task.setComment(false, "BTN: check should ban (modern)");
-        var result = checkShouldBanModern(torrent, peer, downloader, task);
-        if (result.action().ordinal() >= PeerAction.BAN.ordinal()) {
-            checkFinalResult = result;
-        }
+        var checkShouldBanModern = checkShouldBanModern(torrent, peer, downloader, task);
 
         task.setComment(false, "BTN: check should ban (legacy)");
         var checkShouldBanLegacyResult = checkShouldBanLegacy(torrent, peer, downloader, task);
-        if (checkShouldBanLegacyResult.action().ordinal() >= PeerAction.BAN.ordinal()) {
-            checkFinalResult = checkShouldBanLegacyResult;
-        }
-
-        return Objects.requireNonNullElseGet(checkFinalResult, () -> pass(StructuredData.create().add("endReason", "No matching rules found")));
+        return Objects.requireNonNullElseGet(
+                CheckResults.of(checkExceptionResult, scriptResult, checkSkipPermissive, checkShouldBanModern, checkShouldBanLegacyResult).worstest()
+                , () -> pass(StructuredData.create().add("endReason", "No matching rules found"))
+        );
     }
 
     private @NotNull CheckResult checkShouldBanModern(@NotNull Torrent torrent, @NotNull Peer peer, @NotNull Downloader downloader, @NotNull PipelineTask<?> task) {
