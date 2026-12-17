@@ -21,9 +21,9 @@ public class CheckResults extends ArrayList<CheckResult> {
             if (worstest == null) {
                 worstest = result;
             } else {
-                if (result.action().getValue() > worstest.action().getValue()) {
+                if (result.action().getPriority() > worstest.action().getPriority()) {
                     worstest = result;
-                } else if (result.action().getValue() == worstest.action().getValue()) {
+                } else if (result.action().getPriority() == worstest.action().getPriority()) {
                     if (result.duration() > worstest.duration()) {
                         worstest = result;
                     }

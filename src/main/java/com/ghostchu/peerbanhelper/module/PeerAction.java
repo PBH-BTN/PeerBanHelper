@@ -10,26 +10,26 @@ public enum PeerAction {
     @ApiField("Temporarily ban to disconnect the peer")
     BAN_FOR_DISCONNECT(1, true, true),
     @ApiField("Ban the peer (allow permissive to skip this ban)")
-    BAN_PERMISSIVE(4, false, false),
+    BAN_PERMISSIVE(2, false, false),
     @ApiField("Skip the peer (IP Rule) for permissive")
-    SKIP_PERMISSIVE(5, false, false),
+    SKIP_PERMISSIVE(3, false, false),
     @ApiField("Ban the peer (disallow permissive to skip this ban)")
-    BAN(2, false, false),
+    BAN(4, false, false),
     @ApiField("Skip enforcement for this peer (enforce skip)")
-    SKIP_ENFORCE(3, false, false);
-    private final int value;
+    SKIP_ENFORCE(5, false, false);
+    private final int priority;
     private final boolean excludeFromReport;
     private final boolean excludeFromDisplay;
 
-    PeerAction(int value, boolean excludeFromReport, boolean excludeFromDisplay) {
-        this.value = value;
+    PeerAction(int priority, boolean excludeFromReport, boolean excludeFromDisplay) {
+        this.priority = priority;
         this.excludeFromReport = excludeFromReport;
         this.excludeFromDisplay = excludeFromDisplay;
     }
 
     public static PeerAction fromValue(int value) {
         for (PeerAction action : PeerAction.values()) {
-            if (action.value == value) {
+            if (action.priority == value) {
                 return action;
             }
         }
