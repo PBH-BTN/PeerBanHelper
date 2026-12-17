@@ -138,7 +138,8 @@ public final class BtnNetworkOnline extends AbstractRuleFeatureModule implements
         task.setComment(false, "BTN: check should ban (legacy)");
         var checkShouldBanLegacyResult = checkShouldBanLegacy(torrent, peer, downloader, task);
         return Objects.requireNonNullElseGet(
-                CheckResults.of(checkExceptionResult, scriptResult, checkSkipPermissive, checkShouldBanModern, checkShouldBanLegacyResult).worstest()
+                CheckResults.of(checkExceptionResult, scriptResult, checkSkipPermissive, checkShouldBanModern, checkShouldBanLegacyResult)
+                        .worstest(pass(StructuredData.create().add("endReason", "No matching rules found")))
                 , () -> pass(StructuredData.create().add("endReason", "No matching rules found"))
         );
     }
@@ -226,7 +227,7 @@ public final class BtnNetworkOnline extends AbstractRuleFeatureModule implements
             CheckResult result = set.getValue().join();
             buffer.add(result);
         }
-        return CheckResults.of(buffer).worstest();
+        return CheckResults.of(buffer).worstest(pass(StructuredData.create().add("checkScriptEndReason", "No matching rules found")));
     }
 
     public @NotNull CheckResult runExpression(CompiledScript script, @NotNull Torrent torrent, @NotNull Peer peer, @NotNull Downloader downloader, PipelineTask<?> task) {

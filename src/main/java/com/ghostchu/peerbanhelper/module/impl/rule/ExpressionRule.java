@@ -335,7 +335,7 @@ public final class ExpressionRule extends AbstractRuleFeatureModule implements R
     @Override
     public @NotNull CheckResult shouldBanPeer(@NotNull Torrent torrent, @NotNull Peer peer, @NotNull Downloader downloader, @NotNull PipelineTask<?> task) {
         Map<CompiledScript, CompletableFuture<?>> map = new HashMap<>();
-        List<CheckResult> buffer = new ArrayList<>();
+        List<CheckResult> buffer = Collections.synchronizedList(new ArrayList<>());
         for (CompiledScript compiledScript : scripts) {
             var f = CompletableFuture.runAsync(() -> {
                 CheckResult expressionRun = runExpression(compiledScript, torrent, peer, downloader);
@@ -347,7 +347,7 @@ public final class ExpressionRule extends AbstractRuleFeatureModule implements R
             task.setComment(false, "Waiting for script complete: " + entry.getKey().name());
             entry.getValue().join();
         }
-        return CheckResults.of(buffer).worstest();
+        return CheckResults.of(buffer).worstest(pass(StructuredData.create().add("checkScriptEndReason", "No script available")));
     }
 
     public CheckResult runExpression(CompiledScript script, @NotNull Torrent torrent, @NotNull Peer peer, @NotNull Downloader downloader) {
