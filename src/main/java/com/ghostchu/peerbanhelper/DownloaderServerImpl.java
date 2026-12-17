@@ -235,7 +235,9 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
                 try {
                     details.stream().map(detail -> CompletableFuture.runAsync(() -> {
                         try {
-                            if (detail.result().action() == PeerAction.BAN || detail.result().action() == PeerAction.BAN_FOR_DISCONNECT) {
+                            if (detail.result().action() == PeerAction.BAN
+                                    || detail.result().action() == PeerAction.BAN_PERMISSIVE
+                                    || detail.result().action() == PeerAction.BAN_FOR_DISCONNECT) {
                                 long actualBanDuration = banDuration;
                                 if (detail.banDuration() > 0) {
                                     actualBanDuration = detail.banDuration();
