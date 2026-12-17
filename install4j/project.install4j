@@ -1158,7 +1158,8 @@ for (Map.Entry&lt;String, Map.Entry&lt;UpdateDescriptor, Long&gt;&gt; response :
         continue;
     }
     UpdateDescriptorEntry possibleEntry = descriptor.getPossibleUpdateEntry();
-    if (possibleEntry == null) {
+    if (possibleEntry == null || (possibleEntry.isArchive() &amp;&amp; !possibleEntry.isSingleBundle())
+            || possibleEntry.isDownloaded()) {
         continue;
     }
     String version = possibleEntry.getNewVersion();
