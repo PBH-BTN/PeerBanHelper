@@ -88,7 +88,7 @@ public final class BtnAbilityIPermissiveList extends AbstractBtnAbility {
             log.error(tlUI(Lang.BTN_ABILITY_IP_PERMISSIVE_LIST_LOAD_FAILED_FROM_CACHE), e);
             setLastStatus(false, new TranslationComponent(e.getClass().getName() + ": " + e.getMessage()));
         }
-        btnNetwork.getScheduler().scheduleWithFixedDelay(this::updateRule, ThreadLocalRandom.current().nextLong(randomInitialDelay), interval, TimeUnit.MILLISECONDS);
+        getScheduler().scheduleWithFixedDelay(this::updateRule, ThreadLocalRandom.current().nextLong(randomInitialDelay), interval, TimeUnit.MILLISECONDS);
     }
 
     private void updateRule() {
@@ -189,10 +189,5 @@ public final class BtnAbilityIPermissiveList extends AbstractBtnAbility {
                 return Map.entry(IPAddressUtil.getIPAddress(ele), preReadComment);
             }
         }
-    }
-
-    @Override
-    public void unload() {
-
     }
 }

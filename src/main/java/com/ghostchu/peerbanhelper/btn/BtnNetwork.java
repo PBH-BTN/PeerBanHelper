@@ -70,7 +70,7 @@ public final class BtnNetwork implements Reloadable {
     private TranslationComponent configResult;
     private boolean scriptExecute;
     @Getter
-    private ScheduledExecutorService scheduler = null;
+    private ScheduledExecutorService controlScheduler = null;
     @Getter
     private String configUrl;
     @Getter
@@ -166,14 +166,14 @@ public final class BtnNetwork implements Reloadable {
     }
 
     private void resetScheduler() {
-        if (scheduler != null) {
-            scheduler.shutdown();
+        if (controlScheduler != null) {
+            controlScheduler.shutdown();
         }
         if (enabled) {
-            scheduler = Executors.newScheduledThreadPool(2);
-            scheduler.scheduleWithFixedDelay(this::checkIfNeedRetryConfig, 0, RETRY_PERIOD_SECONDS, TimeUnit.SECONDS);
+            controlScheduler = Executors.newScheduledThreadPool(2);
+            controlScheduler.scheduleWithFixedDelay(this::checkIfNeedRetryConfig, 0, RETRY_PERIOD_SECONDS, TimeUnit.SECONDS);
         } else {
-            scheduler = null;
+            controlScheduler = null;
         }
     }
 
@@ -367,8 +367,8 @@ public final class BtnNetwork implements Reloadable {
     public void close() {
         log.info(tlUI(Lang.BTN_SHUTTING_DOWN));
         backgroundTaskManager.shutdown();
-        if (scheduler != null) {
-            scheduler.shutdown();
+        if (controlScheduler != null) {
+            controlScheduler.shutdown();
         }
         abilities.values().forEach(BtnAbility::unload);
         abilities.clear();
