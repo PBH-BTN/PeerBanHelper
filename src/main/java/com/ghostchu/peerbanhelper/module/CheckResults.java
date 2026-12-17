@@ -1,6 +1,7 @@
 package com.ghostchu.peerbanhelper.module;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 
 public class CheckResults extends ArrayList<CheckResult> {
@@ -8,6 +9,12 @@ public class CheckResults extends ArrayList<CheckResult> {
     public static CheckResults of(CheckResult... results) {
         CheckResults checkResults = new CheckResults();
         Collections.addAll(checkResults, results);
+        return checkResults;
+    }
+
+    public static CheckResults of(Collection<CheckResult> results) {
+        CheckResults checkResults = new CheckResults();
+        checkResults.addAll(results);
         return checkResults;
     }
 

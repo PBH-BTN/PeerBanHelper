@@ -220,18 +220,13 @@ public final class BtnNetworkOnline extends AbstractRuleFeatureModule implements
             futures.put(kvPair.getValue(), CompletableFuture.supplyAsync(() -> runExpression(kvPair.getValue(), torrent, peer, downloader, task), ruleExecuteExecutor));
         }
 
-        CheckResult finalResult = pass(StructuredData.create().add("checkScriptEndReason", "No matching scripts found"));
+        List<CheckResult> buffer = new ArrayList<>();
         for (var set : futures.entrySet()) {
             task.setComment(false, "checkScript: Waiting script to complete: " + set.getKey().name());
             CheckResult result = set.getValue().join();
-            if (result.action() == PeerAction.SKIP_ENFORCE) {
-                return result; // Early exit on SKIP action
-            } else if (result.action() == PeerAction.BAN) {
-                finalResult = result;
-            }
+            buffer.add(result);
         }
-
-        return finalResult;
+        return CheckResults.of(buffer).worstest();
     }
 
     public @NotNull CheckResult runExpression(CompiledScript script, @NotNull Torrent torrent, @NotNull Peer peer, @NotNull Downloader downloader, PipelineTask<?> task) {
