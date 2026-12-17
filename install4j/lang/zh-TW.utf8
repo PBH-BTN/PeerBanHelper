@@ -23,6 +23,7 @@ checkbox.registersystemservice=輸入服務註冊代碼並將其註冊為系統�
 checkbox.registersystemservice.help=<html>[進階使用者功能]註冊為系統服務將會帶來許多副作用，只有在查閱文件或請求技術支援之後，才能獲得服務註冊代碼，並以系統服務方式安裝PeerBanHelper。
 如果您對目前所在平台的系統服務執行方式並不了解，請不要勾選該複選框，並以一般方式安裝。</html>
 checkbox.registersystemservice.error=服務註冊代碼不正確，請取消勾選「註冊為系統服務」複選框
+checkbox.cleanuninstall=清理解除安裝（移除資料檔案）
 
 systemservice.note=將 PeerBanHelper 安裝為系統服務時，Windows 系統下配置檔案將被儲存在 C:\Windows\System32\config\systemprofile\AppData\Local\PeerBanHelper 位置，瀏覽此位置需要您擁有管理員權限。\nPeerBanHelper 將在系統啟動時自動啟動。
 
