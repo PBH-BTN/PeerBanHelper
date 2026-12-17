@@ -90,7 +90,7 @@ class ScriptEngineManager(
                 2 -> {
                     return CheckResult(
                         javaClass,
-                        PeerAction.SKIP,
+                        PeerAction.SKIP_ENFORCE,
                         banDuration,
                         TranslationComponent(Lang.USER_SCRIPT_RULE),
                         TranslationComponent(Lang.USER_SCRIPT_RUN_RESULT, script.name(), returns.toString()),
@@ -119,7 +119,7 @@ class ScriptEngineManager(
                 return OK_CHECK_RESULT
             } else if (returns.startsWith("@")) {
                 return CheckResult(
-                    javaClass, PeerAction.SKIP, banDuration,
+                    javaClass, PeerAction.SKIP_ENFORCE, banDuration,
                     TranslationComponent(Lang.USER_SCRIPT_RULE),
                     TranslationComponent(returns.substring(1)), StructuredData.create().add("script", script.name())
                 )

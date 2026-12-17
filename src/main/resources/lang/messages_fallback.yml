@@ -582,3 +582,18 @@ DOWNLOADER_ARIA2NEXT_INCORRECT_PRODUCT: "[错误] 当前连接到的 Aria2 RPC �
 MODULE_PCB_RULE_PEER_ABNORMAL_COLD_START: "Peer 异常冷启动"
 MODULE_PCB_PEER_ABNORMAL_COLD_START: "Peer 报告进度为 {}，按上传量推算的进度为 {}。向此地址上传 {} 字节后，Peer 应报告至少 {} 的进度。"
 DOWNLOADER_TR_KNOWN_INCOMPATIBILITY_NEW: "由于 Transmission 使用滑动窗口计算 Peer 总计下载量，其提供值会上下浮动，且我们不知道具体统计周期。导致数据完全不准确，PeerBanHelper 可能会错误地封禁一些 Peer。因此 Transmission 的支持已停用。"
+
+
+BTN_ABILITY_IP_PERMISSIVE_LIST_TITLE: "IP 宽容列表"
+BTN_ABILITY_IP_PERMISSIVE_LIST_DESCRIPTION: "|"
+  IP 宽容列表能力允许远程服务器下发需要宽容的 IP/CIDR 地址列表。位于此列表内的连接不会被 PeerBanHelper IP 类规则封禁。  
+  
+  **规则版本:** {}  
+  **当前已加载:** {} 条规则
+BTN_ABILITY_IP_PERMISSIVE_LIST_LOADED_FROM_CACHE: "已从本地缓存加载 IP 宽容列表，规则版本: {}，共 {} 条规则"
+BTN_ABILITY_IP_PERMISSIVE_LIST_LOAD_FAILED_FROM_CACHE: "从本地缓存加载 IP 宽容列表失败，规则版本: {}，共 {} 条规则"
+BTN_ABILITY_PERMISSIVE_LIST_SYNC_SERVER: "[BTN 网络] 同步 IP 宽容列表"
+BTN_ABILITY_IP_PERMISSIVE_LIST_LOADED_FROM_REMOTE_NO_CHANGES: "IP 宽容列表当前已是最新版本，规则版本: {}，共 {} 条规则"
+BTN_ABILITY_IP_PERMISSIVE_LIST_LOADED_FROM_REMOTE: "已从远程服务器加载 IP 宽容列表，规则版本: {}，共 {} 条规则"
+BTN_ABILITY_IP_PERMISSIVELIST_RULE: "IP 宽容列表"
+BTN_ABILITY_IP_PERMISSIVELIST_HIT: "匹配宽容列表: {}"

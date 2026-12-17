@@ -338,12 +338,12 @@ public final class ExpressionRule extends AbstractRuleFeatureModule implements R
         for (CompiledScript compiledScript : scripts) {
             var f = CompletableFuture.runAsync(() -> {
                 CheckResult expressionRun = runExpression(compiledScript, torrent, peer, downloader);
-                if (expressionRun.action() == PeerAction.SKIP) {
+                if (expressionRun.action() == PeerAction.SKIP_ENFORCE) {
                     checkResult.set(expressionRun); // 提前退出
                     return;
                 }
                 if (expressionRun.action() == PeerAction.BAN) {
-                    if (checkResult.get().action() != PeerAction.SKIP) {
+                    if (checkResult.get().action() != PeerAction.SKIP_ENFORCE) {
                         checkResult.set(expressionRun);
                     }
                 }

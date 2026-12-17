@@ -580,3 +580,17 @@ DOWNLOADER_ARIA2NEXT_INCORRECT_PRODUCT: "[Error] The currently connected Aria2 R
 MODULE_PCB_RULE_PEER_ABNORMAL_COLD_START: "Peer Abnormal Cold Start"
 MODULE_PCB_PEER_ABNORMAL_COLD_START: "The peer reported {} progress. Its estimated progress based on uploads is {}. After {} bytes have been uploaded to this address, the peer must report at least {} progress."
 DOWNLOADER_TR_KNOWN_INCOMPATIBILITY_NEW: "Due to Transmission using a sliding window to calculate the total download amount of Peers, the provided values fluctuate, and we do not know the specific statistical period. This results in completely inaccurate data, and PeerBanHelper may incorrectly ban some Peers. Therefore, support for Transmission has been disabled."
+
+BTN_ABILITY_IP_PERMISSIVE_LIST_TITLE: "IP Permissive List"
+BTN_ABILITY_IP_PERMISSIVE_LIST_DESCRIPTION: "|"
+  The IP Permissive List ability allows remote servers to distribute a list of IP/CIDR addresses that should be treated permissively. Connections within this list will not be banned by PeerBanHelper IP-based rules.
+                                              
+  **Rule Version:** {}
+  **Currently Loaded:** {} rules
+BTN_ABILITY_IP_PERMISSIVE_LIST_LOADED_FROM_CACHE: "Loaded IP Permissive List from local cache, rule version: {}, {} rules in total"
+BTN_ABILITY_IP_PERMISSIVE_LIST_LOAD_FAILED_FROM_CACHE: "Failed to load IP Permissive List from local cache, rule version: {}, {} rules in total"
+BTN_ABILITY_PERMISSIVE_LIST_SYNC_SERVER: "[BTN Network] Sync IP Permissive List"
+BTN_ABILITY_IP_PERMISSIVE_LIST_LOADED_FROM_REMOTE_NO_CHANGES: "IP Permissive List is already up to date, rule version: {}, {} rules in total"
+BTN_ABILITY_IP_PERMISSIVE_LIST_LOADED_FROM_REMOTE: "Loaded IP Permissive List from remote server, rule version: {}, {} rules in total"
+BTN_ABILITY_IP_PERMISSIVELIST_RULE: "IP Permissive List"
+BTN_ABILITY_IP_PERMISSIVELIST_HIT: "Matched permissive list: {}"
