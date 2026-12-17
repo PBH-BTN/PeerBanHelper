@@ -226,7 +226,7 @@ public final class BtnNetwork implements Reloadable {
                 if (ability.has("ip_denylist")) {
                     abilities.put(BtnAbilityIPDenyList.class, new BtnAbilityIPDenyList(this, metadataDao, ability.get("ip_denylist").getAsJsonObject()));
                 }
-                if (ability.has("ip_permissive_list")) {
+                if (ability.has("ip_permissivelist")) {
                     abilities.put(BtnAbilityIPermissiveList.class, new BtnAbilityIPermissiveList(this, metadataDao, ability.get("ip_permissivelist").getAsJsonObject()));
                 }
                 if (ability.has("ip_allowlist")) {

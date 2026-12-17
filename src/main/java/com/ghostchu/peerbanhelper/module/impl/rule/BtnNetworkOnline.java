@@ -197,9 +197,9 @@ public final class BtnNetworkOnline extends AbstractRuleFeatureModule implements
         if (abilityObject == null) {
             return pass(StructuredData.create().add("checkShouldSkipPermissiveEndReason", "No BtnAbilityIPermissiveList ability found"));
         }
-        BtnAbilityIPAllowList allowList = (BtnAbilityIPAllowList) abilityObject;
+        BtnAbilityIPermissiveList permissiveList = (BtnAbilityIPermissiveList) abilityObject;
         task.setComment(false, "CheckShouldSkipPermissive: matching IP address with rules...");
-        var result = allowList.getIpMatcher().match(peer.getPeerAddress().getAddress().toCompressedString());
+        var result = permissiveList.getIpMatcher().match(peer.getPeerAddress().getAddress().toCompressedString());
         if (result.result() == MatchResultEnum.TRUE) {
             return new CheckResult(getClass(), PeerAction.SKIP_PERMISSIVE, 0,
                     new TranslationComponent(Lang.BTN_ABILITY_IP_PERMISSIVELIST_RULE, result.comment()),
