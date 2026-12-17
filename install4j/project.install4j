@@ -1064,7 +1064,6 @@ for (String value : context.getCompilerVariable("updateServers").split("[|]")) {
 if (urls.isEmpty()) {
     urls.add(context.getCompilerVariable("sys.updatesUrl"));
 }
-context.setVariable("updatesUrl", urls.iterator().next());
 return urls.toArray(new String[0]);</property>
                     </object>
                   </property>
@@ -1147,8 +1146,16 @@ for (String url : retryUrls) {
 Map.Entry&lt;String, UpdateDescriptor&gt; selected = null;
 String selectedVersion = null;
 for (Map.Entry&lt;String, UpdateDescriptor&gt; response : successful) {
-    UpdateDescriptorEntry entry = response.getValue().getEntryForCurrentMediaFileId();
-    String version = entry.getNewVersion();
+    UpdateDescriptor descriptor = response.getValue();
+    UpdateDescriptorEntry entry = descriptor.getEntryForCurrentMediaFileId();
+    if (entry == null) {
+        continue;
+    }
+    UpdateDescriptorEntry possibleEntry = descriptor.getPossibleUpdateEntry();
+    if (possibleEntry == null) {
+        continue;
+    }
+    String version = possibleEntry.getNewVersion();
     if (selected == null || UpdateChecker.isVersionGreaterThan(version, selectedVersion)) {
         selected = response;
         selectedVersion = version;
@@ -1485,7 +1492,6 @@ file.getParent() != null || (file.getName().endsWith(".app") &amp;&amp; director
         <startup>
           <screen id="168" beanClass="com.install4j.runtime.beans.screens.StartupScreen" rollbackBarrierExitCode="0">
             <actions>
-              <link id="476" targetId="474" />
               <action name="Load update servers" id="483" beanClass="com.install4j.runtime.beans.actions.control.SetVariableAction" actionElevationType="none" failureStrategy="quit">
                 <serializedBean>
                   <property name="script">
@@ -1512,7 +1518,6 @@ for (String value : context.getCompilerVariable("updateServers").split("[|]")) {
 if (urls.isEmpty()) {
     urls.add(context.getCompilerVariable("sys.updatesUrl"));
 }
-context.setVariable("updatesUrl", urls.iterator().next());
 return urls.toArray(new String[0]);</property>
                     </object>
                   </property>
