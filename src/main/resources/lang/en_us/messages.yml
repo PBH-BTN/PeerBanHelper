@@ -584,7 +584,7 @@ DOWNLOADER_TR_KNOWN_INCOMPATIBILITY_NEW: "Due to Transmission using a sliding wi
 BTN_ABILITY_IP_PERMISSIVE_LIST_TITLE: "IP Permissive List"
 BTN_ABILITY_IP_PERMISSIVE_LIST_DESCRIPTION: "|"
   The IP Permissive List ability allows remote servers to distribute a list of IP/CIDR addresses that should be treated permissively. Connections within this list will not be banned by PeerBanHelper IP-based rules.
-                                              
+                                      
   **Rule Version:** {}
   **Currently Loaded:** {} rules
 BTN_ABILITY_IP_PERMISSIVE_LIST_LOADED_FROM_CACHE: "Loaded IP Permissive List from local cache, rule version: {}, {} rules in total"

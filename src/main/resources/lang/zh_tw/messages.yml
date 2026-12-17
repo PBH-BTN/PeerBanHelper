@@ -584,7 +584,7 @@ DOWNLOADER_TR_KNOWN_INCOMPATIBILITY_NEW: "由於 Transmission 使用滑動窗口
 BTN_ABILITY_IP_PERMISSIVE_LIST_TITLE: "IP 寬容列表"
 BTN_ABILITY_IP_PERMISSIVE_LIST_DESCRIPTION: "|"
   IP 寬容列表能力允許遠端伺服器下發需要寬容的 IP/CIDR 位址列表。位於此列表內的連線不會被 PeerBanHelper IP 類規則封禁。
-                                              
+                                       
   **規則版本:** {}
   **目前已載入:** {} 條規則
 BTN_ABILITY_IP_PERMISSIVE_LIST_LOADED_FROM_CACHE: "已從本地快取載入 IP 寬容列表，規則版本: {}，共 {} 條規則"
