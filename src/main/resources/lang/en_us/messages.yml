@@ -594,3 +594,8 @@ BTN_ABILITY_IP_PERMISSIVE_LIST_LOADED_FROM_REMOTE_NO_CHANGES: "IP Permissive Lis
 BTN_ABILITY_IP_PERMISSIVE_LIST_LOADED_FROM_REMOTE: "Loaded IP Permissive List from remote server, rule version: {}, {} rules in total"
 BTN_ABILITY_IP_PERMISSIVELIST_RULE: "IP Permissive List"
 BTN_ABILITY_IP_PERMISSIVELIST_HIT: "Matched permissive list: {}"
+ALERT_BTN_VERSION_INCOMPATIABLE_TITLE: "PeerBanHelper cannot connect to the BTN network: Incompatible version"
+ALERT_BTN_VERSION_INCOMPATIABLE_DESCRIPTION: |
+  The current PeerBanHelper protocol version is incompatible with the version range required by the BTN server, so the connection has been terminated.
+  The BTN server requires {} - {}, while this PeerBanHelper's current protocol version is {}.
+  Checking for updates and upgrading PeerBanHelper may help.

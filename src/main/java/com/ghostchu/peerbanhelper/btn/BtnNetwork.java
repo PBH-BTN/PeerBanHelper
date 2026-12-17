@@ -2,6 +2,7 @@ package com.ghostchu.peerbanhelper.btn;
 
 import com.ghostchu.peerbanhelper.DownloaderServer;
 import com.ghostchu.peerbanhelper.Main;
+import com.ghostchu.peerbanhelper.alert.AlertLevel;
 import com.ghostchu.peerbanhelper.alert.AlertManager;
 import com.ghostchu.peerbanhelper.btn.ability.BtnAbility;
 import com.ghostchu.peerbanhelper.btn.ability.impl.*;
@@ -197,12 +198,18 @@ public final class BtnNetwork implements Reloadable {
                     throw new IllegalStateException(tlUI(Lang.MISSING_VERSION_PROTOCOL_FIELD));
                 }
                 int min_protocol_version = json.get("min_protocol_version").getAsInt();
+                int max_protocol_version = json.get("max_protocol_version").getAsInt();
                 if (Main.PBH_BTN_PROTOCOL_IMPL_VERSION < min_protocol_version) {
+                    alertManager.publishAlert(true, AlertLevel.WARN, "btn_incompatible_protocol_version",
+                            new TranslationComponent(Lang.ALERT_BTN_VERSION_INCOMPATIABLE_TITLE), new TranslationComponent(Lang.ALERT_BTN_VERSION_INCOMPATIABLE_DESCRIPTION,
+                                    min_protocol_version, max_protocol_version, Main.PBH_BTN_PROTOCOL_IMPL_VERSION));
                     configResult = new TranslationComponent(Lang.BTN_CONFIG_STATUS_UNSUCCESSFUL_INCOMPATIBLE_BTN_PROTOCOL_VERSION_CLIENT, Main.PBH_BTN_PROTOCOL_IMPL_VERSION, min_protocol_version);
                     throw new IllegalStateException(tlUI(configResult));
                 }
-                int max_protocol_version = json.get("max_protocol_version").getAsInt();
                 if (Main.PBH_BTN_PROTOCOL_IMPL_VERSION > max_protocol_version) {
+                    alertManager.publishAlert(true, AlertLevel.WARN, "btn_incompatible_protocol_version",
+                            new TranslationComponent(Lang.ALERT_BTN_VERSION_INCOMPATIABLE_TITLE), new TranslationComponent(Lang.ALERT_BTN_VERSION_INCOMPATIABLE_DESCRIPTION,
+                                    min_protocol_version, max_protocol_version, Main.PBH_BTN_PROTOCOL_IMPL_VERSION));
                     configResult = new TranslationComponent(Lang.BTN_CONFIG_STATUS_UNSUCCESSFUL_INCOMPATIBLE_BTN_PROTOCOL_VERSION_SERVER, Main.PBH_BTN_PROTOCOL_IMPL_VERSION, max_protocol_version);
                     throw new IllegalStateException(tlUI(Lang.BTN_INCOMPATIBLE_SERVER));
                 }

@@ -594,3 +594,8 @@ BTN_ABILITY_IP_PERMISSIVE_LIST_LOADED_FROM_REMOTE_NO_CHANGES: "IP 寬容列表�
 BTN_ABILITY_IP_PERMISSIVE_LIST_LOADED_FROM_REMOTE: "已從遠端伺服器載入 IP 寬容列表，規則版本: {}，共 {} 條規則"
 BTN_ABILITY_IP_PERMISSIVELIST_RULE: "IP 寬容列表"
 BTN_ABILITY_IP_PERMISSIVELIST_HIT: "匹配寬容列表: {}"
+ALERT_BTN_VERSION_INCOMPATIABLE_TITLE: "PeerBanHelper 無法連線到 BTN 網路：版本不相容"
+ALERT_BTN_VERSION_INCOMPATIABLE_DESCRIPTION: |
+  目前 PeerBanHelper 協定版本與 BTN 伺服器要求的版本範圍不相容，因此已中斷連線。
+  BTN 伺服器要求 {} - {}，此 PeerBanHelper 目前的協定版本為 {}。
+  檢查更新並升級 PeerBanHelper 可能有所幫助。
