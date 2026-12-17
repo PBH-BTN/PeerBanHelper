@@ -23,7 +23,7 @@ checkbox.registersystemservice=Enter service registration code and install as a 
 checkbox.registersystemservice.help=<html>[Advanced User Feature] Registering as a system service may have many side effects. Only after consulting the documentation or requesting technical support can you obtain the service registration code and install PeerBanHelper as a system service.
 If you are unfamiliar with how system services operate on your current platform, do not check this box and install in the conventional way.</html>
 checkbox.registersystemservice.error=Invalid service registration code. Please uncheck the "Register as a system service" option.
-
+checkbox.cleanuninstall=Clean Uninstall (Remove data files)
 systemservice.note=When installing PeerBanHelper as a system service on Windows, the configuration files will be stored in C:\Windows\System32\config\systemprofile\AppData\Local\PeerBanHelper. Accessing this location requires administrator privileges.\nPeerBanHelper will launch automatically at system startup.
 
 components.peerbanhelper=PeerBanHelper

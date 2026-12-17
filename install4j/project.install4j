@@ -17,7 +17,7 @@
       <variable name="startupFlagPlatformNoGUI" value="-XX:-UseBASE64Intrinsics -XX:+UseCompactObjectHeaders -XX:SoftMaxHeapSize=386M -Djdk.attach.allowAttachSelf=true -XX:MaxRAMPercentage=85.0 -XX:+UseG1GC -XX:G1PeriodicGCInterval=60000 -XX:MaxHeapFreeRatio=15 -XX:MinHeapFreeRatio=5 -Xss512k -XX:+UseStringDeduplication -XX:-ShrinkHeapInSteps -Dfile.encoding=UTF-8 -Dpbh.usePlatformConfigLocation=true -Dpbh.release=install4j --enable-native-access=ALL-UNNAMED" overrideWindows="true" valueWindows="-Dsun.net.useExclusiveBind=false -XX:OnError=&quot;scripts\win-error-handler.bat %p&quot; ${compiler:startupFlagPlatformNoGUI}" overrideMacos="true" valueMacos="-XX:OnError=&quot;scripts/macos-error-handler.sh %p&quot; ${compiler:startupFlagPlatformNoGUI}" overrideUnix="true" valueUnix="-XX:OnError=&quot;scripts/linux-error-handler.sh %p&quot; ${compiler:startupFlagPlatformNoGUI}" />
       <variable name="jvmOptionsFile" value="${LOCALAPPDATA}\PeerBanHelper\java.vmoptions" overrideWindows="true" valueWindows="${LOCALAPPDATA}\PeerBanHelper\java.vmoptions" overrideMacos="true" valueMacos="${user.home}/Library/Application Support/PeerBanHelper" overrideUnix="true" valueUnix="${user.home}/.config/PeerBanHelper" />
       <variable name="publisherName" value="PBH-BTN Community" />
-      <variable name="updateServers" value="${compiler:sys.updatesUrl}|https://github.com/PBH-BTN/PeerBanHelper/releases/latest/download/updates.xml" description="Full HTTPS URLs of trusted updates.xml files, separated by |. The first server is the default. Both updaters use this list." />
+      <variable name="updateServers" value="${compiler:sys.updatesUrl}|https://github.com/PBH-BTN/PeerBanHelper/releases/latest/download/updates.xml|https://ghproxy.net/https://github.com/PBH-BTN/PeerBanHelper/releases/latest/download/updates.xml|https://pbh-files-staging.pbh-btn.com/updates/latest/updates.xml" description="Full HTTPS URLs of trusted updates.xml files, separated by |. The first server is the default. Both updaters use this list." />
     </variables>
     <jreBundles jdkProviderId="JBR" release="25/25.0.5.1-b635.117" />
   </application>
@@ -734,6 +734,9 @@ return foundValidWebView2;</condition>
           <property name="customMacosExecutableName" type="string">${i18n:UninstallerMenuEntry(${compiler:sys.fullName})}</property>
           <property name="useCustomMacosExecutableName" type="boolean" value="true" />
         </serializedBean>
+        <variables>
+          <variable name="cleanUninstall" value="false" description="Clean uninstall, remove data files" valueClass="boolean" />
+        </variables>
         <startup>
           <screen id="23" beanClass="com.install4j.runtime.beans.screens.StartupScreen" rollbackBarrierExitCode="0">
             <actions>
@@ -829,6 +832,12 @@ return console.askYesNo(message, true);
                   </property>
                 </serializedBean>
               </formComponent>
+              <formComponent id="485" beanClass="com.install4j.runtime.beans.formcomponents.CheckboxComponent">
+                <serializedBean>
+                  <property name="checkboxText" type="string">${i18n:checkbox.cleanuninstall}</property>
+                  <property name="variableName" type="string">cleanUninstall</property>
+                </serializedBean>
+              </formComponent>
             </formComponents>
           </screen>
           <screen id="27" beanClass="com.install4j.runtime.beans.screens.UninstallationScreen" styleId="450" rollbackBarrierExitCode="0">
@@ -847,6 +856,102 @@ return console.askYesNo(message, true);
                         <string>libraries</string>
                       </object>
                     </element>
+                  </property>
+                </serializedBean>
+              </action>
+              <action id="486" beanClass="com.install4j.runtime.beans.actions.control.RunScriptAction" rollbackBarrierExitCode="0">
+                <serializedBean>
+                  <property name="script">
+                    <object class="com.install4j.api.beans.ScriptProperty">
+                      <property name="value" type="string">import java.io.IOException;
+import java.nio.file.*;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.Locale;
+import java.awt.Desktop;
+
+if (!context.getBooleanVariable("cleanUninstall")
+        || context.isUninstallForUpgrade()) {
+    return true;
+}
+
+String os = System.getProperty("os.name").toLowerCase(Locale.ROOT);
+Path dataDir;
+
+if (os.contains("win")) {
+    String localAppData = System.getenv("LOCALAPPDATA");
+    if (localAppData == null || localAppData.isBlank()) {
+        throw new IOException("LOCALAPPDATA is not available");
+    }
+    dataDir = Path.of(localAppData, "PeerBanHelper");
+} else if (os.contains("mac")) {
+    // Match the current Main.setupConfDirectory() behavior.
+    dataDir = Path.of("/Library/Application Support/PeerBanHelper");
+} else {
+    dataDir = Path.of(
+        System.getProperty("user.home"),
+        ".config",
+        "PeerBanHelper"
+    );
+}
+
+dataDir = dataDir.toAbsolutePath().normalize();
+
+// Refuse to recursively delete an unexpected path.
+if (dataDir.getParent() == null
+        || !"PeerBanHelper".equals(dataDir.getFileName().toString())) {
+    throw new IOException(
+        "Refusing to delete unexpected data directory: " + dataDir
+    );
+}
+
+if (!Files.exists(dataDir, LinkOption.NOFOLLOW_LINKS)) {
+    return true;
+}
+
+// Prefer the operating system's trash when available.
+boolean movedToTrash = false;
+try {
+    if (Desktop.isDesktopSupported()) {
+        Desktop desktop = Desktop.getDesktop();
+        if (desktop.isSupported(Desktop.Action.MOVE_TO_TRASH)) {
+            movedToTrash = desktop.moveToTrash(dataDir.toFile());
+        }
+    }
+} catch (Exception ignored) {
+    // Trash may be unavailable in headless, elevated, or unsupported environments.
+}
+
+if (movedToTrash
+        || !Files.exists(dataDir, LinkOption.NOFOLLOW_LINKS)) {
+    return true;
+}
+
+// Fall back to permanent recursive deletion.
+Files.walkFileTree(dataDir, new SimpleFileVisitor&lt;Path&gt;() {
+    @Override
+    public FileVisitResult visitFile(
+            Path file,
+            BasicFileAttributes attributes
+    ) throws IOException {
+        Files.delete(file);
+        return FileVisitResult.CONTINUE;
+    }
+
+    @Override
+    public FileVisitResult postVisitDirectory(
+            Path directory,
+            IOException error
+    ) throws IOException {
+        if (error != null) {
+            throw error;
+        }
+        Files.delete(directory);
+        return FileVisitResult.CONTINUE;
+    }
+});
+
+return true;</property>
+                    </object>
                   </property>
                 </serializedBean>
               </action>
