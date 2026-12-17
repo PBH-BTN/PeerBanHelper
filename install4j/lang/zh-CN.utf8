@@ -9,6 +9,7 @@ launcher.peerbanhelper.updater=PeerBanHelper 检查更新
 updater.server.title=选择更新服务器
 updater.server.subtitle=本次选择仅用于手动检查。自动更新会自行选择服务器。
 updater.server.label=更新服务器
+updater.server.auto=自动选择（最新版本且最快）
 updater.server.required=请选择一个更新服务器。
 updater.server.prepareFailed=无法准备下载，请检查更新信息和目标文件夹。
 updater.server.verifyFailed=更新包校验失败，请尝试其他更新服务器。

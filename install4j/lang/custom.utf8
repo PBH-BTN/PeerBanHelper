@@ -9,6 +9,7 @@ launcher.peerbanhelper.updater=PeerBanHelper Update Check
 updater.server.title=Choose an update server
 updater.server.subtitle=Your selection applies to this check only. Automatic updates choose a server independently.
 updater.server.label=Update server
+updater.server.auto=Automatic (latest version, fastest server)
 updater.server.required=Select an update server to continue.
 updater.server.prepareFailed=Could not prepare the download. Check the update information and destination folder.
 updater.server.verifyFailed=The downloaded update failed verification. Try another update server.
