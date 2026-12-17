@@ -5,6 +5,7 @@ launcher.peerbanhelper.nogui=PeerBanHelper (No GUI, Console)
 launcher.peerbanhelper.nogui.lowram=PeerBanHelper (No GUI, Console, Low RAM Mode (Uses More CPU & Disk IO))
 launcher.peerbanhelper.service=PeerBanHelper (Service)
 launcher.peerbanhelper.updater=PeerBanHelper Update Check
+launcher.peerbanhelper.config=PeerBanHelper Advanced Config Tool
 
 updater.server.title=Choose an update server
 updater.server.subtitle=Your selection applies to this check only. Automatic updates choose a server independently.
@@ -45,3 +46,59 @@ runatlogin.option.silent=Launch silently to system tray
 
 installing.edgewebview2=Installing Microsoft Edge WebView2...
 windows.x86_64.native=Windows x86_64 Native
+
+configtool.windowTitle=PeerBanHelper Advanced Config Tool
+configtool.welcome.title=Welcome to PeerBanHelper Advanced Config Tool
+configtool.welcome.info=This wizard lets you adjust advanced runtime settings for PeerBanHelper, including startup-at-login mode, regular vs. system service mode, automatic update checking, SoftMaxHeapSize memory tuning, extra JVM options, and custom data directory override.\n\nPlease close any running PeerBanHelper instance before applying changes. Restart PeerBanHelper (or the system service) afterward for the changes to take effect.
+configtool.startup.title=Startup Mode & Automatic Updates
+configtool.startup.subtitle=Configure PeerBanHelper launch mode, auto-start at login, and automatic update checking.
+configtool.mode.section=Launch Mode (unchecked for regular launch, checked for system service)
+configtool.service.alreadyRegistered=System service is already registered. You do not need to re-enter the registration code when keeping service mode.
+configtool.updates.disable=Disable automatic update checks (create disable-checking-updates.txt)
+configtool.jvm.title=JVM Options & Data Directory
+configtool.jvm.subtitle=Configure SoftMaxHeapSize, data directory override, and additional JVM startup options.
+configtool.jvm.softmax.label=SoftMaxHeapSize (leave blank for default 386M)
+configtool.jvm.softmax.help=<html>Sets JVM <code>-XX:SoftMaxHeapSize</code> target heap size (e.g. <code>512M</code>, <code>1G</code>, <code>2048M</code>). Must be at least <code>386M</code>.<br>Leave blank to use the built-in default (<code>386M</code>).</html>
+configtool.jvm.softmax.invalidFormat=Invalid SoftMaxHeapSize format. Enter a positive integer with a unit suffix (e.g. 512M, 1G, 2048M), or leave blank for the default.
+configtool.jvm.softmax.tooSmall=SoftMaxHeapSize cannot be smaller than 386M.
+configtool.jvm.softmax.tooLarge=SoftMaxHeapSize exceeds the allowed maximum heap size (approx. {0} MiB). Lower this value or set a larger -Xmx in extra JVM options.
+configtool.jvm.datadir.label=Data directory override (leave blank for platform default)
+configtool.jvm.datadir.help=<html>Overrides the PeerBanHelper data directory via <code>-Dpbh.datadir</code>. Leave blank or clear to restore the platform default behavior.<br>Note: Existing files in the previous directory are not moved automatically.</html>
+configtool.jvm.datadir.clear=Clear and restore platform default directory
+configtool.jvm.datadir.invalid=The specified data directory path is invalid.
+configtool.jvm.datadir.isFile=The specified data directory path points to an existing file. Please select a folder path.
+configtool.jvm.datadir.parentMissing=The drive or parent directory for the specified data directory does not exist.
+configtool.jvm.extra.label=Extra JVM options (one per line)
+configtool.jvm.extra.help=<html>Additional JVM arguments written to your user <code>java.vmoptions</code> file, one per line (e.g. <code>-Xmx2G</code>, <code>-Dfoo=bar</code>). Lines starting with <code>#</code> are kept as comments.<br>Do not duplicate <code>-XX:SoftMaxHeapSize=</code> or <code>-Dpbh.datadir=</code> here.</html>
+configtool.jvm.extra.invalidLine=Invalid line in extra JVM options (each option must start with "-" and cannot use -include-options):\n{0}
+configtool.jvm.extra.duplicateSoftMax=Do not put -XX:SoftMaxHeapSize= in extra JVM options; use the SoftMaxHeapSize field above instead.
+configtool.jvm.extra.duplicateDataDir=Do not put -Dpbh.datadir= in extra JVM options; use the data directory override field above instead.
+configtool.apply.title=Applying Configuration
+configtool.apply.subtitle=Please wait while PeerBanHelper advanced configuration is being applied...
+configtool.apply.preparing=Preparing to apply configuration...
+configtool.apply.step.startup=Updating startup-at-login configuration...
+configtool.apply.step.service=Updating system service configuration...
+configtool.apply.step.updates=Updating automatic update settings...
+configtool.apply.step.vmoptions=Writing JVM options and data directory configuration...
+configtool.apply.error.serviceInstall=Failed to install the system service. Make sure administrator privileges were granted and try again.
+configtool.apply.error.serviceUninstall=Failed to uninstall the system service. Make sure the service is not locked and administrator privileges were granted.
+configtool.apply.error.updates=Failed to update disable-checking-updates.txt. Check write permissions for the installation directory.
+configtool.apply.error.vmoptions=Failed to write user java.vmoptions. Check directory permissions.
+configtool.apply.error.serviceVmoptions=Failed to sync Windows system service java.vmoptions. Make sure administrator privileges were granted.
+configtool.finish.title=Configuration Complete
+configtool.finish.info=PeerBanHelper advanced configuration has been applied. Please restart PeerBanHelper (or the system service) for all changes to take effect.
+configtool.summary.mode.normal=Regular launch
+configtool.summary.mode.service=System service
+configtool.summary.startup.managedByService=Managed by system service
+configtool.summary.updates.enabled=Enabled
+configtool.summary.updates.disabled=Disabled
+configtool.summary.softmax.default=Default (386M)
+configtool.summary.datadir.default=Platform default
+configtool.summary.line.mode=Launch mode: {0}
+configtool.summary.line.startup=Start at login: {0}
+configtool.summary.line.updates=Automatic updates: {0}
+configtool.summary.line.softmax=SoftMaxHeapSize: {0}
+configtool.summary.line.datadir=Data directory: {0}
+configtool.summary.line.extra=Extra JVM option lines: {0}
+configtool.summary.line.vmoptionsFile=User vmoptions file: {0}
+configtool.summary.line.serviceVmoptionsFile=Service synced vmoptions file: {0}
