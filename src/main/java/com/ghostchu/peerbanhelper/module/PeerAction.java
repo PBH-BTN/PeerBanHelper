@@ -27,13 +27,13 @@ public enum PeerAction {
         this.excludeFromDisplay = excludeFromDisplay;
     }
 
-    public static PeerAction fromValue(int value) {
-        for (PeerAction action : PeerAction.values()) {
-            if (action.priority == value) {
-                return action;
-            }
-        }
-        throw new IllegalArgumentException("Unknown PeerAction value: " + value);
-    }
+//    public static PeerAction fromValue(int value) {
+//        for (PeerAction action : PeerAction.values()) {
+//            if (action.priority == value) {
+//                return action;
+//            }
+//        }
+//        throw new IllegalArgumentException("Unknown PeerAction value: " + value);
+//    }
 
 }
