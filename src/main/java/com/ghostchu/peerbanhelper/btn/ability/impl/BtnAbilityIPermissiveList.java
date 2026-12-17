@@ -114,8 +114,8 @@ public final class BtnAbilityIPermissiveList extends AbstractBtnAbility {
                     this.ipMatcher.setData("BTN Permissive List (Remote)", List.of(associativeTries));
                     Main.getEventBus().post(new BtnRuleUpdateEvent());
                     ruleVersion = response.header("X-BTN-ContentVersion", "unknown");
-                    metadataDao.set("btn.ability.ip_permissivelist.cache.version", ruleVersion);
                     metadataDao.set("btn.ability.ip_permissivelist.cache.value", responseBody);
+                    metadataDao.set("btn.ability.ip_permissivelist.cache.version", ruleVersion);
                     log.info(tlUI(Lang.BTN_ABILITY_IP_PERMISSIVE_LIST_LOADED_FROM_REMOTE, ruleVersion, loaded));
                     setLastStatus(true, new TranslationComponent(Lang.BTN_ABILITY_IP_PERMISSIVE_LIST_LOADED_FROM_REMOTE, ruleVersion, loaded));
                     btnNetwork.getModuleMatchCache().invalidateAll();
