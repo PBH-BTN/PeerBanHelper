@@ -5,6 +5,7 @@ launcher.peerbanhelper.nogui=PeerBanHelper (No GUI, Console)
 launcher.peerbanhelper.nogui.lowram=PeerBanHelper (No GUI, Console, Low RAM Mode (Uses More CPU & Disk IO))
 launcher.peerbanhelper.service=PeerBanHelper (Service)
 launcher.peerbanhelper.updater=PeerBanHelper Update Check
+launcher.peerbanhelper.config=PeerBanHelper Advanced Config Tool
 
 updater.server.title=Choose an update server
 updater.server.subtitle=Your selection applies to this check only. Automatic updates choose a server independently.
@@ -52,3 +53,77 @@ components.linux.x86_64.native=Linux x86_64 Native
 components.linux.aarch64.native=Linux aarch64 Native
 
 unsupported-os=Sorry, the operating system you are currently using is not supported. The installation program cannot proceed.
+
+configtool.windowTitle=PeerBanHelper Advanced Config Tool
+configtool.welcome.title=Welcome to PeerBanHelper Advanced Config Tool
+configtool.welcome.info=This wizard lets you adjust advanced runtime settings for PeerBanHelper, including startup-at-login mode, regular vs. system service mode, automatic update checking, maximum RAM percentage (MaxRAMPercentage), extra JVM options, and custom data directory override.\n\nPlease close any running PeerBanHelper instance before applying changes. Restart PeerBanHelper (or the system service) afterward for the changes to take effect.
+configtool.startup.title=Startup Mode & Automatic Updates
+configtool.startup.subtitle=Configure PeerBanHelper launch mode, auto-start at login, and automatic update checking.
+configtool.mode.section=Launch Mode (unchecked for regular launch, checked for system service)
+configtool.service.alreadyRegistered=System service is already registered. You do not need to re-enter the registration code when keeping service mode.
+configtool.updates.disable=Disable automatic update checks (create disable-checking-updates.txt)
+configtool.jvm.title=JVM Options & Data Directory
+configtool.jvm.subtitle=Configure MaxRAMPercentage, data directory override, and additional JVM startup options.
+configtool.jvm.readFailed.banner=Failed to read the following existing JVM configuration file(s). To protect your existing settings, overwriting affected file(s) has been disabled. Please check file permissions or encoding and try again:\n{0}
+configtool.jvm.readFailed.entry=- {0} ({1})
+configtool.jvm.maxram.enable=Override maximum heap RAM percentage (MaxRAMPercentage)
+configtool.jvm.maxram.label=Maximum heap RAM percentage (10% - 95%)
+configtool.jvm.maxram.help=<html>When checked, enables the slider below to set G1GC maximum heap percentage via <code>-XX:MaxRAMPercentage</code> (10% - 95%, built-in default is <code>85%</code>).<br>When unchecked, the slider is ignored and no <code>-XX:MaxRAMPercentage</code> line is written (falls back to built-in <code>85%</code> or extra JVM options).</html>
+configtool.jvm.maxram.current=Current: {0}%
+configtool.jvm.maxram.currentWithMem=Current: {0}% (approx. {1} GiB / {2} GiB physical RAM)
+configtool.jvm.maxram.outOfRange=MaxRAMPercentage must be between 10% and 95%.
+configtool.jvm.maxram.heapTooSmall=The effective maximum heap size (approx. {0} MiB) is too small. At least 128 MiB is required to run PeerBanHelper.
+configtool.jvm.datadir.label=Data directory override (leave blank for platform default)
+configtool.jvm.datadir.help=<html>Overrides the PeerBanHelper data directory via <code>-Dpbh.datadir</code>. Leave blank or clear to restore the platform default behavior.<br>Note: Existing files in the previous directory are not moved automatically.</html>
+configtool.jvm.datadir.clear=Clear and restore platform default directory
+configtool.jvm.datadir.invalid=The specified data directory path is invalid.
+configtool.jvm.datadir.isFile=The specified data directory path points to an existing file. Please select a folder path.
+configtool.jvm.datadir.parentMissing=The drive or parent directory for the specified data directory does not exist.
+configtool.jvm.extra.label=Extra JVM options (one per line)
+configtool.jvm.extra.help=<html>Additional JVM arguments written to your user <code>java.vmoptions</code> file, one per line (e.g. <code>-Xmx2G</code>, <code>-Dfoo=bar</code>). Lines starting with <code>#</code> are kept as comments.<br>Do not duplicate <code>-XX:MaxRAMPercentage=</code> or <code>-Dpbh.datadir=</code> here.</html>
+configtool.jvm.extra.invalidLine=Invalid line in extra JVM options (each option must start with "-" and new -include-options directives cannot be added):\n{0}
+configtool.jvm.extra.duplicateMaxRamPct=Do not put -XX:MaxRAMPercentage= in extra JVM options; use the MaxRAMPercentage slider above instead.
+configtool.jvm.extra.duplicateDataDir=Do not put -Dpbh.datadir= in extra JVM options; use the data directory override field above instead.
+configtool.jvm.extra.invalidHeapSize=Invalid heap size option syntax. Use bytes or K/M/G/T suffix (e.g. -Xmx2G, -Xmx536870912, -XX:MaxHeapSize=512M):\n{0}
+configtool.jvm.extra.unsupportedMaxHeap=This max-heap override option is not supported by validation. Use the MaxRAMPercentage slider or -Xmx / -XX:MaxHeapSize= instead:\n{0}
+configtool.jvm.extra.softMaxExceedsMaxHeap=The -XX:SoftMaxHeapSize value (approx. {0} MiB) in extra JVM options exceeds the effective maximum heap size (approx. {1} MiB), which prevents the JVM from starting.
+configtool.jvm.syncService.label=Sync JVM and data directory settings to the Windows system service vmoptions file
+configtool.jvm.syncService.help=<html>The Windows system service runs as LocalSystem and reads <code>%SystemRoot%\System32\config\systemprofile\AppData\Local\PeerBanHelper\java.vmoptions</code>.<br>Check this box to sync the settings above into that file.</html>
+configtool.jvm.syncService.diffWarning=Note: The existing Windows service vmoptions file differs from your user configuration, so syncing is unchecked by default to protect the service settings. Check the box above if you want to overwrite it.
+configtool.apply.title=Applying Configuration
+configtool.apply.subtitle=Please wait while PeerBanHelper advanced configuration is being applied...
+configtool.apply.preparing=Preparing to apply configuration...
+configtool.apply.step.startup=Updating startup-at-login configuration...
+configtool.apply.step.service=Updating system service configuration...
+configtool.apply.step.updates=Updating automatic update settings...
+configtool.apply.step.vmoptions=Writing JVM options and data directory configuration...
+configtool.apply.error.startupRemove=Failed to remove existing startup-at-login entry. Check permissions or inspect system startup items manually.
+configtool.apply.error.startupAdd=Failed to add startup-at-login entry. Make sure required permissions were granted.
+configtool.apply.error.serviceInstall=Failed to install the system service. Make sure administrator privileges were granted and try again.
+configtool.apply.error.serviceUninstall=Failed to uninstall the system service. Make sure the service is not locked and administrator privileges were granted.
+configtool.apply.error.updates=Failed to update disable-checking-updates.txt. Check write permissions for the installation directory.
+configtool.apply.error.vmoptions=Failed to write user java.vmoptions (previous file preserved). Check directory permissions and disk space.
+configtool.apply.error.serviceVmoptions=Failed to sync Windows system service java.vmoptions (previous file preserved). Check administrator privileges and disk space.
+configtool.finish.title=Configuration Complete
+configtool.finish.info=PeerBanHelper advanced configuration has been applied. Please restart PeerBanHelper (or the system service) for all changes to take effect.
+configtool.finish.partialTitle=Configuration Partially Applied
+configtool.finish.partialInfo=Some settings could not be applied or were skipped because existing files could not be read. Review the status of each item below and retry after resolving any issues.
+configtool.summary.mode.normal=Regular launch
+configtool.summary.mode.service=System service
+configtool.summary.startup.managedByService=Managed by system service
+configtool.summary.updates.enabled=Enabled
+configtool.summary.updates.disabled=Disabled
+configtool.summary.maxram.default=Not overridden (default 85% or extra options)
+configtool.summary.datadir.default=Platform default
+configtool.summary.status.failed=[NOT APPLIED / FAILED]
+configtool.summary.status.unchanged=[Unchanged]
+configtool.summary.status.readFailed=[NOT APPLIED / Read failed, existing file preserved]
+configtool.summary.status.skippedDiff=[Not synced / Differs from user config, service file preserved]
+configtool.summary.line.mode=Launch mode: {0}
+configtool.summary.line.startup=Start at login: {0}
+configtool.summary.line.updates=Automatic updates: {0}
+configtool.summary.line.maxram=MaxRAMPercentage: {0}
+configtool.summary.line.datadir=Data directory: {0}
+configtool.summary.line.extra=Extra JVM option lines: {0}
+configtool.summary.line.vmoptionsFile=User vmoptions file: {0}
+configtool.summary.line.serviceVmoptionsFile=Service synced vmoptions file: {0}
