@@ -503,7 +503,7 @@ if (!context.isUnattended()) {
         }
     } else {
         // install4j maps closing its option dialog to the last button.
-        FutureTask&lt;Integer&gt; prompt = new FutureTask&lt;&gt;(() -> JOptionPane.showOptionDialog(
+        FutureTask&lt;Integer&gt; prompt = new FutureTask&lt;&gt;(() -&gt; JOptionPane.showOptionDialog(
             UiUtil.getParentWindow(), message, context.getApplicationName(),
             JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[0]));
         if (SwingUtilities.isEventDispatchThread()) {
@@ -1419,7 +1419,7 @@ return Files.isDirectory(storageDir);</property>
                       </property>
                     </serializedBean>
                   </action>
-                  <action id="156" beanClass="com.install4j.runtime.beans.actions.net.DownloadFileAction" failureStrategy="continue">
+                  <action id="156" beanClass="com.install4j.runtime.beans.actions.net.DownloadFileAction">
                     <serializedBean>
                       <property name="dontAskForRetry" type="boolean" value="true" />
                       <property name="retryIfInterrupted" type="boolean" value="false" />
@@ -2805,7 +2805,7 @@ return true;</property>
           </group>
         </screens>
       </application>
-      <application name="PeerBanHelper Advanced Config Tool" id="501" beanClass="com.install4j.runtime.beans.applications.CustomApplication" automaticLauncherIntegration="true" launchMode="startupAsync" launchInNewProcess="true" launchSchedule="always" allLaunchers="false">
+      <application name="PeerBanHelper Advanced Config Tool" id="501" beanClass="com.install4j.runtime.beans.applications.CustomApplication" automaticLauncherIntegration="true" launchMode="startupSync" launchInNewProcess="false" launchSchedule="always" allLaunchers="false">
         <serializedBean>
           <property name="customIconImageFiles">
             <add>
@@ -2815,9 +2815,8 @@ return true;</property>
             </add>
           </property>
           <property name="executableName" type="string">configtool</property>
-          <property name="singleInstance" type="boolean" value="true" />
           <property name="useCustomIcon" type="boolean" value="true" />
-          <property name="windowTitle" type="string">${i18n:configtool.windowTitle}</property>
+          <property name="windowTitle" type="string">${i18n:configtool.welcome.title}</property>
         </serializedBean>
         <launcherIds>
           <launcher id="500" />
@@ -2827,32 +2826,32 @@ return true;</property>
           <variable name="initialRunAtLogin" value="no" valueClass="string" />
           <variable name="registerSystemService" value="false" valueClass="boolean" />
           <variable name="initialRegisterSystemService" value="false" valueClass="boolean" />
-          <variable name="registerServicePassword" value="" valueClass="string" />
+          <variable name="registerServicePassword" valueClass="string" />
           <variable name="disableAutoUpdates" value="false" valueClass="boolean" />
           <variable name="initialDisableAutoUpdates" value="false" valueClass="boolean" />
           <variable name="overrideMaxRamPercentage" value="false" valueClass="boolean" />
           <variable name="initialOverrideMaxRamPercentage" value="false" valueClass="boolean" />
           <variable name="maxRamPercentage" value="85" valueClass="integer" />
-          <variable name="customDataDir" value="" valueClass="string" />
-          <variable name="extraJvmOptions" value="" valueClass="string" />
+          <variable name="customDataDir" valueClass="string" />
+          <variable name="extraJvmOptions" valueClass="string" />
           <variable name="initialMaxRamPercentage" value="85" valueClass="integer" />
           <variable name="startupSettingsChanged" value="false" valueClass="boolean" />
-          <variable name="initialCustomDataDir" value="" valueClass="string" />
-          <variable name="initialExtraJvmOptions" value="" valueClass="string" />
-          <variable name="initialIncludeOptionsLines" value="" valueClass="string" />
-          <variable name="userJvmOptionsPath" value="" valueClass="string" />
-          <variable name="serviceJvmOptionsPath" value="" valueClass="string" />
+          <variable name="initialCustomDataDir" valueClass="string" />
+          <variable name="initialExtraJvmOptions" valueClass="string" />
+          <variable name="initialIncludeOptionsLines" valueClass="string" />
+          <variable name="userJvmOptionsPath" valueClass="string" />
+          <variable name="serviceJvmOptionsPath" valueClass="string" />
           <variable name="userVmOptionsExists" value="false" valueClass="boolean" />
           <variable name="userVmOptionsReadFailed" value="false" valueClass="boolean" />
-          <variable name="userVmOptionsReadError" value="" valueClass="string" />
+          <variable name="userVmOptionsReadError" valueClass="string" />
           <variable name="serviceVmOptionsExists" value="false" valueClass="boolean" />
           <variable name="serviceVmOptionsReadFailed" value="false" valueClass="boolean" />
-          <variable name="serviceVmOptionsReadError" value="" valueClass="string" />
+          <variable name="serviceVmOptionsReadError" valueClass="string" />
           <variable name="serviceVmOptionsDiffersFromUser" value="false" valueClass="boolean" />
           <variable name="syncServiceVmOptions" value="true" valueClass="boolean" />
-          <variable name="vmOptionsReadWarningText" value="" valueClass="string" />
+          <variable name="vmOptionsReadWarningText" valueClass="string" />
           <variable name="jvmSettingsChanged" value="false" valueClass="boolean" />
-          <variable name="vmOptionsContent" value="" valueClass="string" />
+          <variable name="vmOptionsContent" valueClass="string" />
           <variable name="targetRunAtLogin" value="no" valueClass="string" />
           <variable name="targetRegisterSystemService" value="false" valueClass="boolean" />
           <variable name="applyStartupUserRemoveOk" value="true" valueClass="boolean" />
@@ -2865,9 +2864,9 @@ return true;</property>
           <variable name="applyUpdatesStatus" value="ok" valueClass="string" />
           <variable name="applyUserVmStatus" value="unchanged" valueClass="string" />
           <variable name="applyServiceVmStatus" value="na" valueClass="string" />
-          <variable name="finishTitle" value="" valueClass="string" />
-          <variable name="finishInfo" value="" valueClass="string" />
-          <variable name="configSummary" value="" valueClass="string" />
+          <variable name="finishTitle" valueClass="string" />
+          <variable name="finishInfo" valueClass="string" />
+          <variable name="configSummary" valueClass="string" />
         </variables>
         <startup>
           <screen id="502" beanClass="com.install4j.runtime.beans.screens.StartupScreen" rollbackBarrierExitCode="0">
