@@ -13,9 +13,9 @@
     <variables>
       <variable name="jarPath" value="../build/libs/PeerBanHelper.jar" />
       <variable name="librariesPath" value="../build/libraries" />
-      <variable name="startupFlagPlatform" value="-XX:-UseBASE64Intrinsics -XX:+UseCompactObjectHeaders -XX:SoftMaxHeapSize=386M -Djdk.attach.allowAttachSelf=true -XX:MaxRAMPercentage=85.0 -XX:+UseG1GC -XX:G1PeriodicGCInterval=60000 -XX:MaxHeapFreeRatio=15 -XX:MinHeapFreeRatio=5 -Xss512k -XX:+UseStringDeduplication -XX:-ShrinkHeapInSteps -Dfile.encoding=UTF-8 -Dpbh.usePlatformConfigLocation=true -Dpbh.release=install4j --enable-native-access=ALL-UNNAMED --add-opens=java.desktop/java.awt=ALL-UNNAMED --add-opens=java.desktop/sun.awt.windows=ALL-UNNAMED --add-opens=java.desktop/sun.lwawt=ALL-UNNAMED --add-opens=java.desktop/sun.lwawt.macosx=ALL-UNNAMED --add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED" overrideWindows="true" valueWindows="--enable-native-access=ALL-UNNAMED --add-opens=java.desktop/java.awt=ALL-UNNAMED --add-opens=java.desktop/sun.awt.windows=ALL-UNNAMED -Dsun.net.useExclusiveBind=false -XX:OnError=&quot;scripts\win-error-handler.bat %p&quot; ${compiler:startupFlagPlatform}" overrideMacos="true" valueMacos="--enable-native-access=ALL-UNNAMED --add-opens=java.desktop/java.awt=ALL-UNNAMED --add-opens=java.desktop/sun.lwawt=ALL-UNNAMED --add-opens=java.desktop/sun.lwawt.macosx=ALL-UNNAMED -XX:OnError=&quot;scripts/macos-error-handler.sh %p&quot; ${compiler:startupFlagPlatform}" overrideUnix="true" valueUnix="--enable-native-access=ALL-UNNAMED --add-opens=java.desktop/java.awt=ALL-UNNAMED --add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED -XX:OnError=&quot;scripts/linux-error-handler.sh %p&quot; ${compiler:startupFlagPlatform}" />
-      <variable name="startupFlagPlatformNoGUI" value="-XX:-UseBASE64Intrinsics -XX:+UseCompactObjectHeaders -XX:SoftMaxHeapSize=386M -Djdk.attach.allowAttachSelf=true -XX:MaxRAMPercentage=85.0 -XX:+UseG1GC -XX:G1PeriodicGCInterval=60000 -XX:MaxHeapFreeRatio=15 -XX:MinHeapFreeRatio=5 -Xss512k -XX:+UseStringDeduplication -XX:-ShrinkHeapInSteps -Dfile.encoding=UTF-8 -Dpbh.usePlatformConfigLocation=true -Dpbh.release=install4j --enable-native-access=ALL-UNNAMED" overrideWindows="true" valueWindows="-Dsun.net.useExclusiveBind=false -XX:OnError=&quot;scripts\win-error-handler.bat %p&quot; ${compiler:startupFlagPlatformNoGUI}" overrideMacos="true" valueMacos="-XX:OnError=&quot;scripts/macos-error-handler.sh %p&quot; ${compiler:startupFlagPlatformNoGUI}" overrideUnix="true" valueUnix="-XX:OnError=&quot;scripts/linux-error-handler.sh %p&quot; ${compiler:startupFlagPlatformNoGUI}" />
-      <variable name="jvmOptionsFile" value="${LOCALAPPDATA}\PeerBanHelper\java.vmoptions" overrideWindows="true" valueWindows="${LOCALAPPDATA}\PeerBanHelper\java.vmoptions" overrideMacos="true" valueMacos="${user.home}/Library/Application Support/PeerBanHelper" overrideUnix="true" valueUnix="${user.home}/.config/PeerBanHelper" />
+      <variable name="startupFlagPlatform" value="-XX:-UseBASE64Intrinsics -XX:+UseCompactObjectHeaders -Djdk.attach.allowAttachSelf=true -XX:MaxRAMPercentage=85.0 -XX:+UseG1GC -XX:G1PeriodicGCInterval=60000 -XX:MaxHeapFreeRatio=15 -XX:MinHeapFreeRatio=5 -Xss512k -XX:+UseStringDeduplication -XX:-ShrinkHeapInSteps -Dfile.encoding=UTF-8 -Dpbh.usePlatformConfigLocation=true -Dpbh.release=install4j --enable-native-access=ALL-UNNAMED --add-opens=java.desktop/java.awt=ALL-UNNAMED --add-opens=java.desktop/sun.awt.windows=ALL-UNNAMED --add-opens=java.desktop/sun.lwawt=ALL-UNNAMED --add-opens=java.desktop/sun.lwawt.macosx=ALL-UNNAMED --add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED" overrideWindows="true" valueWindows="--enable-native-access=ALL-UNNAMED --add-opens=java.desktop/java.awt=ALL-UNNAMED --add-opens=java.desktop/sun.awt.windows=ALL-UNNAMED -Dsun.net.useExclusiveBind=false -XX:OnError=&quot;scripts\win-error-handler.bat %p&quot; ${compiler:startupFlagPlatform}" overrideMacos="true" valueMacos="--enable-native-access=ALL-UNNAMED --add-opens=java.desktop/java.awt=ALL-UNNAMED --add-opens=java.desktop/sun.lwawt=ALL-UNNAMED --add-opens=java.desktop/sun.lwawt.macosx=ALL-UNNAMED -XX:OnError=&quot;scripts/macos-error-handler.sh %p&quot; ${compiler:startupFlagPlatform}" overrideUnix="true" valueUnix="--enable-native-access=ALL-UNNAMED --add-opens=java.desktop/java.awt=ALL-UNNAMED --add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED -XX:OnError=&quot;scripts/linux-error-handler.sh %p&quot; ${compiler:startupFlagPlatform}" />
+      <variable name="startupFlagPlatformNoGUI" value="-XX:-UseBASE64Intrinsics -XX:+UseCompactObjectHeaders -Djdk.attach.allowAttachSelf=true -XX:MaxRAMPercentage=85.0 -XX:+UseG1GC -XX:G1PeriodicGCInterval=60000 -XX:MaxHeapFreeRatio=15 -XX:MinHeapFreeRatio=5 -Xss512k -XX:+UseStringDeduplication -XX:-ShrinkHeapInSteps -Dfile.encoding=UTF-8 -Dpbh.usePlatformConfigLocation=true -Dpbh.release=install4j --enable-native-access=ALL-UNNAMED" overrideWindows="true" valueWindows="-Dsun.net.useExclusiveBind=false -XX:OnError=&quot;scripts\win-error-handler.bat %p&quot; ${compiler:startupFlagPlatformNoGUI}" overrideMacos="true" valueMacos="-XX:OnError=&quot;scripts/macos-error-handler.sh %p&quot; ${compiler:startupFlagPlatformNoGUI}" overrideUnix="true" valueUnix="-XX:OnError=&quot;scripts/linux-error-handler.sh %p&quot; ${compiler:startupFlagPlatformNoGUI}" />
+      <variable name="jvmOptionsFile" value="${LOCALAPPDATA}\PeerBanHelper\java.vmoptions" overrideWindows="true" valueWindows="${LOCALAPPDATA}\PeerBanHelper\java.vmoptions" overrideMacos="true" valueMacos="${HOME}/Library/Application Support/PeerBanHelper/java.vmoptions" overrideUnix="true" valueUnix="${HOME}/.config/PeerBanHelper/java.vmoptions" />
       <variable name="publisherName" value="PBH-BTN Community" />
       <variable name="serviceRegistrationKey" value="iknowwhatiamdoing" />
     </variables>
@@ -1906,17 +1906,47 @@ return true;</property>
         </launcherIds>
         <variables>
           <variable name="runAtLogin" value="no" valueClass="string" />
+          <variable name="initialRunAtLogin" value="no" valueClass="string" />
           <variable name="registerSystemService" value="false" valueClass="boolean" />
           <variable name="initialRegisterSystemService" value="false" valueClass="boolean" />
           <variable name="registerServicePassword" value="" valueClass="string" />
           <variable name="disableAutoUpdates" value="false" valueClass="boolean" />
-          <variable name="softMaxHeapSize" value="" valueClass="string" />
+          <variable name="initialDisableAutoUpdates" value="false" valueClass="boolean" />
+          <variable name="maxRamPercentage" value="85" valueClass="integer" />
           <variable name="customDataDir" value="" valueClass="string" />
           <variable name="extraJvmOptions" value="" valueClass="string" />
+          <variable name="initialMaxRamPercentage" value="85" valueClass="integer" />
+          <variable name="initialMaxRamPctPresent" value="false" valueClass="boolean" />
+          <variable name="initialCustomDataDir" value="" valueClass="string" />
+          <variable name="initialExtraJvmOptions" value="" valueClass="string" />
+          <variable name="initialIncludeOptionsLines" value="" valueClass="string" />
           <variable name="userJvmOptionsPath" value="" valueClass="string" />
           <variable name="serviceJvmOptionsPath" value="" valueClass="string" />
-          <variable name="vmOptionsLoadedFromUser" value="false" valueClass="boolean" />
+          <variable name="userVmOptionsExists" value="false" valueClass="boolean" />
+          <variable name="userVmOptionsReadFailed" value="false" valueClass="boolean" />
+          <variable name="userVmOptionsReadError" value="" valueClass="string" />
+          <variable name="serviceVmOptionsExists" value="false" valueClass="boolean" />
+          <variable name="serviceVmOptionsReadFailed" value="false" valueClass="boolean" />
+          <variable name="serviceVmOptionsReadError" value="" valueClass="string" />
+          <variable name="serviceVmOptionsDiffersFromUser" value="false" valueClass="boolean" />
+          <variable name="syncServiceVmOptions" value="true" valueClass="boolean" />
+          <variable name="vmOptionsReadWarningText" value="" valueClass="string" />
+          <variable name="jvmSettingsChanged" value="false" valueClass="boolean" />
           <variable name="vmOptionsContent" value="" valueClass="string" />
+          <variable name="targetRunAtLogin" value="no" valueClass="string" />
+          <variable name="targetRegisterSystemService" value="false" valueClass="boolean" />
+          <variable name="applyStartupUserRemoveOk" value="true" valueClass="boolean" />
+          <variable name="applyStartupSystemRemoveOk" value="true" valueClass="boolean" />
+          <variable name="applyStartupAddOk" value="true" valueClass="boolean" />
+          <variable name="applyServiceUninstallOk" value="true" valueClass="boolean" />
+          <variable name="applyServiceInstallOk" value="true" valueClass="boolean" />
+          <variable name="applyStartupStatus" value="ok" valueClass="string" />
+          <variable name="applyServiceStatus" value="unchanged" valueClass="string" />
+          <variable name="applyUpdatesStatus" value="ok" valueClass="string" />
+          <variable name="applyUserVmStatus" value="unchanged" valueClass="string" />
+          <variable name="applyServiceVmStatus" value="na" valueClass="string" />
+          <variable name="finishTitle" value="" valueClass="string" />
+          <variable name="finishInfo" value="" valueClass="string" />
           <variable name="configSummary" value="" valueClass="string" />
         </variables>
         <startup>
@@ -1940,12 +1970,15 @@ return true;</property>
 import com.install4j.api.context.LauncherSetup;
 import com.install4j.api.windows.service.WinServices;
 import java.io.File;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 // 1. Detect system service status
 boolean serviceInstalled = false;
@@ -2022,11 +2055,15 @@ try {
     }
 } catch (Exception ignored) {
 }
-context.setVariable("runAtLogin", startupEnabled ? "silent" : "no");
+String detectedRunAtLogin = startupEnabled ? "silent" : "no";
+context.setVariable("initialRunAtLogin", detectedRunAtLogin);
+context.setVariable("runAtLogin", detectedRunAtLogin);
 
 // 3. Detect auto-update disabled status
 File disableUpdateFile = new File(context.getInstallationDirectory(), "disable-checking-updates.txt");
-context.setVariable("disableAutoUpdates", Boolean.valueOf(disableUpdateFile.exists()));
+boolean updatesDisabled = disableUpdateFile.exists();
+context.setVariable("initialDisableAutoUpdates", Boolean.valueOf(updatesDisabled));
+context.setVariable("disableAutoUpdates", Boolean.valueOf(updatesDisabled));
 
 // 4. Resolve java.vmoptions paths
 Path userVmOptions;
@@ -2055,30 +2092,54 @@ if (Util.isWindows()) {
 }
 context.setVariable("userJvmOptionsPath", userVmOptions.toAbsolutePath().normalize().toString());
 
-// 5. Parse user java.vmoptions if present
-String softMax = "";
+// 5. Parse user java.vmoptions (distinguish missing file from read failure)
+int maxRamPct = 85;
+boolean maxRamPctPresent = false;
 String dataDir = "";
 List&lt;String&gt; extraLines = new ArrayList&lt;&gt;();
-boolean loadedFromUser = false;
-if (Files.isRegularFile(userVmOptions)) {
-    try {
-        List&lt;String&gt; lines = Files.readAllLines(userVmOptions, StandardCharsets.UTF_8);
-        loadedFromUser = true;
-        for (String rawLine : lines) {
-            String trimmed = rawLine.trim();
-            if (trimmed.equals("# Managed by PeerBanHelper Advanced Config Tool")
-                    || trimmed.equals("# End managed options")) {
-                continue;
+Set&lt;String&gt; includeLines = new LinkedHashSet&lt;&gt;();
+boolean userExists = Files.exists(userVmOptions);
+boolean userReadFailed = false;
+String userReadError = "";
+
+if (userExists) {
+    if (!Files.isRegularFile(userVmOptions)) {
+        userReadFailed = true;
+        userReadError = "Not a regular file";
+    } else {
+        try {
+            List&lt;String&gt; lines = Files.readAllLines(userVmOptions, StandardCharsets.UTF_8);
+            for (String rawLine : lines) {
+                String trimmed = rawLine.trim();
+                if (trimmed.equals("# Managed by PeerBanHelper Advanced Config Tool")
+                        || trimmed.equals("# End managed options")) {
+                    continue;
+                }
+                if (trimmed.startsWith("-XX:MaxRAMPercentage=")) {
+                    String pctStr = trimmed.substring("-XX:MaxRAMPercentage=".length()).trim();
+                    try {
+                        double parsedPct = Double.parseDouble(pctStr);
+                        if (!Double.isNaN(parsedPct) &amp;&amp; !Double.isInfinite(parsedPct)) {
+                            int rounded = (int) Math.round(parsedPct);
+                            maxRamPct = Math.max(10, Math.min(95, rounded));
+                            maxRamPctPresent = true;
+                        }
+                    } catch (NumberFormatException ignored) {
+                        extraLines.add(rawLine);
+                    }
+                } else if (trimmed.startsWith("-Dpbh.datadir=")) {
+                    dataDir = trimmed.substring("-Dpbh.datadir=".length()).trim();
+                } else {
+                    if (trimmed.toLowerCase(Locale.ROOT).startsWith("-include-options")) {
+                        includeLines.add(trimmed);
+                    }
+                    extraLines.add(rawLine);
+                }
             }
-            if (trimmed.startsWith("-XX:SoftMaxHeapSize=")) {
-                softMax = trimmed.substring("-XX:SoftMaxHeapSize=".length()).trim();
-            } else if (trimmed.startsWith("-Dpbh.datadir=")) {
-                dataDir = trimmed.substring("-Dpbh.datadir=".length()).trim();
-            } else {
-                extraLines.add(rawLine);
-            }
+        } catch (Exception e) {
+            userReadFailed = true;
+            userReadError = e.getClass().getSimpleName() + (e.getMessage() != null ? ": " + e.getMessage() : "");
         }
-    } catch (Exception ignored) {
     }
 }
 while (!extraLines.isEmpty() &amp;&amp; extraLines.get(0).trim().isEmpty()) {
@@ -2087,16 +2148,29 @@ while (!extraLines.isEmpty() &amp;&amp; extraLines.get(0).trim().isEmpty()) {
 while (!extraLines.isEmpty() &amp;&amp; extraLines.get(extraLines.size() - 1).trim().isEmpty()) {
     extraLines.remove(extraLines.size() - 1);
 }
-context.setVariable("vmOptionsLoadedFromUser", Boolean.valueOf(loadedFromUser));
-context.setVariable("softMaxHeapSize", softMax);
+String joinedExtra = String.join(System.lineSeparator(), extraLines);
+context.setVariable("userVmOptionsExists", Boolean.valueOf(userExists));
+context.setVariable("userVmOptionsReadFailed", Boolean.valueOf(userReadFailed));
+context.setVariable("userVmOptionsReadError", userReadError);
+context.setVariable("serviceVmOptionsExists", Boolean.FALSE);
+context.setVariable("serviceVmOptionsReadFailed", Boolean.FALSE);
+context.setVariable("serviceVmOptionsReadError", "");
+context.setVariable("serviceVmOptionsDiffersFromUser", Boolean.FALSE);
+context.setVariable("syncServiceVmOptions", Boolean.TRUE);
+context.setVariable("maxRamPercentage", Integer.valueOf(maxRamPct));
 context.setVariable("customDataDir", dataDir);
-context.setVariable("extraJvmOptions", String.join(System.lineSeparator(), extraLines));
+context.setVariable("extraJvmOptions", joinedExtra);
+context.setVariable("initialMaxRamPercentage", Integer.valueOf(maxRamPct));
+context.setVariable("initialMaxRamPctPresent", Boolean.valueOf(maxRamPctPresent));
+context.setVariable("initialCustomDataDir", dataDir);
+context.setVariable("initialExtraJvmOptions", joinedExtra);
+context.setVariable("initialIncludeOptionsLines", String.join("\n", includeLines));
 return true;</property>
                     </object>
                   </property>
                 </serializedBean>
               </action>
-              <action name="Fallback read Windows service vmoptions" id="506" beanClass="com.install4j.runtime.beans.actions.control.RunScriptAction" actionElevationType="elevated" rollbackBarrierExitCode="0">
+              <action name="Read Windows service vmoptions" id="506" beanClass="com.install4j.runtime.beans.actions.control.RunScriptAction" actionElevationType="elevated" rollbackBarrierExitCode="0">
                 <serializedBean>
                   <property name="script">
                     <object class="com.install4j.api.beans.ScriptProperty">
@@ -2104,53 +2178,155 @@ return true;</property>
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 String servicePathStr = (String) context.getVariable("serviceJvmOptionsPath");
 if (servicePathStr == null || servicePathStr.isBlank()) {
     return true;
 }
 Path serviceVmOptions = Path.of(servicePathStr);
-if (!Files.isRegularFile(serviceVmOptions)) {
+boolean serviceExists = Files.exists(serviceVmOptions);
+context.setVariable("serviceVmOptionsExists", Boolean.valueOf(serviceExists));
+if (!serviceExists) {
+    context.setVariable("serviceVmOptionsReadFailed", Boolean.FALSE);
+    context.setVariable("serviceVmOptionsDiffersFromUser", Boolean.FALSE);
+    context.setVariable("syncServiceVmOptions", Boolean.valueOf(!context.getBooleanVariable("userVmOptionsReadFailed")));
     return true;
 }
 
-String softMax = "";
-String dataDir = "";
-List&lt;String&gt; extraLines = new ArrayList&lt;&gt;();
-try {
-    List&lt;String&gt; lines = Files.readAllLines(serviceVmOptions, StandardCharsets.UTF_8);
-    for (String rawLine : lines) {
-        String trimmed = rawLine.trim();
-        if (trimmed.equals("# Managed by PeerBanHelper Advanced Config Tool")
-                || trimmed.equals("# End managed options")) {
-            continue;
+int svcMaxRamPct = 85;
+boolean svcMaxRamPctPresent = false;
+String svcDataDir = "";
+List&lt;String&gt; svcExtraLines = new ArrayList&lt;&gt;();
+Set&lt;String&gt; svcIncludeLines = new LinkedHashSet&lt;&gt;();
+boolean serviceReadFailed = false;
+String serviceReadError = "";
+
+if (!Files.isRegularFile(serviceVmOptions)) {
+    serviceReadFailed = true;
+    serviceReadError = "Not a regular file";
+} else {
+    try {
+        List&lt;String&gt; lines = Files.readAllLines(serviceVmOptions, StandardCharsets.UTF_8);
+        for (String rawLine : lines) {
+            String trimmed = rawLine.trim();
+            if (trimmed.equals("# Managed by PeerBanHelper Advanced Config Tool")
+                    || trimmed.equals("# End managed options")) {
+                continue;
+            }
+            if (trimmed.startsWith("-XX:MaxRAMPercentage=")) {
+                String pctStr = trimmed.substring("-XX:MaxRAMPercentage=".length()).trim();
+                try {
+                    double parsedPct = Double.parseDouble(pctStr);
+                    if (!Double.isNaN(parsedPct) &amp;&amp; !Double.isInfinite(parsedPct)) {
+                        int rounded = (int) Math.round(parsedPct);
+                        svcMaxRamPct = Math.max(10, Math.min(95, rounded));
+                        svcMaxRamPctPresent = true;
+                    }
+                } catch (NumberFormatException ignored) {
+                    svcExtraLines.add(rawLine);
+                }
+            } else if (trimmed.startsWith("-Dpbh.datadir=")) {
+                svcDataDir = trimmed.substring("-Dpbh.datadir=".length()).trim();
+            } else {
+                if (trimmed.toLowerCase(Locale.ROOT).startsWith("-include-options")) {
+                    svcIncludeLines.add(trimmed);
+                }
+                svcExtraLines.add(rawLine);
+            }
         }
-        if (trimmed.startsWith("-XX:SoftMaxHeapSize=")) {
-            softMax = trimmed.substring("-XX:SoftMaxHeapSize=".length()).trim();
-        } else if (trimmed.startsWith("-Dpbh.datadir=")) {
-            dataDir = trimmed.substring("-Dpbh.datadir=".length()).trim();
-        } else {
-            extraLines.add(rawLine);
-        }
+    } catch (Exception e) {
+        serviceReadFailed = true;
+        serviceReadError = e.getClass().getSimpleName() + (e.getMessage() != null ? ": " + e.getMessage() : "");
     }
-} catch (Exception ignored) {
+}
+
+context.setVariable("serviceVmOptionsReadFailed", Boolean.valueOf(serviceReadFailed));
+context.setVariable("serviceVmOptionsReadError", serviceReadError);
+if (serviceReadFailed) {
+    context.setVariable("syncServiceVmOptions", Boolean.FALSE);
     return true;
 }
-while (!extraLines.isEmpty() &amp;&amp; extraLines.get(0).trim().isEmpty()) {
-    extraLines.remove(0);
+
+while (!svcExtraLines.isEmpty() &amp;&amp; svcExtraLines.get(0).trim().isEmpty()) {
+    svcExtraLines.remove(0);
 }
-while (!extraLines.isEmpty() &amp;&amp; extraLines.get(extraLines.size() - 1).trim().isEmpty()) {
-    extraLines.remove(extraLines.size() - 1);
+while (!svcExtraLines.isEmpty() &amp;&amp; svcExtraLines.get(svcExtraLines.size() - 1).trim().isEmpty()) {
+    svcExtraLines.remove(svcExtraLines.size() - 1);
 }
-context.setVariable("softMaxHeapSize", softMax);
-context.setVariable("customDataDir", dataDir);
-context.setVariable("extraJvmOptions", String.join(System.lineSeparator(), extraLines));
+String svcJoinedExtra = String.join(System.lineSeparator(), svcExtraLines);
+
+boolean userExists = context.getBooleanVariable("userVmOptionsExists");
+boolean userReadFailed = context.getBooleanVariable("userVmOptionsReadFailed");
+
+if (!userExists &amp;&amp; context.getBooleanVariable("initialRegisterSystemService")) {
+    context.setVariable("maxRamPercentage", Integer.valueOf(svcMaxRamPct));
+    context.setVariable("customDataDir", svcDataDir);
+    context.setVariable("extraJvmOptions", svcJoinedExtra);
+    context.setVariable("initialMaxRamPercentage", Integer.valueOf(svcMaxRamPct));
+    context.setVariable("initialMaxRamPctPresent", Boolean.valueOf(svcMaxRamPctPresent));
+    context.setVariable("initialCustomDataDir", svcDataDir);
+    context.setVariable("initialExtraJvmOptions", svcJoinedExtra);
+    context.setVariable("initialIncludeOptionsLines", String.join("\n", svcIncludeLines));
+    context.setVariable("serviceVmOptionsDiffersFromUser", Boolean.FALSE);
+    context.setVariable("syncServiceVmOptions", Boolean.TRUE);
+} else if (!userReadFailed) {
+    Integer userMaxRamObj = (Integer) context.getVariable("initialMaxRamPercentage");
+    int userMaxRamPct = userMaxRamObj != null ? userMaxRamObj.intValue() : 85;
+    String userDataDir = (String) context.getVariable("initialCustomDataDir");
+    String userExtra = (String) context.getVariable("initialExtraJvmOptions");
+    String normUserExtra = userExtra == null ? "" : userExtra.replace("\r\n", "\n").trim();
+    String normSvcExtra = svcJoinedExtra.replace("\r\n", "\n").trim();
+    boolean differs = (svcMaxRamPct != userMaxRamPct)
+        || !svcDataDir.equals(userDataDir == null ? "" : userDataDir)
+        || !normSvcExtra.equals(normUserExtra);
+    context.setVariable("serviceVmOptionsDiffersFromUser", Boolean.valueOf(differs));
+    context.setVariable("syncServiceVmOptions", Boolean.valueOf(!differs));
+} else {
+    context.setVariable("syncServiceVmOptions", Boolean.FALSE);
+}
 return true;</property>
                     </object>
                   </property>
                 </serializedBean>
-                <condition>Util.isWindows() &amp;&amp; context.getBooleanVariable("initialRegisterSystemService") &amp;&amp; !context.getBooleanVariable("vmOptionsLoadedFromUser")</condition>
+                <condition>Util.isWindows()</condition>
+              </action>
+              <action name="Warn on vmoptions read failure" id="507" beanClass="com.install4j.runtime.beans.actions.control.RunScriptAction" actionElevationType="none" rollbackBarrierExitCode="0">
+                <serializedBean>
+                  <property name="script">
+                    <object class="com.install4j.api.beans.ScriptProperty">
+                      <property name="value" type="string">boolean userFailed = context.getBooleanVariable("userVmOptionsReadFailed");
+boolean serviceFailed = context.getBooleanVariable("serviceVmOptionsReadFailed");
+if (!userFailed &amp;&amp; !serviceFailed) {
+    context.setVariable("vmOptionsReadWarningText", "");
+    return true;
+}
+
+StringBuilder sb = new StringBuilder();
+if (userFailed) {
+    sb.append(context.getMessage("configtool.jvm.readFailed.entry",
+        context.getVariable("userJvmOptionsPath"),
+        context.getVariable("userVmOptionsReadError")));
+}
+if (serviceFailed) {
+    if (sb.length() &gt; 0) {
+        sb.append("\n");
+    }
+    sb.append(context.getMessage("configtool.jvm.readFailed.entry",
+        context.getVariable("serviceJvmOptionsPath"),
+        context.getVariable("serviceVmOptionsReadError")));
+}
+String warning = context.getMessage("configtool.jvm.readFailed.banner", sb.toString());
+context.setVariable("vmOptionsReadWarningText", warning);
+Util.showErrorMessage(warning);
+return true;</property>
+                    </object>
+                  </property>
+                </serializedBean>
+                <condition>context.getBooleanVariable("userVmOptionsReadFailed") || context.getBooleanVariable("serviceVmOptionsReadFailed")</condition>
               </action>
             </actions>
           </screen>
@@ -2304,17 +2480,68 @@ import java.math.BigInteger;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-Pattern sizePattern = Pattern.compile("^([1-9][0-9]*)([kKmMgG])$");
+boolean userReadFailed = context.getBooleanVariable("userVmOptionsReadFailed");
+if (userReadFailed) {
+    context.setVariable("jvmSettingsChanged", Boolean.FALSE);
+    return true;
+}
 
-// 1. Validate extra JVM options first (also inspect optional -Xmx for SoftMaxHeapSize upper bound)
+Integer maxRamObj = (Integer) context.getVariable("maxRamPercentage");
+int maxRamPct = maxRamObj != null ? maxRamObj.intValue() : 85;
+if (maxRamPct &lt; 10 || maxRamPct &gt; 95) {
+    Util.showErrorMessage(context.getMessage("configtool.jvm.maxram.outOfRange"));
+    return false;
+}
+
+Integer initMaxRamObj = (Integer) context.getVariable("initialMaxRamPercentage");
+int initMaxRamPct = initMaxRamObj != null ? initMaxRamObj.intValue() : 85;
+String initDataDir = (String) context.getVariable("initialCustomDataDir");
+String initExtra = (String) context.getVariable("initialExtraJvmOptions");
+String rawDataDir = (String) context.getVariable("customDataDir");
 String rawExtra = (String) context.getVariable("extraJvmOptions");
+
+String trimmedDataDir = rawDataDir == null ? "" : rawDataDir.trim();
+String normInitDataDir = initDataDir == null ? "" : initDataDir.trim();
+String normExtra = rawExtra == null ? "" : rawExtra.replace("\r\n", "\n").trim();
+String normInitExtra = initExtra == null ? "" : initExtra.replace("\r\n", "\n").trim();
+
+boolean jvmChanged = (maxRamPct != initMaxRamPct)
+    || !trimmedDataDir.equals(normInitDataDir)
+    || !normExtra.equals(normInitExtra);
+context.setVariable("jvmSettingsChanged", Boolean.valueOf(jvmChanged));
+
+boolean willWriteService = Util.isWindows()
+    &amp;&amp; context.getBooleanVariable("registerSystemService")
+    &amp;&amp; !context.getBooleanVariable("serviceVmOptionsReadFailed")
+    &amp;&amp; context.getBooleanVariable("syncServiceVmOptions")
+    &amp;&amp; (jvmChanged || !context.getBooleanVariable("serviceVmOptionsExists") || context.getBooleanVariable("serviceVmOptionsDiffersFromUser"));
+
+// Skip strict re-validation if nothing in JVM settings will be written
+if (!jvmChanged &amp;&amp; !willWriteService) {
+    return true;
+}
+
+Pattern sizePattern = Pattern.compile("^([1-9][0-9]*)([kKmMgGtT])?$");
+Set&lt;String&gt; existingIncludes = new HashSet&lt;&gt;();
+String initIncRaw = (String) context.getVariable("initialIncludeOptionsLines");
+if (initIncRaw != null &amp;&amp; !initIncRaw.isEmpty()) {
+    existingIncludes.addAll(Arrays.asList(initIncRaw.split("\\r?\\n")));
+}
+
+// 1. Validate extra JVM options and parse effective HotSpot heap limits (last flag wins)
 List&lt;String&gt; cleanedExtraLines = new ArrayList&lt;&gt;();
-long customXmxBytes = -1L;
+long customMaxHeapBytes = -1L;
+long customMaxRamBytes = -1L;
+long customSoftMaxBytes = -1L;
+
 if (rawExtra != null &amp;&amp; !rawExtra.isBlank()) {
     String[] lines = rawExtra.split("\\r?\\n");
     for (String line : lines) {
@@ -2331,8 +2558,8 @@ if (rawExtra != null &amp;&amp; !rawExtra.isBlank()) {
             return false;
         }
         String lower = trimmed.toLowerCase(Locale.ROOT);
-        if (lower.startsWith("-xx:softmaxheapsize=")) {
-            Util.showErrorMessage(context.getMessage("configtool.jvm.extra.duplicateSoftMax"));
+        if (lower.startsWith("-xx:maxrampercentage=")) {
+            Util.showErrorMessage(context.getMessage("configtool.jvm.extra.duplicateMaxRamPct"));
             return false;
         }
         if (lower.startsWith("-dpbh.datadir=")) {
@@ -2340,72 +2567,95 @@ if (rawExtra != null &amp;&amp; !rawExtra.isBlank()) {
             return false;
         }
         if (lower.startsWith("-include-options")) {
-            Util.showErrorMessage(context.getMessage("configtool.jvm.extra.invalidLine", trimmed));
+            if (!existingIncludes.contains(trimmed)) {
+                Util.showErrorMessage(context.getMessage("configtool.jvm.extra.invalidLine", trimmed));
+                return false;
+            }
+            cleanedExtraLines.add(trimmed);
+            continue;
+        }
+        if (trimmed.startsWith("-XX:MaxRAMFraction=")) {
+            Util.showErrorMessage(context.getMessage("configtool.jvm.extra.unsupportedMaxHeap", trimmed));
             return false;
         }
-        if (trimmed.startsWith("-Xmx")) {
-            String xmxVal = trimmed.substring(4).trim();
-            Matcher xmxMatcher = sizePattern.matcher(xmxVal);
-            if (xmxMatcher.matches()) {
-                BigInteger num = new BigInteger(xmxMatcher.group(1));
-                char unit = Character.toLowerCase(xmxMatcher.group(2).charAt(0));
-                long mult = unit == 'k' ? 1024L : (unit == 'm' ? 1024L * 1024L : 1024L * 1024L * 1024L);
-                BigInteger bytes = num.multiply(BigInteger.valueOf(mult));
-                if (bytes.compareTo(BigInteger.valueOf(Long.MAX_VALUE)) &lt;= 0) {
-                    customXmxBytes = bytes.longValue();
+        if (trimmed.startsWith("-Xmx") || trimmed.startsWith("-XX:MaxHeapSize=")
+                || trimmed.startsWith("-XX:MaxRAM=") || trimmed.startsWith("-XX:SoftMaxHeapSize=")) {
+            String valStr;
+            if (trimmed.startsWith("-Xmx")) {
+                valStr = trimmed.substring(4).trim();
+            } else {
+                valStr = trimmed.substring(trimmed.indexOf('=') + 1).trim();
+            }
+            Matcher m = sizePattern.matcher(valStr);
+            if (!m.matches()) {
+                Util.showErrorMessage(context.getMessage("configtool.jvm.extra.invalidHeapSize", trimmed));
+                return false;
+            }
+            BigInteger num = new BigInteger(m.group(1));
+            String unitGroup = m.group(2);
+            BigInteger mult = BigInteger.ONE;
+            if (unitGroup != null) {
+                char unit = Character.toLowerCase(unitGroup.charAt(0));
+                if (unit == 'k') {
+                    mult = BigInteger.valueOf(1024L);
+                } else if (unit == 'm') {
+                    mult = BigInteger.valueOf(1024L * 1024L);
+                } else if (unit == 'g') {
+                    mult = BigInteger.valueOf(1024L * 1024L * 1024L);
+                } else if (unit == 't') {
+                    mult = BigInteger.valueOf(1024L * 1024L * 1024L * 1024L);
                 }
+            }
+            BigInteger bytes = num.multiply(mult);
+            if (bytes.compareTo(BigInteger.valueOf(Long.MAX_VALUE)) &gt; 0) {
+                Util.showErrorMessage(context.getMessage("configtool.jvm.extra.invalidHeapSize", trimmed));
+                return false;
+            }
+            long parsedBytes = bytes.longValue();
+            if (trimmed.startsWith("-Xmx") || trimmed.startsWith("-XX:MaxHeapSize=")) {
+                customMaxHeapBytes = parsedBytes;
+            } else if (trimmed.startsWith("-XX:MaxRAM=")) {
+                customMaxRamBytes = parsedBytes;
+            } else {
+                customSoftMaxBytes = parsedBytes;
             }
         }
         cleanedExtraLines.add(trimmed);
     }
 }
 
-// 2. Validate SoftMaxHeapSize (&gt;= 386M, valid format, &lt;= max heap / 85% physical RAM)
-String rawSoftMax = (String) context.getVariable("softMaxHeapSize");
-String trimmedSoftMax = rawSoftMax == null ? "" : rawSoftMax.trim();
-if (!trimmedSoftMax.isEmpty()) {
-    Matcher m = sizePattern.matcher(trimmedSoftMax);
-    if (!m.matches()) {
-        Util.showErrorMessage(context.getMessage("configtool.jvm.softmax.invalidFormat"));
-        return false;
-    }
-    BigInteger num = new BigInteger(m.group(1));
-    char unit = Character.toLowerCase(m.group(2).charAt(0));
-    long mult = unit == 'k' ? 1024L : (unit == 'm' ? 1024L * 1024L : 1024L * 1024L * 1024L);
-    BigInteger bytes = num.multiply(BigInteger.valueOf(mult));
-    BigInteger minBytes = BigInteger.valueOf(386L * 1024L * 1024L);
-    if (bytes.compareTo(minBytes) &lt; 0) {
-        Util.showErrorMessage(context.getMessage("configtool.jvm.softmax.tooSmall"));
-        return false;
-    }
-    if (bytes.compareTo(BigInteger.valueOf(Long.MAX_VALUE)) &gt; 0) {
-        Util.showErrorMessage(context.getMessage("configtool.jvm.softmax.invalidFormat"));
-        return false;
-    }
-    long softMaxBytes = bytes.longValue();
-    long maxAllowedBytes = customXmxBytes;
-    if (maxAllowedBytes &lt;= 0L) {
-        try {
-            Object osBean = ManagementFactory.getOperatingSystemMXBean();
-            if (osBean instanceof com.sun.management.OperatingSystemMXBean) {
-                long totalMem = ((com.sun.management.OperatingSystemMXBean) osBean).getTotalMemorySize();
-                if (totalMem &gt; 0L) {
-                    maxAllowedBytes = (long) (totalMem * 0.85d);
-                }
-            }
-        } catch (Throwable ignored) {
+// 2. Compute effective max heap and cross-check any user-provided SoftMaxHeapSize &amp; minimum viable heap
+long effectiveMaxHeapBytes = customMaxHeapBytes;
+if (effectiveMaxHeapBytes &lt;= 0L) {
+    long totalMem = -1L;
+    try {
+        Object osBean = ManagementFactory.getOperatingSystemMXBean();
+        if (osBean instanceof com.sun.management.OperatingSystemMXBean) {
+            totalMem = ((com.sun.management.OperatingSystemMXBean) osBean).getTotalMemorySize();
         }
+    } catch (Throwable ignored) {
     }
-    if (maxAllowedBytes &gt; 0L &amp;&amp; softMaxBytes &gt; maxAllowedBytes) {
-        long maxMiB = maxAllowedBytes / (1024L * 1024L);
-        Util.showErrorMessage(context.getMessage("configtool.jvm.softmax.tooLarge", Long.valueOf(maxMiB)));
-        return false;
+    long baseRam = totalMem;
+    if (customMaxRamBytes &gt; 0L) {
+        baseRam = baseRam &gt; 0L ? Math.min(baseRam, customMaxRamBytes) : customMaxRamBytes;
     }
+    if (baseRam &gt; 0L) {
+        effectiveMaxHeapBytes = (long) (baseRam * (maxRamPct / 100.0d));
+    }
+}
+if (effectiveMaxHeapBytes &gt; 0L &amp;&amp; effectiveMaxHeapBytes &lt; 128L * 1024L * 1024L) {
+    Util.showErrorMessage(context.getMessage("configtool.jvm.maxram.heapTooSmall",
+        Long.valueOf(effectiveMaxHeapBytes / (1024L * 1024L))));
+    return false;
+}
+if (customSoftMaxBytes &gt; 0L &amp;&amp; effectiveMaxHeapBytes &gt; 0L &amp;&amp; customSoftMaxBytes &gt; effectiveMaxHeapBytes) {
+    Util.showErrorMessage(context.getMessage("configtool.jvm.extra.softMaxExceedsMaxHeap",
+        Long.valueOf(customSoftMaxBytes / (1024L * 1024L)),
+        Long.valueOf(effectiveMaxHeapBytes / (1024L * 1024L))));
+    return false;
 }
 
 // 3. Validate custom data directory (empty = use platform default)
-String rawDataDir = (String) context.getVariable("customDataDir");
-String trimmedDataDir = rawDataDir == null ? "" : rawDataDir.trim();
 if (!trimmedDataDir.isEmpty()) {
     if (trimmedDataDir.indexOf('\n') &gt;= 0 || trimmedDataDir.indexOf('\r') &gt;= 0 || trimmedDataDir.indexOf('\0') &gt;= 0) {
         Util.showErrorMessage(context.getMessage("configtool.jvm.datadir.invalid"));
@@ -2434,21 +2684,79 @@ if (!trimmedDataDir.isEmpty()) {
     trimmedDataDir = dataPath.toString();
 }
 
-context.setVariable("softMaxHeapSize", trimmedSoftMax);
+context.setVariable("maxRamPercentage", Integer.valueOf(maxRamPct));
 context.setVariable("customDataDir", trimmedDataDir);
 context.setVariable("extraJvmOptions", String.join(System.lineSeparator(), cleanedExtraLines));
 return true;</validation>
+            <postActivation>if (!context.isConsole()) {
+    com.install4j.api.formcomponents.FormEnvironment formEnv =
+        ((com.install4j.api.screens.FormPanelContainer) context.getScreenById("530")).getFormEnvironment();
+    boolean userReadFailed = context.getBooleanVariable("userVmOptionsReadFailed");
+    boolean serviceReadFailed = context.getBooleanVariable("serviceVmOptionsReadFailed");
+    formEnv.getFormComponentById("531").setEnabled(!userReadFailed);
+    formEnv.getFormComponentById("533").setEnabled(!userReadFailed);
+    formEnv.getFormComponentById("534").setEnabled(!userReadFailed);
+    formEnv.getFormComponentById("536").setEnabled(!userReadFailed);
+    formEnv.getFormComponentById("537").setEnabled(!userReadFailed &amp;&amp; !serviceReadFailed);
+
+    javax.swing.JSlider slider = (javax.swing.JSlider) formEnv.getFormComponentById("531").getConfigurationObject();
+    javax.swing.JLabel valueLabel = (javax.swing.JLabel) formEnv.getFormComponentById("532").getConfigurationObject();
+    long totalMemBytes = -1L;
+    try {
+        Object osBean = java.lang.management.ManagementFactory.getOperatingSystemMXBean();
+        if (osBean instanceof com.sun.management.OperatingSystemMXBean) {
+            totalMemBytes = ((com.sun.management.OperatingSystemMXBean) osBean).getTotalMemorySize();
+        }
+    } catch (Throwable ignored) {
+    }
+    final long finalTotalMem = totalMemBytes;
+    Runnable updateLabel = () -&gt; {
+        int pct = slider.getValue();
+        if (finalTotalMem &gt; 0L) {
+            double estGiB = (finalTotalMem * (pct / 100.0d)) / (1024.0d * 1024.0d * 1024.0d);
+            double totalGiB = finalTotalMem / (1024.0d * 1024.0d * 1024.0d);
+            valueLabel.setText(context.getMessage("configtool.jvm.maxram.currentWithMem",
+                Integer.valueOf(pct),
+                String.format(java.util.Locale.ROOT, "%.1f", Double.valueOf(estGiB)),
+                String.format(java.util.Locale.ROOT, "%.1f", Double.valueOf(totalGiB))));
+        } else {
+            valueLabel.setText(context.getMessage("configtool.jvm.maxram.current", Integer.valueOf(pct)));
+        }
+    };
+    slider.setPaintTicks(true);
+    slider.setPaintLabels(true);
+    updateLabel.run();
+    if (slider.getClientProperty("pbhListenerAttached") == null) {
+        slider.putClientProperty("pbhListenerAttached", Boolean.TRUE);
+        slider.addChangeListener(e -&gt; {
+            if (e.getSource() != null) {
+                updateLabel.run();
+            }
+        });
+    }
+}</postActivation>
             <formComponents>
-              <formComponent id="531" beanClass="com.install4j.runtime.beans.formcomponents.TextfieldComponent">
+              <formComponent id="539" beanClass="com.install4j.runtime.beans.formcomponents.MultilineLabelComponent" insetBottom="8">
                 <serializedBean>
-                  <property name="helpText" type="string">${i18n:configtool.jvm.softmax.help}</property>
-                  <property name="labelText" type="string">${i18n:configtool.jvm.softmax.label}</property>
-                  <property name="variableName" type="string">softMaxHeapSize</property>
+                  <property name="labelText" type="string">${installer:vmOptionsReadWarningText}</property>
+                </serializedBean>
+                <visibilityScript>return context.getBooleanVariable("userVmOptionsReadFailed") || context.getBooleanVariable("serviceVmOptionsReadFailed");</visibilityScript>
+              </formComponent>
+              <formComponent id="531" beanClass="com.install4j.runtime.beans.formcomponents.SliderComponent">
+                <serializedBean>
+                  <property name="helpText" type="string">${i18n:configtool.jvm.maxram.help}</property>
+                  <property name="initialValue" type="int" value="85" />
+                  <property name="labelText" type="string">${i18n:configtool.jvm.maxram.label}</property>
+                  <property name="majorTickSpacing" type="int" value="10" />
+                  <property name="maxValue" type="int" value="95" />
+                  <property name="minValue" type="int" value="10" />
+                  <property name="minorTickSpacing" type="int" value="5" />
+                  <property name="variableName" type="string">maxRamPercentage</property>
                 </serializedBean>
               </formComponent>
-              <formComponent id="532" beanClass="com.install4j.runtime.beans.formcomponents.SpacerComponent">
+              <formComponent id="532" beanClass="com.install4j.runtime.beans.formcomponents.LabelComponent" insetBottom="8">
                 <serializedBean>
-                  <property name="height" type="int" value="8" />
+                  <property name="labelText" type="string">${i18n:configtool.jvm.maxram.current(${installer:maxRamPercentage})}</property>
                 </serializedBean>
               </formComponent>
               <formComponent id="533" beanClass="com.install4j.runtime.beans.formcomponents.DirectoryChooserComponent">
@@ -2485,9 +2793,23 @@ context.setVariable("customDataDir", "");</property>
                   <property name="fillVertical" type="boolean" value="true" />
                   <property name="helpText" type="string">${i18n:configtool.jvm.extra.help}</property>
                   <property name="labelText" type="string">${i18n:configtool.jvm.extra.label}</property>
-                  <property name="rows" type="int" value="6" />
+                  <property name="rows" type="int" value="5" />
                   <property name="variableName" type="string">extraJvmOptions</property>
                 </serializedBean>
+              </formComponent>
+              <formComponent id="537" beanClass="com.install4j.runtime.beans.formcomponents.CheckboxComponent" insetTop="6">
+                <serializedBean>
+                  <property name="checkboxText" type="string">${i18n:configtool.jvm.syncService.label}</property>
+                  <property name="helpText" type="string">${i18n:configtool.jvm.syncService.help}</property>
+                  <property name="variableName" type="string">syncServiceVmOptions</property>
+                </serializedBean>
+                <visibilityScript>return Util.isWindows() &amp;&amp; context.getBooleanVariable("registerSystemService");</visibilityScript>
+              </formComponent>
+              <formComponent id="538" beanClass="com.install4j.runtime.beans.formcomponents.MultilineLabelComponent" insetTop="2">
+                <serializedBean>
+                  <property name="labelText" type="string">${i18n:configtool.jvm.syncService.diffWarning}</property>
+                </serializedBean>
+                <visibilityScript>return Util.isWindows() &amp;&amp; context.getBooleanVariable("registerSystemService") &amp;&amp; context.getBooleanVariable("serviceVmOptionsDiffersFromUser");</visibilityScript>
               </formComponent>
             </formComponents>
           </screen>
@@ -2505,13 +2827,213 @@ context.goForward(1, true, true);</postActivation>
                   <property name="progressChangeType" type="enum" class="com.install4j.runtime.beans.actions.control.ProgressChangeType" value="SET_INDETERMINATE" />
                 </serializedBean>
               </action>
+              <action name="Initialize apply status" id="563" beanClass="com.install4j.runtime.beans.actions.control.RunScriptAction" actionElevationType="none" rollbackBarrierExitCode="0">
+                <serializedBean>
+                  <property name="script">
+                    <object class="com.install4j.api.beans.ScriptProperty">
+                      <property name="value" type="string">boolean targetService = context.getBooleanVariable("registerSystemService");
+String targetStartup = targetService ? "no" : (String) context.getVariable("runAtLogin");
+if (targetStartup == null || targetStartup.isBlank()) {
+    targetStartup = "no";
+}
+context.setVariable("runAtLogin", targetStartup);
+context.setVariable("targetRunAtLogin", targetStartup);
+context.setVariable("targetRegisterSystemService", Boolean.valueOf(targetService));
+
+context.setVariable("applyStartupUserRemoveOk", Boolean.FALSE);
+context.setVariable("applyStartupSystemRemoveOk", Boolean.valueOf(!Util.isWindows()));
+context.setVariable("applyStartupAddOk", Boolean.valueOf(!(!targetService &amp;&amp; "silent".equals(targetStartup))));
+context.setVariable("applyStartupStatus", "failed");
+
+boolean initialService = context.getBooleanVariable("initialRegisterSystemService");
+if (targetService == initialService) {
+    context.setVariable("applyServiceUninstallOk", Boolean.TRUE);
+    context.setVariable("applyServiceInstallOk", Boolean.TRUE);
+    context.setVariable("applyServiceStatus", "unchanged");
+} else if (!targetService) {
+    context.setVariable("applyServiceUninstallOk", Boolean.FALSE);
+    context.setVariable("applyServiceInstallOk", Boolean.TRUE);
+    context.setVariable("applyServiceStatus", "failed");
+} else {
+    context.setVariable("applyServiceUninstallOk", Boolean.TRUE);
+    context.setVariable("applyServiceInstallOk", Boolean.FALSE);
+    context.setVariable("applyServiceStatus", "failed");
+}
+
+context.setVariable("applyUpdatesStatus", "failed");
+context.setVariable("applyUserVmStatus", context.getBooleanVariable("userVmOptionsReadFailed") ? "read_failed" : "unchanged");
+context.setVariable("applyServiceVmStatus", "na");
+return true;</property>
+                    </object>
+                  </property>
+                </serializedBean>
+              </action>
               <action id="542" beanClass="com.install4j.runtime.beans.actions.control.SetMessageAction" actionElevationType="none" rollbackBarrierExitCode="0">
                 <serializedBean>
                   <property name="statusMessage" type="string">${i18n:configtool.apply.step.startup}</property>
                   <property name="useStatus" type="boolean" value="true" />
                 </serializedBean>
               </action>
-              <action name="Remove user startup items" id="543" beanClass="com.install4j.runtime.beans.actions.control.RunScriptAction" actionElevationType="none" rollbackBarrierExitCode="0">
+              <action name="Remove user startup items" id="543" beanClass="com.install4j.runtime.beans.actions.control.RunScriptAction" actionElevationType="none" rollbackBarrierExitCode="0" failureStrategy="ask" errorMessage="${i18n:configtool.apply.error.startupRemove}">
+                <serializedBean>
+                  <property name="script">
+                    <object class="com.install4j.api.beans.ScriptProperty">
+                      <property name="value" type="string">import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+if (Util.isWindows()) {
+    String appData = System.getenv("APPDATA");
+    if (appData != null &amp;&amp; !appData.isBlank()) {
+        Path lnk = Path.of(appData, "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "PeerBanHelper.lnk");
+        if (Files.exists(lnk)) {
+            Files.delete(lnk);
+        }
+    }
+} else if (Util.isMacOS()) {
+    File agentsDir = Path.of(System.getProperty("user.home"), "Library", "LaunchAgents").toFile();
+    File[] plists = agentsDir.listFiles(f -&gt; f.getName().endsWith(".plist"));
+    if (plists != null) {
+        String uid = "";
+        try {
+            Process uidProc = new ProcessBuilder("id", "-u").redirectErrorStream(true).start();
+            uid = new String(uidProc.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+            uidProc.waitFor();
+        } catch (Exception ignored) {
+        }
+        Pattern labelPattern = Pattern.compile("&lt;key&gt;Label&lt;/key&gt;\\s*&lt;string&gt;([^&lt;]+)&lt;/string&gt;");
+        for (File plist : plists) {
+            String content = Files.readString(plist.toPath(), StandardCharsets.UTF_8);
+            if (!content.contains("PeerBanHelper-GUI-Silent")) {
+                continue;
+            }
+            Matcher lm = labelPattern.matcher(content);
+            String label = lm.find() ? lm.group(1).trim() : "";
+            boolean loaded = false;
+            if (!uid.isEmpty() &amp;&amp; !label.isEmpty()) {
+                Process p = new ProcessBuilder("launchctl", "print", "gui/" + uid + "/" + label).redirectErrorStream(true).start();
+                p.getInputStream().readAllBytes();
+                loaded = (p.waitFor() == 0);
+            }
+            if (loaded) {
+                Process bootout = new ProcessBuilder("launchctl", "bootout", "gui/" + uid + "/" + label).redirectErrorStream(true).start();
+                bootout.getInputStream().readAllBytes();
+                int rc = bootout.waitFor();
+                if (rc != 0) {
+                    Process unload = new ProcessBuilder("launchctl", "unload", "-w", plist.getAbsolutePath()).redirectErrorStream(true).start();
+                    unload.getInputStream().readAllBytes();
+                    unload.waitFor();
+                }
+                Process verify = new ProcessBuilder("launchctl", "print", "gui/" + uid + "/" + label).redirectErrorStream(true).start();
+                verify.getInputStream().readAllBytes();
+                if (verify.waitFor() == 0) {
+                    return false;
+                }
+            } else if (uid.isEmpty() || label.isEmpty()) {
+                Process unload = new ProcessBuilder("launchctl", "unload", "-w", plist.getAbsolutePath()).redirectErrorStream(true).start();
+                String out = new String(unload.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+                int rc = unload.waitFor();
+                if (rc != 0 &amp;&amp; !out.toLowerCase(java.util.Locale.ROOT).contains("could not find")) {
+                    return false;
+                }
+            }
+            Files.delete(plist.toPath());
+        }
+    }
+} else {
+    File userSystemdDir = Path.of(System.getProperty("user.home"), ".config", "systemd", "user").toFile();
+    File[] units = userSystemdDir.listFiles(f -&gt; f.getName().endsWith(".service"));
+    boolean removedAnyUnit = false;
+    if (units != null) {
+        for (File unit : units) {
+            String content = Files.readString(unit.toPath(), StandardCharsets.UTF_8);
+            if (!content.contains("PeerBanHelper-GUI-Silent")) {
+                continue;
+            }
+            String unitName = unit.getName();
+            Process act = new ProcessBuilder("systemctl", "--user", "is-active", "--quiet", unitName).redirectErrorStream(true).start();
+            act.getInputStream().readAllBytes();
+            boolean isActive = (act.waitFor() == 0);
+
+            Process en = new ProcessBuilder("systemctl", "--user", "is-enabled", "--quiet", unitName).redirectErrorStream(true).start();
+            en.getInputStream().readAllBytes();
+            boolean isEnabled = (en.waitFor() == 0);
+
+            if (isActive || isEnabled) {
+                Process dis = new ProcessBuilder("systemctl", "--user", "disable", "--now", unitName).redirectErrorStream(true).start();
+                dis.getInputStream().readAllBytes();
+                int rc = dis.waitFor();
+                if (rc != 0) {
+                    Process act2 = new ProcessBuilder("systemctl", "--user", "is-active", "--quiet", unitName).redirectErrorStream(true).start();
+                    act2.getInputStream().readAllBytes();
+                    boolean stillActive = (act2.waitFor() == 0);
+                    Process en2 = new ProcessBuilder("systemctl", "--user", "is-enabled", "--quiet", unitName).redirectErrorStream(true).start();
+                    en2.getInputStream().readAllBytes();
+                    boolean stillEnabled = (en2.waitFor() == 0);
+                    if (stillActive || stillEnabled) {
+                        return false;
+                    }
+                }
+            }
+            Files.delete(unit.toPath());
+            removedAnyUnit = true;
+        }
+        if (removedAnyUnit) {
+            Process reload = new ProcessBuilder("systemctl", "--user", "daemon-reload").redirectErrorStream(true).start();
+            reload.getInputStream().readAllBytes();
+            if (reload.waitFor() != 0) {
+                return false;
+            }
+        }
+    }
+    Path desktop = Path.of(System.getProperty("user.home"), ".config", "autostart", "PeerBanHelper.desktop");
+    if (Files.exists(desktop)) {
+        Files.delete(desktop);
+    }
+}
+
+context.setVariable("applyStartupUserRemoveOk", Boolean.TRUE);
+return true;</property>
+                    </object>
+                  </property>
+                </serializedBean>
+              </action>
+              <action name="Remove system startup items" id="544" beanClass="com.install4j.runtime.beans.actions.control.RunScriptAction" actionElevationType="elevated" rollbackBarrierExitCode="0" failureStrategy="ask" errorMessage="${i18n:configtool.apply.error.startupRemove}">
+                <serializedBean>
+                  <property name="script">
+                    <object class="com.install4j.api.beans.ScriptProperty">
+                      <property name="value" type="string">import java.nio.file.Files;
+import java.nio.file.Path;
+
+String programData = System.getenv("ProgramData");
+if (programData != null &amp;&amp; !programData.isBlank()) {
+    Path lnk = Path.of(programData, "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "PeerBanHelper.lnk");
+    if (Files.exists(lnk)) {
+        Files.delete(lnk);
+    }
+}
+context.setVariable("applyStartupSystemRemoveOk", Boolean.TRUE);
+return true;</property>
+                    </object>
+                  </property>
+                </serializedBean>
+                <condition>Util.isWindows()</condition>
+              </action>
+              <action id="545" beanClass="com.install4j.runtime.beans.actions.desktop.AddStartupItemAction" actionElevationType="elevated" rollbackBarrierExitCode="0" failureStrategy="ask" errorMessage="${i18n:configtool.apply.error.startupAdd}">
+                <serializedBean>
+                  <property name="executable">
+                    <object class="java.io.File">
+                      <string>PeerBanHelper-GUI-Silent</string>
+                    </object>
+                  </property>
+                  <property name="name" type="string">PeerBanHelper</property>
+                </serializedBean>
+                <condition>!context.getBooleanVariable("targetRegisterSystemService") &amp;&amp; "silent".equals(context.getVariable("targetRunAtLogin"))</condition>
+              </action>
+              <action name="Verify startup item state" id="564" beanClass="com.install4j.runtime.beans.actions.control.RunScriptAction" actionElevationType="none" rollbackBarrierExitCode="0">
                 <serializedBean>
                   <property name="script">
                     <object class="com.install4j.api.beans.ScriptProperty">
@@ -2520,15 +3042,28 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-if (context.getBooleanVariable("registerSystemService")) {
-    context.setVariable("runAtLogin", "no");
+boolean targetService = context.getBooleanVariable("targetRegisterSystemService");
+boolean wantSilent = !targetService &amp;&amp; "silent".equals(context.getVariable("targetRunAtLogin"));
+boolean removeOk = context.getBooleanVariable("applyStartupUserRemoveOk")
+    &amp;&amp; context.getBooleanVariable("applyStartupSystemRemoveOk");
+
+if (!wantSilent) {
+    context.setVariable("applyStartupStatus", removeOk ? "ok" : "failed");
+    return true;
 }
 
+boolean found = false;
 try {
     if (Util.isWindows()) {
         String appData = System.getenv("APPDATA");
-        if (appData != null &amp;&amp; !appData.isBlank()) {
-            Files.deleteIfExists(Path.of(appData, "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "PeerBanHelper.lnk"));
+        String programData = System.getenv("ProgramData");
+        if (appData != null &amp;&amp; !appData.isBlank()
+                &amp;&amp; Path.of(appData, "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "PeerBanHelper.lnk").toFile().isFile()) {
+            found = true;
+        }
+        if (!found &amp;&amp; programData != null &amp;&amp; !programData.isBlank()
+                &amp;&amp; Path.of(programData, "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "PeerBanHelper.lnk").toFile().isFile()) {
+            found = true;
         }
     } else if (Util.isMacOS()) {
         File agentsDir = Path.of(System.getProperty("user.home"), "Library", "LaunchAgents").toFile();
@@ -2536,13 +3071,9 @@ try {
         if (plists != null) {
             for (File plist : plists) {
                 try {
-                    String content = Files.readString(plist.toPath(), StandardCharsets.UTF_8);
-                    if (content.contains("PeerBanHelper-GUI-Silent")) {
-                        try {
-                            new ProcessBuilder("launchctl", "unload", "-w", plist.getAbsolutePath()).start().waitFor();
-                        } catch (Exception ignored) {
-                        }
-                        Files.deleteIfExists(plist.toPath());
+                    if (Files.readString(plist.toPath(), StandardCharsets.UTF_8).contains("PeerBanHelper-GUI-Silent")) {
+                        found = true;
+                        break;
                     }
                 } catch (Exception ignored) {
                 }
@@ -2554,61 +3085,28 @@ try {
         if (units != null) {
             for (File unit : units) {
                 try {
-                    String content = Files.readString(unit.toPath(), StandardCharsets.UTF_8);
-                    if (content.contains("PeerBanHelper-GUI-Silent")) {
-                        try {
-                            new ProcessBuilder("systemctl", "--user", "disable", "--now", unit.getName()).start().waitFor();
-                        } catch (Exception ignored) {
-                        }
-                        Files.deleteIfExists(unit.toPath());
+                    if (Files.readString(unit.toPath(), StandardCharsets.UTF_8).contains("PeerBanHelper-GUI-Silent")) {
+                        found = true;
+                        break;
                     }
                 } catch (Exception ignored) {
                 }
             }
-            try {
-                new ProcessBuilder("systemctl", "--user", "daemon-reload").start().waitFor();
-            } catch (Exception ignored) {
-            }
         }
-        Files.deleteIfExists(Path.of(System.getProperty("user.home"), ".config", "autostart", "PeerBanHelper.desktop"));
+        if (!found
+                &amp;&amp; Path.of(System.getProperty("user.home"), ".config", "autostart", "PeerBanHelper.desktop").toFile().isFile()) {
+            found = true;
+        }
     }
 } catch (Exception ignored) {
 }
-return true;</property>
-                    </object>
-                  </property>
-                </serializedBean>
-              </action>
-              <action name="Remove system startup items" id="544" beanClass="com.install4j.runtime.beans.actions.control.RunScriptAction" actionElevationType="elevated" rollbackBarrierExitCode="0">
-                <serializedBean>
-                  <property name="script">
-                    <object class="com.install4j.api.beans.ScriptProperty">
-                      <property name="value" type="string">import java.nio.file.Files;
-import java.nio.file.Path;
 
-try {
-    String programData = System.getenv("ProgramData");
-    if (programData != null &amp;&amp; !programData.isBlank()) {
-        Files.deleteIfExists(Path.of(programData, "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "PeerBanHelper.lnk"));
-    }
-} catch (Exception ignored) {
-}
+context.setVariable("applyStartupAddOk", Boolean.valueOf(found));
+context.setVariable("applyStartupStatus", (removeOk &amp;&amp; found) ? "ok" : "failed");
 return true;</property>
                     </object>
                   </property>
                 </serializedBean>
-                <condition>Util.isWindows()</condition>
-              </action>
-              <action id="545" beanClass="com.install4j.runtime.beans.actions.desktop.AddStartupItemAction" actionElevationType="elevated" rollbackBarrierExitCode="0">
-                <serializedBean>
-                  <property name="executable">
-                    <object class="java.io.File">
-                      <string>PeerBanHelper-GUI-Silent</string>
-                    </object>
-                  </property>
-                  <property name="name" type="string">PeerBanHelper</property>
-                </serializedBean>
-                <condition>!context.getBooleanVariable("registerSystemService") &amp;&amp; "silent".equals(context.getVariable("runAtLogin"))</condition>
               </action>
               <action id="546" beanClass="com.install4j.runtime.beans.actions.control.SetMessageAction" actionElevationType="none" rollbackBarrierExitCode="0">
                 <serializedBean>
@@ -2620,56 +3118,120 @@ return true;</property>
                 <serializedBean>
                   <property name="launcherId" type="string">291</property>
                 </serializedBean>
-                <condition>!context.getBooleanVariable("registerSystemService") &amp;&amp; context.getBooleanVariable("initialRegisterSystemService")</condition>
+                <condition>!context.getBooleanVariable("targetRegisterSystemService") &amp;&amp; context.getBooleanVariable("initialRegisterSystemService")</condition>
               </action>
               <action name="Uninstall system service" id="548" beanClass="com.install4j.runtime.beans.actions.control.RunScriptAction" actionElevationType="elevated" rollbackBarrierExitCode="0" failureStrategy="ask" errorMessage="${i18n:configtool.apply.error.serviceUninstall}">
                 <serializedBean>
                   <property name="script">
                     <object class="com.install4j.api.beans.ScriptProperty">
-                      <property name="value" type="string">import com.install4j.api.context.LauncherSetup;
+                      <property name="value" type="string">import com.install4j.api.ServiceInfo;
+import com.install4j.api.context.LauncherSetup;
 import com.install4j.api.windows.service.WinServices;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
 LauncherSetup serviceLauncher = context.getLauncherById("291");
+File serviceExe = serviceLauncher != null ? context.getDestinationFile(serviceLauncher.getRelativeFileName()) : null;
+
 if (Util.isWindows()) {
     String serviceName = serviceLauncher != null ? serviceLauncher.getName() : "PeerBanHelper Service";
     if (WinServices.isInstalled(serviceName)) {
         WinServices.uninstall(serviceName);
     }
+    if (WinServices.isInstalled(serviceName)) {
+        return false;
+    }
 } else if (Util.isMacOS()) {
+    String target = "system/com.ghostchu.peerbanhelper.service";
     Path plist = Path.of("/Library/LaunchDaemons/com.ghostchu.peerbanhelper.service.plist");
-    try {
-        new ProcessBuilder("launchctl", "bootout", "system/com.ghostchu.peerbanhelper.service").start().waitFor();
-    } catch (Exception ignored) {
+    Process checkLoaded = new ProcessBuilder("launchctl", "print", target).redirectErrorStream(true).start();
+    checkLoaded.getInputStream().readAllBytes();
+    boolean loaded = (checkLoaded.waitFor() == 0);
+    if (loaded) {
+        Process bootout = new ProcessBuilder("launchctl", "bootout", target).redirectErrorStream(true).start();
+        bootout.getInputStream().readAllBytes();
+        int rc = bootout.waitFor();
+        if (rc != 0 &amp;&amp; Files.exists(plist)) {
+            Process unload = new ProcessBuilder("launchctl", "unload", "-w", plist.toString()).redirectErrorStream(true).start();
+            unload.getInputStream().readAllBytes();
+            unload.waitFor();
+        }
+        Process verifyUnloaded = new ProcessBuilder("launchctl", "print", target).redirectErrorStream(true).start();
+        verifyUnloaded.getInputStream().readAllBytes();
+        if (verifyUnloaded.waitFor() == 0) {
+            return false;
+        }
     }
     if (Files.exists(plist)) {
-        try {
-            new ProcessBuilder("launchctl", "unload", "-w", plist.toString()).start().waitFor();
-        } catch (Exception ignored) {
-        }
-        Files.deleteIfExists(plist);
+        Files.delete(plist);
+    }
+    if (Files.exists(plist)) {
+        return false;
     }
 } else {
     String unitName = "PeerBanHelper-Service.service";
-    try {
-        new ProcessBuilder("/usr/bin/systemctl", "--no-ask-password", "stop", unitName).start().waitFor();
-        new ProcessBuilder("/usr/bin/systemctl", "--no-ask-password", "disable", unitName).start().waitFor();
-    } catch (Exception ignored) {
+    Path unitPath = Path.of("/etc/systemd/system", unitName);
+    Path initdPath = Path.of("/etc/init.d/PeerBanHelper-Service");
+    boolean hasSystemctl = new File("/usr/bin/systemctl").isFile();
+    boolean touchedSystemd = false;
+    if (hasSystemctl) {
+        Process isActiveProc = new ProcessBuilder("/usr/bin/systemctl", "--no-ask-password", "is-active", "--quiet", unitName).redirectErrorStream(true).start();
+        isActiveProc.getInputStream().readAllBytes();
+        boolean isActive = (isActiveProc.waitFor() == 0);
+        if (isActive) {
+            Process stopProc = new ProcessBuilder("/usr/bin/systemctl", "--no-ask-password", "stop", unitName).redirectErrorStream(true).start();
+            stopProc.getInputStream().readAllBytes();
+            int stopRc = stopProc.waitFor();
+            Process verifyStop = new ProcessBuilder("/usr/bin/systemctl", "--no-ask-password", "is-active", "--quiet", unitName).redirectErrorStream(true).start();
+            verifyStop.getInputStream().readAllBytes();
+            if (stopRc != 0 || verifyStop.waitFor() == 0) {
+                return false;
+            }
+            touchedSystemd = true;
+        }
+        Process isEnabledProc = new ProcessBuilder("/usr/bin/systemctl", "--no-ask-password", "is-enabled", "--quiet", unitName).redirectErrorStream(true).start();
+        isEnabledProc.getInputStream().readAllBytes();
+        boolean isEnabled = (isEnabledProc.waitFor() == 0);
+        if (isEnabled) {
+            Process disProc = new ProcessBuilder("/usr/bin/systemctl", "--no-ask-password", "disable", unitName).redirectErrorStream(true).start();
+            disProc.getInputStream().readAllBytes();
+            int disRc = disProc.waitFor();
+            Process verifyDis = new ProcessBuilder("/usr/bin/systemctl", "--no-ask-password", "is-enabled", "--quiet", unitName).redirectErrorStream(true).start();
+            verifyDis.getInputStream().readAllBytes();
+            if (disRc != 0 || verifyDis.waitFor() == 0) {
+                return false;
+            }
+            touchedSystemd = true;
+        }
     }
-    Files.deleteIfExists(Path.of("/etc/systemd/system", unitName));
-    try {
-        new ProcessBuilder("/usr/bin/systemctl", "--no-ask-password", "daemon-reload").start().waitFor();
-    } catch (Exception ignored) {
+    if (Files.exists(unitPath)) {
+        Files.delete(unitPath);
+        touchedSystemd = true;
     }
-    Files.deleteIfExists(Path.of("/etc/init.d/PeerBanHelper-Service"));
+    if (hasSystemctl &amp;&amp; touchedSystemd) {
+        Process reloadProc = new ProcessBuilder("/usr/bin/systemctl", "--no-ask-password", "daemon-reload").redirectErrorStream(true).start();
+        reloadProc.getInputStream().readAllBytes();
+        if (reloadProc.waitFor() != 0) {
+            return false;
+        }
+    }
+    if (Files.exists(initdPath)) {
+        Files.delete(initdPath);
+    }
+    if (Files.exists(unitPath) || Files.exists(initdPath)
+            || (serviceExe != null &amp;&amp; ServiceInfo.isServiceInstalled(serviceExe))) {
+        return false;
+    }
 }
+
+context.setVariable("applyServiceUninstallOk", Boolean.TRUE);
+context.setVariable("applyServiceStatus", "ok");
 return true;</property>
                     </object>
                   </property>
                 </serializedBean>
-                <condition>!context.getBooleanVariable("registerSystemService") &amp;&amp; context.getBooleanVariable("initialRegisterSystemService")</condition>
+                <condition>!context.getBooleanVariable("targetRegisterSystemService") &amp;&amp; context.getBooleanVariable("initialRegisterSystemService")</condition>
               </action>
               <action id="549" beanClass="com.install4j.runtime.beans.actions.services.InstallServiceAction" actionElevationType="elevated" rollbackBarrierExitCode="0" failureStrategy="ask" errorMessage="${i18n:configtool.apply.error.serviceInstall}">
                 <serializedBean>
@@ -2682,7 +3244,43 @@ return true;</property>
                   <property name="restartOnFailure" type="boolean" value="true" />
                   <property name="windowsPriority" type="enum" class="com.install4j.runtime.beans.actions.services.WindowsPriority" value="IDLE_PRIORITY_CLASS" />
                 </serializedBean>
-                <condition>context.getBooleanVariable("registerSystemService") &amp;&amp; !context.getBooleanVariable("initialRegisterSystemService")</condition>
+                <condition>context.getBooleanVariable("targetRegisterSystemService") &amp;&amp; !context.getBooleanVariable("initialRegisterSystemService")</condition>
+              </action>
+              <action name="Verify service installation" id="565" beanClass="com.install4j.runtime.beans.actions.control.RunScriptAction" actionElevationType="elevated" rollbackBarrierExitCode="0">
+                <serializedBean>
+                  <property name="script">
+                    <object class="com.install4j.api.beans.ScriptProperty">
+                      <property name="value" type="string">import com.install4j.api.ServiceInfo;
+import com.install4j.api.context.LauncherSetup;
+import com.install4j.api.windows.service.WinServices;
+import java.io.File;
+
+boolean installed = false;
+try {
+    LauncherSetup serviceLauncher = context.getLauncherById("291");
+    if (serviceLauncher != null) {
+        File serviceExe = context.getDestinationFile(serviceLauncher.getRelativeFileName());
+        if (Util.isWindows()) {
+            installed = WinServices.isInstalled(serviceLauncher.getName())
+                || (serviceExe != null &amp;&amp; ServiceInfo.isServiceInstalled(serviceExe));
+        } else if (Util.isMacOS()) {
+            installed = (serviceExe != null &amp;&amp; ServiceInfo.isServiceInstalled(serviceExe))
+                || new File("/Library/LaunchDaemons/com.ghostchu.peerbanhelper.service.plist").isFile();
+        } else {
+            installed = (serviceExe != null &amp;&amp; ServiceInfo.isServiceInstalled(serviceExe))
+                || new File("/etc/systemd/system/PeerBanHelper-Service.service").isFile()
+                || new File("/etc/init.d/PeerBanHelper-Service").isFile();
+        }
+    }
+} catch (Exception ignored) {
+}
+context.setVariable("applyServiceInstallOk", Boolean.valueOf(installed));
+context.setVariable("applyServiceStatus", installed ? "ok" : "failed");
+return true;</property>
+                    </object>
+                  </property>
+                </serializedBean>
+                <condition>context.getBooleanVariable("targetRegisterSystemService") &amp;&amp; !context.getBooleanVariable("initialRegisterSystemService")</condition>
               </action>
               <action id="550" beanClass="com.install4j.runtime.beans.actions.control.SetMessageAction" actionElevationType="none" rollbackBarrierExitCode="0">
                 <serializedBean>
@@ -2704,6 +3302,7 @@ if (context.getBooleanVariable("disableAutoUpdates")) {
 } else {
     Files.deleteIfExists(disableFile);
 }
+context.setVariable("applyUpdatesStatus", "ok");
 return true;</property>
                     </object>
                   </property>
@@ -2715,23 +3314,21 @@ return true;</property>
                   <property name="useStatus" type="boolean" value="true" />
                 </serializedBean>
               </action>
-              <action name="Write user java.vmoptions" id="553" beanClass="com.install4j.runtime.beans.actions.control.RunScriptAction" actionElevationType="none" rollbackBarrierExitCode="0" failureStrategy="ask" errorMessage="${i18n:configtool.apply.error.vmoptions}">
+              <action name="Prepare vmoptions content" id="567" beanClass="com.install4j.runtime.beans.actions.control.RunScriptAction" actionElevationType="none" rollbackBarrierExitCode="0">
                 <serializedBean>
                   <property name="script">
                     <object class="com.install4j.api.beans.ScriptProperty">
-                      <property name="value" type="string">import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
+                      <property name="value" type="string">import java.util.ArrayList;
 import java.util.List;
 
-String softMax = (String) context.getVariable("softMaxHeapSize");
+Integer maxRamObj = (Integer) context.getVariable("maxRamPercentage");
+int maxRamPct = maxRamObj != null ? maxRamObj.intValue() : 85;
 String dataDir = (String) context.getVariable("customDataDir");
 String extra = (String) context.getVariable("extraJvmOptions");
 
 List&lt;String&gt; managed = new ArrayList&lt;&gt;();
-if (softMax != null &amp;&amp; !softMax.isBlank()) {
-    managed.add("-XX:SoftMaxHeapSize=" + softMax.trim());
+if (maxRamPct != 85) {
+    managed.add("-XX:MaxRAMPercentage=" + maxRamPct + ".0");
 }
 if (dataDir != null &amp;&amp; !dataDir.isBlank()) {
     managed.add("-Dpbh.datadir=" + dataDir.trim());
@@ -2756,39 +3353,135 @@ String nl = System.lineSeparator();
 String content = outLines.isEmpty() ? "" : String.join(nl, outLines) + nl;
 context.setVariable("vmOptionsContent", content);
 
-Path userVmOptions = Path.of((String) context.getVariable("userJvmOptionsPath"));
-if (userVmOptions.getParent() != null) {
-    Files.createDirectories(userVmOptions.getParent());
+boolean userReadFailed = context.getBooleanVariable("userVmOptionsReadFailed");
+boolean jvmChanged = context.getBooleanVariable("jvmSettingsChanged");
+if (userReadFailed) {
+    context.setVariable("applyUserVmStatus", "read_failed");
+} else if (jvmChanged) {
+    context.setVariable("applyUserVmStatus", "failed");
+} else {
+    context.setVariable("applyUserVmStatus", "unchanged");
 }
-Files.writeString(userVmOptions, content, StandardCharsets.UTF_8);
+
+boolean targetService = context.getBooleanVariable("targetRegisterSystemService");
+if (!Util.isWindows() || !targetService) {
+    context.setVariable("applyServiceVmStatus", "na");
+} else if (context.getBooleanVariable("serviceVmOptionsReadFailed") || userReadFailed) {
+    context.setVariable("applyServiceVmStatus", "read_failed");
+} else if (!context.getBooleanVariable("syncServiceVmOptions")) {
+    context.setVariable("applyServiceVmStatus",
+        context.getBooleanVariable("serviceVmOptionsDiffersFromUser") ? "skipped_diff" : "unchanged");
+} else if (jvmChanged || !context.getBooleanVariable("serviceVmOptionsExists") || context.getBooleanVariable("serviceVmOptionsDiffersFromUser")) {
+    context.setVariable("applyServiceVmStatus", "failed");
+} else {
+    context.setVariable("applyServiceVmStatus", "unchanged");
+}
 return true;</property>
                     </object>
                   </property>
                 </serializedBean>
+              </action>
+              <action name="Write user java.vmoptions" id="553" beanClass="com.install4j.runtime.beans.actions.control.RunScriptAction" actionElevationType="none" rollbackBarrierExitCode="0" failureStrategy="ask" errorMessage="${i18n:configtool.apply.error.vmoptions}">
+                <serializedBean>
+                  <property name="script">
+                    <object class="com.install4j.api.beans.ScriptProperty">
+                      <property name="value" type="string">import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+
+String content = (String) context.getVariable("vmOptionsContent");
+Path target = Path.of((String) context.getVariable("userJvmOptionsPath"));
+Path parent = target.getParent();
+if (parent != null) {
+    Files.createDirectories(parent);
+}
+Path tmp = Files.createTempFile(parent, "java.vmoptions.", ".tmp");
+try {
+    Files.writeString(tmp, content == null ? "" : content, StandardCharsets.UTF_8);
+    try {
+        Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+    } catch (AtomicMoveNotSupportedException ignored) {
+        Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+    }
+} catch (Exception e) {
+    try {
+        Files.deleteIfExists(tmp);
+    } catch (Exception ignored) {
+    }
+    throw e;
+}
+context.setVariable("applyUserVmStatus", "ok");
+return true;</property>
+                    </object>
+                  </property>
+                </serializedBean>
+                <condition>"failed".equals(context.getVariable("applyUserVmStatus"))</condition>
               </action>
               <action name="Sync Windows service java.vmoptions" id="554" beanClass="com.install4j.runtime.beans.actions.control.RunScriptAction" actionElevationType="elevated" rollbackBarrierExitCode="0" failureStrategy="ask" errorMessage="${i18n:configtool.apply.error.serviceVmoptions}">
                 <serializedBean>
                   <property name="script">
                     <object class="com.install4j.api.beans.ScriptProperty">
                       <property name="value" type="string">import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 
 String servicePathStr = (String) context.getVariable("serviceJvmOptionsPath");
 if (servicePathStr == null || servicePathStr.isBlank()) {
     return true;
 }
-Path serviceVmOptions = Path.of(servicePathStr);
-if (serviceVmOptions.getParent() != null) {
-    Files.createDirectories(serviceVmOptions.getParent());
+Path target = Path.of(servicePathStr);
+Path parent = target.getParent();
+if (parent != null) {
+    Files.createDirectories(parent);
 }
 String content = (String) context.getVariable("vmOptionsContent");
-Files.writeString(serviceVmOptions, content == null ? "" : content, StandardCharsets.UTF_8);
+Path tmp = Files.createTempFile(parent, "java.vmoptions.", ".tmp");
+try {
+    Files.writeString(tmp, content == null ? "" : content, StandardCharsets.UTF_8);
+    try {
+        Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+    } catch (AtomicMoveNotSupportedException ignored) {
+        Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+    }
+} catch (Exception e) {
+    try {
+        Files.deleteIfExists(tmp);
+    } catch (Exception ignored) {
+    }
+    throw e;
+}
+context.setVariable("applyServiceVmStatus", "ok");
 return true;</property>
                     </object>
                   </property>
                 </serializedBean>
-                <condition>Util.isWindows() &amp;&amp; context.getBooleanVariable("registerSystemService")</condition>
+                <condition>"failed".equals(context.getVariable("applyServiceVmStatus"))</condition>
+              </action>
+              <action name="Prepare response file values" id="566" beanClass="com.install4j.runtime.beans.actions.control.RunScriptAction" actionElevationType="none" rollbackBarrierExitCode="0">
+                <serializedBean>
+                  <property name="script">
+                    <object class="com.install4j.api.beans.ScriptProperty">
+                      <property name="value" type="string">// Only persist variables whose OS changes actually succeeded
+if ("failed".equals(context.getVariable("applyServiceStatus"))) {
+    context.setVariable("registerSystemService",
+        Boolean.valueOf(context.getBooleanVariable("initialRegisterSystemService")));
+} else {
+    context.setVariable("registerSystemService",
+        Boolean.valueOf(context.getBooleanVariable("targetRegisterSystemService")));
+}
+if ("failed".equals(context.getVariable("applyStartupStatus"))) {
+    context.setVariable("runAtLogin", context.getVariable("initialRunAtLogin"));
+} else {
+    context.setVariable("runAtLogin", context.getVariable("targetRunAtLogin"));
+}
+return true;</property>
+                    </object>
+                  </property>
+                </serializedBean>
               </action>
               <action id="555" beanClass="com.install4j.runtime.beans.actions.misc.ModifyResponseFileAction" actionElevationType="elevated" rollbackBarrierExitCode="0">
                 <serializedBean>
@@ -2810,22 +3503,63 @@ return true;</property>
                 <serializedBean>
                   <property name="script">
                     <object class="com.install4j.api.beans.ScriptProperty">
-                      <property name="value" type="string">boolean isService = context.getBooleanVariable("registerSystemService");
-String runAtLogin = (String) context.getVariable("runAtLogin");
+                      <property name="value" type="string">boolean targetService = context.getBooleanVariable("targetRegisterSystemService");
+String targetStartup = (String) context.getVariable("targetRunAtLogin");
 boolean disableUpdates = context.getBooleanVariable("disableAutoUpdates");
-String softMax = (String) context.getVariable("softMaxHeapSize");
+Integer maxRamObj = (Integer) context.getVariable("maxRamPercentage");
+int maxRamPct = maxRamObj != null ? maxRamObj.intValue() : 85;
 String dataDir = (String) context.getVariable("customDataDir");
 String extra = (String) context.getVariable("extraJvmOptions");
 String userVmPath = (String) context.getVariable("userJvmOptionsPath");
 String serviceVmPath = (String) context.getVariable("serviceJvmOptionsPath");
 
-String modeText = context.getMessage(isService ? "configtool.summary.mode.service" : "configtool.summary.mode.normal");
-String startupText = isService
+String serviceStatus = (String) context.getVariable("applyServiceStatus");
+String startupStatus = (String) context.getVariable("applyStartupStatus");
+String updatesStatus = (String) context.getVariable("applyUpdatesStatus");
+String userVmStatus = (String) context.getVariable("applyUserVmStatus");
+String serviceVmStatus = (String) context.getVariable("applyServiceVmStatus");
+
+boolean anyFailed = "failed".equals(serviceStatus)
+    || "failed".equals(startupStatus)
+    || "failed".equals(updatesStatus)
+    || "failed".equals(userVmStatus)
+    || "read_failed".equals(userVmStatus)
+    || "failed".equals(serviceVmStatus)
+    || "read_failed".equals(serviceVmStatus);
+
+context.setVariable("finishTitle", context.getMessage(anyFailed ? "configtool.finish.partialTitle" : "configtool.finish.title"));
+context.setVariable("finishInfo", context.getMessage(anyFailed ? "configtool.finish.partialInfo" : "configtool.finish.info"));
+
+String failedTag = context.getMessage("configtool.summary.status.failed");
+String unchangedTag = context.getMessage("configtool.summary.status.unchanged");
+String readFailedTag = context.getMessage("configtool.summary.status.readFailed");
+String skippedDiffTag = context.getMessage("configtool.summary.status.skippedDiff");
+
+String modeText = context.getMessage(targetService ? "configtool.summary.mode.service" : "configtool.summary.mode.normal");
+if ("failed".equals(serviceStatus)) {
+    modeText = modeText + " " + failedTag;
+} else if ("unchanged".equals(serviceStatus)) {
+    modeText = modeText + " " + unchangedTag;
+}
+
+String startupText = targetService
     ? context.getMessage("configtool.summary.startup.managedByService")
-    : context.getMessage("silent".equals(runAtLogin) ? "runatlogin.option.silent" : "runatlogin.option.no");
+    : context.getMessage("silent".equals(targetStartup) ? "runatlogin.option.silent" : "runatlogin.option.no");
+if ("failed".equals(startupStatus)) {
+    startupText = startupText + " " + failedTag;
+}
+
 String updatesText = context.getMessage(disableUpdates ? "configtool.summary.updates.disabled" : "configtool.summary.updates.enabled");
-String softMaxText = (softMax == null || softMax.isBlank()) ? context.getMessage("configtool.summary.softmax.default") : softMax;
-String dataDirText = (dataDir == null || dataDir.isBlank()) ? context.getMessage("configtool.summary.datadir.default") : dataDir;
+if ("failed".equals(updatesStatus)) {
+    updatesText = updatesText + " " + failedTag;
+}
+
+String maxRamText = maxRamPct == 85
+    ? context.getMessage("configtool.summary.maxram.default")
+    : (maxRamPct + "%");
+String dataDirText = (dataDir == null || dataDir.isBlank())
+    ? context.getMessage("configtool.summary.datadir.default")
+    : dataDir;
 
 int extraCount = 0;
 if (extra != null &amp;&amp; !extra.isBlank()) {
@@ -2836,16 +3570,36 @@ if (extra != null &amp;&amp; !extra.isBlank()) {
     }
 }
 
+String userVmSuffix = "";
+if ("failed".equals(userVmStatus)) {
+    userVmSuffix = " " + failedTag;
+} else if ("read_failed".equals(userVmStatus)) {
+    userVmSuffix = " " + readFailedTag;
+} else if ("unchanged".equals(userVmStatus)) {
+    userVmSuffix = " " + unchangedTag;
+}
+
 StringBuilder sb = new StringBuilder();
 sb.append(context.getMessage("configtool.summary.line.mode", modeText)).append("\n");
 sb.append(context.getMessage("configtool.summary.line.startup", startupText)).append("\n");
 sb.append(context.getMessage("configtool.summary.line.updates", updatesText)).append("\n");
-sb.append(context.getMessage("configtool.summary.line.softmax", softMaxText)).append("\n");
-sb.append(context.getMessage("configtool.summary.line.datadir", dataDirText)).append("\n");
-sb.append(context.getMessage("configtool.summary.line.extra", Integer.valueOf(extraCount))).append("\n");
-sb.append(context.getMessage("configtool.summary.line.vmoptionsFile", userVmPath));
-if (Util.isWindows() &amp;&amp; isService &amp;&amp; serviceVmPath != null &amp;&amp; !serviceVmPath.isBlank()) {
-    sb.append("\n").append(context.getMessage("configtool.summary.line.serviceVmoptionsFile", serviceVmPath));
+sb.append(context.getMessage("configtool.summary.line.maxram", maxRamText + userVmSuffix)).append("\n");
+sb.append(context.getMessage("configtool.summary.line.datadir", dataDirText + userVmSuffix)).append("\n");
+sb.append(context.getMessage("configtool.summary.line.extra", Integer.valueOf(extraCount))).append(userVmSuffix).append("\n");
+sb.append(context.getMessage("configtool.summary.line.vmoptionsFile", userVmPath + userVmSuffix));
+
+if (Util.isWindows() &amp;&amp; targetService &amp;&amp; serviceVmPath != null &amp;&amp; !serviceVmPath.isBlank()) {
+    String svcSuffix = "";
+    if ("failed".equals(serviceVmStatus)) {
+        svcSuffix = " " + failedTag;
+    } else if ("read_failed".equals(serviceVmStatus)) {
+        svcSuffix = " " + readFailedTag;
+    } else if ("skipped_diff".equals(serviceVmStatus)) {
+        svcSuffix = " " + skippedDiffTag;
+    } else if ("unchanged".equals(serviceVmStatus)) {
+        svcSuffix = " " + unchangedTag;
+    }
+    sb.append("\n").append(context.getMessage("configtool.summary.line.serviceVmoptionsFile", serviceVmPath + svcSuffix));
 }
 context.setVariable("configSummary", sb.toString());
 return true;</property>
@@ -2864,12 +3618,12 @@ return true;</property>
           </screen>
           <screen name="Finish" id="560" beanClass="com.install4j.runtime.beans.screens.FormScreen" styleId="7" rollbackBarrierExitCode="0" finishScreen="true">
             <serializedBean>
-              <property name="title" type="string">${i18n:configtool.finish.title}</property>
+              <property name="title" type="string">${installer:finishTitle}</property>
             </serializedBean>
             <formComponents>
               <formComponent id="561" beanClass="com.install4j.runtime.beans.formcomponents.MultilineLabelComponent" insetBottom="12">
                 <serializedBean>
-                  <property name="labelText" type="string">${i18n:configtool.finish.info}</property>
+                  <property name="labelText" type="string">${installer:finishInfo}</property>
                 </serializedBean>
               </formComponent>
               <formComponent id="562" beanClass="com.install4j.runtime.beans.formcomponents.MultilineLabelComponent">

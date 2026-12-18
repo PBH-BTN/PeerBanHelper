@@ -44,19 +44,22 @@ unsupported-os=很抱歉，您当前使用的操作系统不受支持，安装�
 
 configtool.windowTitle=PeerBanHelper 高级配置工具
 configtool.welcome.title=欢迎使用 PeerBanHelper 高级配置工具
-configtool.welcome.info=本向导可帮助您调整 PeerBanHelper 的高级运行配置，包括开机启动模式、常规/系统服务运行模式、自动更新开关、SoftMaxHeapSize 内存参数、额外 JVM 启动参数以及自定义数据目录。\n\n建议在应用更改前先退出正在运行的 PeerBanHelper；保存完成后需重启 PeerBanHelper（或重启系统服务）以使新配置生效。
+configtool.welcome.info=本向导可帮助您调整 PeerBanHelper 的高级运行配置，包括开机启动模式、常规/系统服务运行模式、自动更新开关、最大内存占比（MaxRAMPercentage）、额外 JVM 启动参数以及自定义数据目录。\n\n建议在应用更改前先退出正在运行的 PeerBanHelper；保存完成后需重启 PeerBanHelper（或重启系统服务）以使新配置生效。
 configtool.startup.title=启动模式与自动更新
 configtool.startup.subtitle=配置 PeerBanHelper 的运行模式、开机自启动以及自动更新程序。
 configtool.mode.section=运行模式（取消勾选即为常规启动，勾选则为系统服务启动）
 configtool.service.alreadyRegistered=检测到当前已注册为系统服务，保留系统服务模式时无需重新输入服务注册代码。
 configtool.updates.disable=停用自动更新检查（创建 disable-checking-updates.txt）
 configtool.jvm.title=JVM 参数与数据目录
-configtool.jvm.subtitle=配置 SoftMaxHeapSize、自定义数据目录以及额外的 JVM 启动参数。
-configtool.jvm.softmax.label=SoftMaxHeapSize（留空使用默认 386M）
-configtool.jvm.softmax.help=<html>设置 JVM 的 <code>-XX:SoftMaxHeapSize</code> 目标堆内存大小（例如 <code>512M</code>、<code>1G</code>、<code>2048M</code>），不得小于 <code>386M</code>。<br>留空则使用默认内置值 <code>386M</code>。</html>
-configtool.jvm.softmax.invalidFormat=SoftMaxHeapSize 格式无效，请输入正整数加单位（例如 512M、1G、2048M），或留空以使用默认值。
-configtool.jvm.softmax.tooSmall=SoftMaxHeapSize 不能小于 386M。
-configtool.jvm.softmax.tooLarge=SoftMaxHeapSize 超过了当前允许的最大堆内存限制（约 {0} MiB），请调小该值或先在额外 JVM 参数中配置更大的 -Xmx。
+configtool.jvm.subtitle=配置最大内存占比（MaxRAMPercentage）、自定义数据目录以及额外的 JVM 启动参数。
+configtool.jvm.readFailed.banner=检测到以下现有 JVM 配置文件读取失败，为防止丢失原配置，向导已禁止覆盖对应文件；请先检查文件权限或编码后重试：\n{0}
+configtool.jvm.readFailed.entry=- {0}（{1}）
+configtool.jvm.maxram.label=最大堆内存占比（MaxRAMPercentage，默认 85%）
+configtool.jvm.maxram.help=<html>通过 <code>-XX:MaxRAMPercentage</code> 设置 G1GC 可使用的最大物理内存占比（10% - 95%，内置默认值为 <code>85%</code>）。<br>注意：若在下方额外 JVM 参数中显式指定了 <code>-Xmx</code> 或 <code>-XX:MaxHeapSize=</code>，JVM 将优先使用后者。</html>
+configtool.jvm.maxram.current=当前值：{0}%
+configtool.jvm.maxram.currentWithMem=当前值：{0}%（约 {1} GiB / {2} GiB 物理内存）
+configtool.jvm.maxram.outOfRange=MaxRAMPercentage 必须在 10% 到 95% 之间。
+configtool.jvm.maxram.heapTooSmall=计算得到的有效最大堆内存过小（约 {0} MiB），至少需要 128 MiB 才能正常启动 PeerBanHelper。
 configtool.jvm.datadir.label=数据目录覆盖（留空使用平台默认位置）
 configtool.jvm.datadir.help=<html>通过 <code>-Dpbh.datadir</code> 覆盖 PeerBanHelper 的数据存储目录。留空或清空后将恢复当前平台的默认行为。<br>注意：修改此路径不会自动迁移旧目录中的已有数据，请按需手动复制。</html>
 configtool.jvm.datadir.clear=清空并恢复当前平台默认目录
@@ -64,10 +67,16 @@ configtool.jvm.datadir.invalid=数据目录路径无效，请检查路径格式�
 configtool.jvm.datadir.isFile=所选数据目录路径指向一个已存在的文件，请选择一个文件夹路径。
 configtool.jvm.datadir.parentMissing=数据目录所在磁盘或上级目录不存在，请检查路径是否正确。
 configtool.jvm.extra.label=额外 JVM 参数（每行一条）
-configtool.jvm.extra.help=<html>写入用户 <code>java.vmoptions</code> 文件的额外 JVM 参数，每行一条（例如 <code>-Xmx2G</code>、<code>-Dfoo=bar</code>），以 <code>#</code> 开头的行将作为注释保留。<br>请勿在此重复填写 <code>-XX:SoftMaxHeapSize=</code> 或 <code>-Dpbh.datadir=</code>。</html>
-configtool.jvm.extra.invalidLine=额外 JVM 参数中存在无效行（每条参数必须以 "-" 开头，且不能使用 -include-options）：\n{0}
-configtool.jvm.extra.duplicateSoftMax=请勿在额外 JVM 参数中填写 -XX:SoftMaxHeapSize=，请直接使用上方的 SoftMaxHeapSize 输入框。
+configtool.jvm.extra.help=<html>写入用户 <code>java.vmoptions</code> 文件的额外 JVM 参数，每行一条（例如 <code>-Xmx2G</code>、<code>-Dfoo=bar</code>），以 <code>#</code> 开头的行将作为注释保留。<br>请勿在此重复填写 <code>-XX:MaxRAMPercentage=</code> 或 <code>-Dpbh.datadir=</code>。</html>
+configtool.jvm.extra.invalidLine=额外 JVM 参数中存在无效行（每条参数必须以 "-" 开头，且不能新增 -include-options）：\n{0}
+configtool.jvm.extra.duplicateMaxRamPct=请勿在额外 JVM 参数中填写 -XX:MaxRAMPercentage=，请直接使用上方的滑块进行调整。
 configtool.jvm.extra.duplicateDataDir=请勿在额外 JVM 参数中填写 -Dpbh.datadir=，请直接使用上方的数据目录覆盖输入框。
+configtool.jvm.extra.invalidHeapSize=堆内存参数格式无效，请使用有效的字节数或 K/M/G/T 单位（例如 -Xmx2G、-Xmx536870912、-XX:MaxHeapSize=512M）：\n{0}
+configtool.jvm.extra.unsupportedMaxHeap=暂不支持使用该参数覆盖最大堆限制，请改用上方的 MaxRAMPercentage 滑块或 -Xmx / -XX:MaxHeapSize=：\n{0}
+configtool.jvm.extra.softMaxExceedsMaxHeap=额外 JVM 参数中的 -XX:SoftMaxHeapSize（约 {0} MiB）超过了当前有效最大堆内存（约 {1} MiB），JVM 将无法启动，请调大最大堆或调小 SoftMaxHeapSize。
+configtool.jvm.syncService.label=将当前 JVM 与数据目录配置同步写入 Windows 系统服务配置文件
+configtool.jvm.syncService.help=<html>Windows 系统服务以 LocalSystem 运行，使用 <code>%SystemRoot%\System32\config\systemprofile\AppData\Local\PeerBanHelper\java.vmoptions</code>。<br>勾选后将在应用配置时把当前配置同步写入该文件。</html>
+configtool.jvm.syncService.diffWarning=注意：检测到现有 Windows 服务配置文件与当前用户配置不同，为避免覆盖原有服务参数已默认取消勾选；如需覆盖同步，请手动勾选上方复选框。
 configtool.apply.title=正在应用配置
 configtool.apply.subtitle=请稍候，正在写入 PeerBanHelper 的高级配置...
 configtool.apply.preparing=正在准备应用配置...
@@ -75,24 +84,32 @@ configtool.apply.step.startup=正在更新开机启动设置...
 configtool.apply.step.service=正在更新系统服务配置...
 configtool.apply.step.updates=正在更新自动更新设置...
 configtool.apply.step.vmoptions=正在写入 JVM 启动参数与数据目录配置...
+configtool.apply.error.startupRemove=清理现有开机启动项失败，请检查权限或手动检查系统启动项。
+configtool.apply.error.startupAdd=添加开机启动项失败，请确认已授予必要权限。
 configtool.apply.error.serviceInstall=安装系统服务失败，请确认已授予管理员权限并重试。
 configtool.apply.error.serviceUninstall=卸载系统服务失败，请确认服务未被占用且已授予管理员权限。
 configtool.apply.error.updates=更新自动更新配置文件（disable-checking-updates.txt）失败，请确认对安装目录具有写权限。
-configtool.apply.error.vmoptions=写入用户 java.vmoptions 文件失败，请检查目录权限。
-configtool.apply.error.serviceVmoptions=同步写入系统服务 java.vmoptions 文件失败，请确认已授予管理员权限。
+configtool.apply.error.vmoptions=写入用户 java.vmoptions 文件失败，原配置文件已保留，请检查目录权限与磁盘空间。
+configtool.apply.error.serviceVmoptions=同步写入系统服务 java.vmoptions 文件失败，原配置文件已保留，请确认管理员权限与磁盘空间。
 configtool.finish.title=配置已完成
 configtool.finish.info=PeerBanHelper 高级配置已成功应用。请重新启动 PeerBanHelper（或重启系统服务）以使所有更改生效。
+configtool.finish.partialTitle=配置部分完成（存在未应用项）
+configtool.finish.partialInfo=部分设置未能成功应用或因原文件无法读取而跳过覆盖，请检查下方各项状态并在解决问题后重试。
 configtool.summary.mode.normal=常规启动
 configtool.summary.mode.service=系统服务启动
 configtool.summary.startup.managedByService=由系统服务接管
 configtool.summary.updates.enabled=已启用
 configtool.summary.updates.disabled=已停用
-configtool.summary.softmax.default=默认（386M）
+configtool.summary.maxram.default=默认（85%）
 configtool.summary.datadir.default=当前平台默认位置
+configtool.summary.status.failed=[未应用 / 失败]
+configtool.summary.status.unchanged=[未修改]
+configtool.summary.status.readFailed=[未应用 / 原文件读取失败，已保留原文件]
+configtool.summary.status.skippedDiff=[未同步 / 与用户配置不同，已保留原服务配置]
 configtool.summary.line.mode=运行模式：{0}
 configtool.summary.line.startup=开机自动启动：{0}
 configtool.summary.line.updates=自动更新：{0}
-configtool.summary.line.softmax=SoftMaxHeapSize：{0}
+configtool.summary.line.maxram=最大堆内存占比（MaxRAMPercentage）：{0}
 configtool.summary.line.datadir=数据目录：{0}
 configtool.summary.line.extra=额外 JVM 参数行数：{0}
 configtool.summary.line.vmoptionsFile=用户配置文件：{0}
