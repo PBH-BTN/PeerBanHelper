@@ -2834,6 +2834,10 @@ return true;</property>
           <variable name="extraJvmOptions" value="" valueClass="string" />
           <variable name="initialMaxRamPercentage" value="85" valueClass="integer" />
           <variable name="initialMaxRamPctPresent" value="false" valueClass="boolean" />
+          <variable name="initialMaxRamRawLine" value="" valueClass="string" />
+          <variable name="initialMaxRamRawValue" value="" valueClass="string" />
+          <variable name="initialMaxRamAdjusted" value="false" valueClass="boolean" />
+          <variable name="startupSettingsChanged" value="false" valueClass="boolean" />
           <variable name="initialCustomDataDir" value="" valueClass="string" />
           <variable name="initialExtraJvmOptions" value="" valueClass="string" />
           <variable name="initialIncludeOptionsLines" value="" valueClass="string" />
@@ -3012,6 +3016,9 @@ context.setVariable("userJvmOptionsPath", userVmOptions.toAbsolutePath().normali
 // 5. Parse user java.vmoptions (distinguish missing file from read failure)
 int maxRamPct = 85;
 boolean maxRamPctPresent = false;
+String maxRamRawLine = "";
+String maxRamRawValue = "";
+boolean maxRamAdjusted = false;
 String dataDir = "";
 List&lt;String&gt; extraLines = new ArrayList&lt;&gt;();
 Set&lt;String&gt; includeLines = new LinkedHashSet&lt;&gt;();
@@ -3040,6 +3047,12 @@ if (userExists) {
                             int rounded = (int) Math.round(parsedPct);
                             maxRamPct = Math.max(10, Math.min(95, rounded));
                             maxRamPctPresent = true;
+                            maxRamRawLine = trimmed;
+                            maxRamRawValue = pctStr;
+                            maxRamAdjusted = (parsedPct &lt; 10.0d || parsedPct &gt; 95.0d
+                                || Math.abs(parsedPct - Math.rint(parsedPct)) &gt; 1e-9d);
+                        } else {
+                            extraLines.add(rawLine);
                         }
                     } catch (NumberFormatException ignored) {
                         extraLines.add(rawLine);
@@ -3079,6 +3092,9 @@ context.setVariable("customDataDir", dataDir);
 context.setVariable("extraJvmOptions", joinedExtra);
 context.setVariable("initialMaxRamPercentage", Integer.valueOf(maxRamPct));
 context.setVariable("initialMaxRamPctPresent", Boolean.valueOf(maxRamPctPresent));
+context.setVariable("initialMaxRamRawLine", maxRamRawLine);
+context.setVariable("initialMaxRamRawValue", maxRamRawValue);
+context.setVariable("initialMaxRamAdjusted", Boolean.valueOf(maxRamAdjusted));
 context.setVariable("initialCustomDataDir", dataDir);
 context.setVariable("initialExtraJvmOptions", joinedExtra);
 context.setVariable("initialIncludeOptionsLines", String.join("\n", includeLines));
@@ -3116,6 +3132,9 @@ if (!serviceExists) {
 
 int svcMaxRamPct = 85;
 boolean svcMaxRamPctPresent = false;
+String svcMaxRamRawLine = "";
+String svcMaxRamRawValue = "";
+boolean svcMaxRamAdjusted = false;
 String svcDataDir = "";
 List&lt;String&gt; svcExtraLines = new ArrayList&lt;&gt;();
 Set&lt;String&gt; svcIncludeLines = new LinkedHashSet&lt;&gt;();
@@ -3142,6 +3161,12 @@ if (!Files.isRegularFile(serviceVmOptions)) {
                         int rounded = (int) Math.round(parsedPct);
                         svcMaxRamPct = Math.max(10, Math.min(95, rounded));
                         svcMaxRamPctPresent = true;
+                        svcMaxRamRawLine = trimmed;
+                        svcMaxRamRawValue = pctStr;
+                        svcMaxRamAdjusted = (parsedPct &lt; 10.0d || parsedPct &gt; 95.0d
+                            || Math.abs(parsedPct - Math.rint(parsedPct)) &gt; 1e-9d);
+                    } else {
+                        svcExtraLines.add(rawLine);
                     }
                 } catch (NumberFormatException ignored) {
                     svcExtraLines.add(rawLine);
@@ -3185,6 +3210,9 @@ if (!userExists &amp;&amp; context.getBooleanVariable("initialRegisterSystemServ
     context.setVariable("extraJvmOptions", svcJoinedExtra);
     context.setVariable("initialMaxRamPercentage", Integer.valueOf(svcMaxRamPct));
     context.setVariable("initialMaxRamPctPresent", Boolean.valueOf(svcMaxRamPctPresent));
+    context.setVariable("initialMaxRamRawLine", svcMaxRamRawLine);
+    context.setVariable("initialMaxRamRawValue", svcMaxRamRawValue);
+    context.setVariable("initialMaxRamAdjusted", Boolean.valueOf(svcMaxRamAdjusted));
     context.setVariable("initialCustomDataDir", svcDataDir);
     context.setVariable("initialExtraJvmOptions", svcJoinedExtra);
     context.setVariable("initialIncludeOptionsLines", String.join("\n", svcIncludeLines));
@@ -3193,11 +3221,13 @@ if (!userExists &amp;&amp; context.getBooleanVariable("initialRegisterSystemServ
 } else if (!userReadFailed) {
     Integer userMaxRamObj = (Integer) context.getVariable("initialMaxRamPercentage");
     int userMaxRamPct = userMaxRamObj != null ? userMaxRamObj.intValue() : 85;
+    String userMaxRamRaw = (String) context.getVariable("initialMaxRamRawValue");
     String userDataDir = (String) context.getVariable("initialCustomDataDir");
     String userExtra = (String) context.getVariable("initialExtraJvmOptions");
     String normUserExtra = userExtra == null ? "" : userExtra.replace("\r\n", "\n").trim();
     String normSvcExtra = svcJoinedExtra.replace("\r\n", "\n").trim();
     boolean differs = (svcMaxRamPct != userMaxRamPct)
+        || !svcMaxRamRawValue.equals(userMaxRamRaw == null ? "" : userMaxRamRaw)
         || !svcDataDir.equals(userDataDir == null ? "" : userDataDir)
         || !normSvcExtra.equals(normUserExtra);
     context.setVariable("serviceVmOptionsDiffersFromUser", Boolean.valueOf(differs));
@@ -3557,7 +3587,20 @@ if (effectiveMaxHeapBytes &lt;= 0L) {
         baseRam = baseRam &gt; 0L ? Math.min(baseRam, customMaxRamBytes) : customMaxRamBytes;
     }
     if (baseRam &gt; 0L) {
-        effectiveMaxHeapBytes = (long) (baseRam * (maxRamPct / 100.0d));
+        double effectivePct = (double) maxRamPct;
+        if (maxRamPct == initMaxRamPct) {
+            String rawVal = (String) context.getVariable("initialMaxRamRawValue");
+            if (rawVal != null &amp;&amp; !rawVal.isBlank()) {
+                try {
+                    double parsedRaw = Double.parseDouble(rawVal);
+                    if (!Double.isNaN(parsedRaw) &amp;&amp; !Double.isInfinite(parsedRaw) &amp;&amp; parsedRaw &gt; 0.0d) {
+                        effectivePct = parsedRaw;
+                    }
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        effectiveMaxHeapBytes = (long) (baseRam * (effectivePct / 100.0d));
     }
 }
 if (effectiveMaxHeapBytes &gt; 0L &amp;&amp; effectiveMaxHeapBytes &lt; 128L * 1024L * 1024L) {
@@ -3671,10 +3714,16 @@ return true;</validation>
                   <property name="variableName" type="string">maxRamPercentage</property>
                 </serializedBean>
               </formComponent>
-              <formComponent id="532" beanClass="com.install4j.runtime.beans.formcomponents.LabelComponent" insetBottom="8">
+              <formComponent id="532" beanClass="com.install4j.runtime.beans.formcomponents.LabelComponent" insetBottom="4">
                 <serializedBean>
                   <property name="labelText" type="string">${i18n:configtool.jvm.maxram.current(${installer:maxRamPercentage})}</property>
                 </serializedBean>
+              </formComponent>
+              <formComponent id="568" beanClass="com.install4j.runtime.beans.formcomponents.MultilineLabelComponent" insetBottom="8">
+                <serializedBean>
+                  <property name="labelText" type="string">${i18n:configtool.jvm.maxram.adjustedNotice(${installer:initialMaxRamRawValue}, ${installer:initialMaxRamPercentage})}</property>
+                </serializedBean>
+                <visibilityScript>return context.getBooleanVariable("initialMaxRamAdjusted");</visibilityScript>
               </formComponent>
               <formComponent id="533" beanClass="com.install4j.runtime.beans.formcomponents.DirectoryChooserComponent">
                 <serializedBean>
@@ -3749,6 +3798,11 @@ context.goForward(1, true, true);</postActivation>
                   <property name="script">
                     <object class="com.install4j.api.beans.ScriptProperty">
                       <property name="value" type="string">boolean targetService = context.getBooleanVariable("registerSystemService");
+boolean initialService = context.getBooleanVariable("initialRegisterSystemService");
+String initialStartup = (String) context.getVariable("initialRunAtLogin");
+if (initialStartup == null || initialStartup.isBlank()) {
+    initialStartup = "no";
+}
 String targetStartup = targetService ? "no" : (String) context.getVariable("runAtLogin");
 if (targetStartup == null || targetStartup.isBlank()) {
     targetStartup = "no";
@@ -3757,12 +3811,21 @@ context.setVariable("runAtLogin", targetStartup);
 context.setVariable("targetRunAtLogin", targetStartup);
 context.setVariable("targetRegisterSystemService", Boolean.valueOf(targetService));
 
-context.setVariable("applyStartupUserRemoveOk", Boolean.FALSE);
-context.setVariable("applyStartupSystemRemoveOk", Boolean.valueOf(!Util.isWindows()));
-context.setVariable("applyStartupAddOk", Boolean.valueOf(!(!targetService &amp;&amp; "silent".equals(targetStartup))));
-context.setVariable("applyStartupStatus", "failed");
+boolean startupChanged = !targetStartup.equals(initialStartup) || (targetService != initialService);
+context.setVariable("startupSettingsChanged", Boolean.valueOf(startupChanged));
 
-boolean initialService = context.getBooleanVariable("initialRegisterSystemService");
+if (!startupChanged) {
+    context.setVariable("applyStartupUserRemoveOk", Boolean.TRUE);
+    context.setVariable("applyStartupSystemRemoveOk", Boolean.TRUE);
+    context.setVariable("applyStartupAddOk", Boolean.TRUE);
+    context.setVariable("applyStartupStatus", "unchanged");
+} else {
+    context.setVariable("applyStartupUserRemoveOk", Boolean.FALSE);
+    context.setVariable("applyStartupSystemRemoveOk", Boolean.valueOf(!Util.isWindows()));
+    context.setVariable("applyStartupAddOk", Boolean.valueOf(!(!targetService &amp;&amp; "silent".equals(targetStartup))));
+    context.setVariable("applyStartupStatus", "failed");
+}
+
 if (targetService == initialService) {
     context.setVariable("applyServiceUninstallOk", Boolean.TRUE);
     context.setVariable("applyServiceInstallOk", Boolean.TRUE);
@@ -3917,6 +3980,7 @@ return true;</property>
                     </object>
                   </property>
                 </serializedBean>
+                <condition>context.getBooleanVariable("startupSettingsChanged")</condition>
               </action>
               <action name="Remove system startup items" id="544" beanClass="com.install4j.runtime.beans.actions.control.RunScriptAction" actionElevationType="elevated" rollbackBarrierExitCode="0" failureStrategy="ask" errorMessage="${i18n:configtool.apply.error.startupRemove}">
                 <serializedBean>
@@ -3937,7 +4001,7 @@ return true;</property>
                     </object>
                   </property>
                 </serializedBean>
-                <condition>Util.isWindows()</condition>
+                <condition>Util.isWindows() &amp;&amp; context.getBooleanVariable("startupSettingsChanged")</condition>
               </action>
               <action id="545" beanClass="com.install4j.runtime.beans.actions.desktop.AddStartupItemAction" actionElevationType="elevated" rollbackBarrierExitCode="0" failureStrategy="ask" errorMessage="${i18n:configtool.apply.error.startupAdd}">
                 <serializedBean>
@@ -3948,7 +4012,7 @@ return true;</property>
                   </property>
                   <property name="name" type="string">PeerBanHelper</property>
                 </serializedBean>
-                <condition>!context.getBooleanVariable("targetRegisterSystemService") &amp;&amp; "silent".equals(context.getVariable("targetRunAtLogin"))</condition>
+                <condition>context.getBooleanVariable("startupSettingsChanged") &amp;&amp; !context.getBooleanVariable("targetRegisterSystemService") &amp;&amp; "silent".equals(context.getVariable("targetRunAtLogin"))</condition>
               </action>
               <action name="Verify startup item state" id="564" beanClass="com.install4j.runtime.beans.actions.control.RunScriptAction" actionElevationType="none" rollbackBarrierExitCode="0">
                 <serializedBean>
@@ -4024,6 +4088,7 @@ return true;</property>
                     </object>
                   </property>
                 </serializedBean>
+                <condition>context.getBooleanVariable("startupSettingsChanged")</condition>
               </action>
               <action id="546" beanClass="com.install4j.runtime.beans.actions.control.SetMessageAction" actionElevationType="none" rollbackBarrierExitCode="0">
                 <serializedBean>
@@ -4240,11 +4305,16 @@ import java.util.List;
 
 Integer maxRamObj = (Integer) context.getVariable("maxRamPercentage");
 int maxRamPct = maxRamObj != null ? maxRamObj.intValue() : 85;
+Integer initMaxRamObj = (Integer) context.getVariable("initialMaxRamPercentage");
+int initMaxRamPct = initMaxRamObj != null ? initMaxRamObj.intValue() : 85;
+String initMaxRamRawLine = (String) context.getVariable("initialMaxRamRawLine");
 String dataDir = (String) context.getVariable("customDataDir");
 String extra = (String) context.getVariable("extraJvmOptions");
 
 List&lt;String&gt; managed = new ArrayList&lt;&gt;();
-if (maxRamPct != 85) {
+if (maxRamPct == initMaxRamPct &amp;&amp; initMaxRamRawLine != null &amp;&amp; !initMaxRamRawLine.isBlank()) {
+    managed.add(initMaxRamRawLine);
+} else if (maxRamPct != 85) {
     managed.add("-XX:MaxRAMPercentage=" + maxRamPct + ".0");
 }
 if (dataDir != null &amp;&amp; !dataDir.isBlank()) {
@@ -4464,6 +4534,8 @@ String startupText = targetService
     : context.getMessage("silent".equals(targetStartup) ? "runatlogin.option.silent" : "runatlogin.option.no");
 if ("failed".equals(startupStatus)) {
     startupText = startupText + " " + failedTag;
+} else if ("unchanged".equals(startupStatus)) {
+    startupText = startupText + " " + unchangedTag;
 }
 
 String updatesText = context.getMessage(disableUpdates ? "configtool.summary.updates.disabled" : "configtool.summary.updates.enabled");
@@ -4471,9 +4543,17 @@ if ("failed".equals(updatesStatus)) {
     updatesText = updatesText + " " + failedTag;
 }
 
-String maxRamText = maxRamPct == 85
-    ? context.getMessage("configtool.summary.maxram.default")
-    : (maxRamPct + "%");
+Integer initMaxRamObj = (Integer) context.getVariable("initialMaxRamPercentage");
+int initMaxRamPct = initMaxRamObj != null ? initMaxRamObj.intValue() : 85;
+String initMaxRamRawValue = (String) context.getVariable("initialMaxRamRawValue");
+String maxRamText;
+if (maxRamPct == initMaxRamPct &amp;&amp; initMaxRamRawValue != null &amp;&amp; !initMaxRamRawValue.isBlank()) {
+    maxRamText = initMaxRamRawValue + "%";
+} else if (maxRamPct == 85) {
+    maxRamText = context.getMessage("configtool.summary.maxram.default");
+} else {
+    maxRamText = maxRamPct + "%";
+}
 String dataDirText = (dataDir == null || dataDir.isBlank())
     ? context.getMessage("configtool.summary.datadir.default")
     : dataDir;

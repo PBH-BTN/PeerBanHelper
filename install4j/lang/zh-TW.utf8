@@ -67,6 +67,7 @@ configtool.jvm.maxram.label=最大堆積記憶體佔比（MaxRAMPercentage，預
 configtool.jvm.maxram.help=<html>透過 <code>-XX:MaxRAMPercentage</code> 設定 G1GC 可使用的最大實體記憶體佔比（10% - 95%，內建預設值為 <code>85%</code>）。<br>注意：若在下方額外 JVM 參數中明確指定了 <code>-Xmx</code> 或 <code>-XX:MaxHeapSize=</code>，JVM 將優先採用後者。</html>
 configtool.jvm.maxram.current=目前值：{0}%
 configtool.jvm.maxram.currentWithMem=目前值：{0}%（約 {1} GiB / {2} GiB 實體記憶體）
+configtool.jvm.maxram.adjustedNotice=注意：既有設定檔中的 MaxRAMPercentage 原始值為 {0}%（超出 10%–95% 或含小數），滑桿目前顯示為限幅/取整後的 {1}%。若不拖動滑桿，儲存時將原樣保留原始行。
 configtool.jvm.maxram.outOfRange=MaxRAMPercentage 必須介於 10% 到 95% 之間。
 configtool.jvm.maxram.heapTooSmall=計算得到的有效最大堆積記憶體過小（約 {0} MiB），至少需要 128 MiB 才能正常啟動 PeerBanHelper。
 configtool.jvm.datadir.label=資料目錄覆蓋（留空使用平台預設位置）

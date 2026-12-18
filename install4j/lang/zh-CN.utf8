@@ -59,6 +59,7 @@ configtool.jvm.maxram.label=最大堆内存占比（MaxRAMPercentage，默认 85
 configtool.jvm.maxram.help=<html>通过 <code>-XX:MaxRAMPercentage</code> 设置 G1GC 可使用的最大物理内存占比（10% - 95%，内置默认值为 <code>85%</code>）。<br>注意：若在下方额外 JVM 参数中显式指定了 <code>-Xmx</code> 或 <code>-XX:MaxHeapSize=</code>，JVM 将优先使用后者。</html>
 configtool.jvm.maxram.current=当前值：{0}%
 configtool.jvm.maxram.currentWithMem=当前值：{0}%（约 {1} GiB / {2} GiB 物理内存）
+configtool.jvm.maxram.adjustedNotice=注意：现有配置文件中的 MaxRAMPercentage 原始值为 {0}%（超出 10%–95% 或含小数），滑块当前显示为限幅/取整后的 {1}%。如果不拖动滑块，保存时将原样保留原始行。
 configtool.jvm.maxram.outOfRange=MaxRAMPercentage 必须在 10% 到 95% 之间。
 configtool.jvm.maxram.heapTooSmall=计算得到的有效最大堆内存过小（约 {0} MiB），至少需要 128 MiB 才能正常启动 PeerBanHelper。
 configtool.jvm.datadir.label=数据目录覆盖（留空使用平台默认位置）

@@ -70,6 +70,7 @@ configtool.jvm.maxram.label=Maximum heap RAM percentage (MaxRAMPercentage, defau
 configtool.jvm.maxram.help=<html>Sets G1GC maximum heap percentage via <code>-XX:MaxRAMPercentage</code> (10% - 95%, built-in default is <code>85%</code>).<br>Note: If <code>-Xmx</code> or <code>-XX:MaxHeapSize=</code> is specified in extra JVM options below, the JVM will use that explicit limit instead.</html>
 configtool.jvm.maxram.current=Current: {0}%
 configtool.jvm.maxram.currentWithMem=Current: {0}% (approx. {1} GiB / {2} GiB physical RAM)
+configtool.jvm.maxram.adjustedNotice=Note: The existing config specifies MaxRAMPercentage={0}% (non-integer or outside 10%-95%). The slider shows the clamped/rounded value ({1}%). Unless you move the slider, the original line will be preserved verbatim.
 configtool.jvm.maxram.outOfRange=MaxRAMPercentage must be between 10% and 95%.
 configtool.jvm.maxram.heapTooSmall=The effective maximum heap size (approx. {0} MiB) is too small. At least 128 MiB is required to run PeerBanHelper.
 configtool.jvm.datadir.label=Data directory override (leave blank for platform default)
