@@ -2805,7 +2805,7 @@ return true;</property>
           </group>
         </screens>
       </application>
-      <application name="PeerBanHelper Advanced Config Tool" id="501" beanClass="com.install4j.runtime.beans.applications.CustomApplication" automaticLauncherIntegration="true" launchMode="startupSync" launchInNewProcess="false" launchSchedule="always" allLaunchers="false">
+      <application name="PeerBanHelper Advanced Config Tool" id="501" beanClass="com.install4j.runtime.beans.applications.CustomApplication" automaticLauncherIntegration="true" launchMode="startupAsync" launchInNewProcess="true" launchSchedule="always" allLaunchers="false">
         <serializedBean>
           <property name="customIconImageFiles">
             <add>
@@ -2815,6 +2815,7 @@ return true;</property>
             </add>
           </property>
           <property name="executableName" type="string">configtool</property>
+          <property name="singleInstance" type="boolean" value="true" />
           <property name="useCustomIcon" type="boolean" value="true" />
           <property name="windowTitle" type="string">${i18n:configtool.windowTitle}</property>
         </serializedBean>
