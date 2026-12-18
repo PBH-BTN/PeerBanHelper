@@ -2829,14 +2829,12 @@ return true;</property>
           <variable name="registerServicePassword" value="" valueClass="string" />
           <variable name="disableAutoUpdates" value="false" valueClass="boolean" />
           <variable name="initialDisableAutoUpdates" value="false" valueClass="boolean" />
+          <variable name="overrideMaxRamPercentage" value="false" valueClass="boolean" />
+          <variable name="initialOverrideMaxRamPercentage" value="false" valueClass="boolean" />
           <variable name="maxRamPercentage" value="85" valueClass="integer" />
           <variable name="customDataDir" value="" valueClass="string" />
           <variable name="extraJvmOptions" value="" valueClass="string" />
           <variable name="initialMaxRamPercentage" value="85" valueClass="integer" />
-          <variable name="initialMaxRamPctPresent" value="false" valueClass="boolean" />
-          <variable name="initialMaxRamRawLine" value="" valueClass="string" />
-          <variable name="initialMaxRamRawValue" value="" valueClass="string" />
-          <variable name="initialMaxRamAdjusted" value="false" valueClass="boolean" />
           <variable name="startupSettingsChanged" value="false" valueClass="boolean" />
           <variable name="initialCustomDataDir" value="" valueClass="string" />
           <variable name="initialExtraJvmOptions" value="" valueClass="string" />
@@ -3014,11 +3012,8 @@ if (Util.isWindows()) {
 context.setVariable("userJvmOptionsPath", userVmOptions.toAbsolutePath().normalize().toString());
 
 // 5. Parse user java.vmoptions (distinguish missing file from read failure)
+boolean overrideMaxRam = false;
 int maxRamPct = 85;
-boolean maxRamPctPresent = false;
-String maxRamRawLine = "";
-String maxRamRawValue = "";
-boolean maxRamAdjusted = false;
 String dataDir = "";
 List&lt;String&gt; extraLines = new ArrayList&lt;&gt;();
 Set&lt;String&gt; includeLines = new LinkedHashSet&lt;&gt;();
@@ -3041,20 +3036,21 @@ if (userExists) {
                 }
                 if (trimmed.startsWith("-XX:MaxRAMPercentage=")) {
                     String pctStr = trimmed.substring("-XX:MaxRAMPercentage=".length()).trim();
+                    boolean handledBySlider = false;
                     try {
                         double parsedPct = Double.parseDouble(pctStr);
-                        if (!Double.isNaN(parsedPct) &amp;&amp; !Double.isInfinite(parsedPct)) {
-                            int rounded = (int) Math.round(parsedPct);
-                            maxRamPct = Math.max(10, Math.min(95, rounded));
-                            maxRamPctPresent = true;
-                            maxRamRawLine = trimmed;
-                            maxRamRawValue = pctStr;
-                            maxRamAdjusted = (parsedPct &lt; 10.0d || parsedPct &gt; 95.0d
-                                || Math.abs(parsedPct - Math.rint(parsedPct)) &gt; 1e-9d);
-                        } else {
-                            extraLines.add(rawLine);
+                        if (!Double.isNaN(parsedPct) &amp;&amp; !Double.isInfinite(parsedPct)
+                                &amp;&amp; parsedPct &gt;= 10.0d &amp;&amp; parsedPct &lt;= 95.0d
+                                &amp;&amp; Math.abs(parsedPct - Math.rint(parsedPct)) &lt;= 1e-9d) {
+                            maxRamPct = (int) Math.round(parsedPct);
+                            overrideMaxRam = true;
+                            handledBySlider = true;
                         }
                     } catch (NumberFormatException ignored) {
+                    }
+                    if (!handledBySlider) {
+                        // Keep fractional or out-of-range values untouched in extra options
+                        overrideMaxRam = false;
                         extraLines.add(rawLine);
                     }
                 } else if (trimmed.startsWith("-Dpbh.datadir=")) {
@@ -3087,14 +3083,12 @@ context.setVariable("serviceVmOptionsReadFailed", Boolean.FALSE);
 context.setVariable("serviceVmOptionsReadError", "");
 context.setVariable("serviceVmOptionsDiffersFromUser", Boolean.FALSE);
 context.setVariable("syncServiceVmOptions", Boolean.TRUE);
+context.setVariable("overrideMaxRamPercentage", Boolean.valueOf(overrideMaxRam));
+context.setVariable("initialOverrideMaxRamPercentage", Boolean.valueOf(overrideMaxRam));
 context.setVariable("maxRamPercentage", Integer.valueOf(maxRamPct));
 context.setVariable("customDataDir", dataDir);
 context.setVariable("extraJvmOptions", joinedExtra);
 context.setVariable("initialMaxRamPercentage", Integer.valueOf(maxRamPct));
-context.setVariable("initialMaxRamPctPresent", Boolean.valueOf(maxRamPctPresent));
-context.setVariable("initialMaxRamRawLine", maxRamRawLine);
-context.setVariable("initialMaxRamRawValue", maxRamRawValue);
-context.setVariable("initialMaxRamAdjusted", Boolean.valueOf(maxRamAdjusted));
 context.setVariable("initialCustomDataDir", dataDir);
 context.setVariable("initialExtraJvmOptions", joinedExtra);
 context.setVariable("initialIncludeOptionsLines", String.join("\n", includeLines));
@@ -3130,11 +3124,8 @@ if (!serviceExists) {
     return true;
 }
 
+boolean svcOverrideMaxRam = false;
 int svcMaxRamPct = 85;
-boolean svcMaxRamPctPresent = false;
-String svcMaxRamRawLine = "";
-String svcMaxRamRawValue = "";
-boolean svcMaxRamAdjusted = false;
 String svcDataDir = "";
 List&lt;String&gt; svcExtraLines = new ArrayList&lt;&gt;();
 Set&lt;String&gt; svcIncludeLines = new LinkedHashSet&lt;&gt;();
@@ -3155,20 +3146,20 @@ if (!Files.isRegularFile(serviceVmOptions)) {
             }
             if (trimmed.startsWith("-XX:MaxRAMPercentage=")) {
                 String pctStr = trimmed.substring("-XX:MaxRAMPercentage=".length()).trim();
+                boolean handledBySlider = false;
                 try {
                     double parsedPct = Double.parseDouble(pctStr);
-                    if (!Double.isNaN(parsedPct) &amp;&amp; !Double.isInfinite(parsedPct)) {
-                        int rounded = (int) Math.round(parsedPct);
-                        svcMaxRamPct = Math.max(10, Math.min(95, rounded));
-                        svcMaxRamPctPresent = true;
-                        svcMaxRamRawLine = trimmed;
-                        svcMaxRamRawValue = pctStr;
-                        svcMaxRamAdjusted = (parsedPct &lt; 10.0d || parsedPct &gt; 95.0d
-                            || Math.abs(parsedPct - Math.rint(parsedPct)) &gt; 1e-9d);
-                    } else {
-                        svcExtraLines.add(rawLine);
+                    if (!Double.isNaN(parsedPct) &amp;&amp; !Double.isInfinite(parsedPct)
+                            &amp;&amp; parsedPct &gt;= 10.0d &amp;&amp; parsedPct &lt;= 95.0d
+                            &amp;&amp; Math.abs(parsedPct - Math.rint(parsedPct)) &lt;= 1e-9d) {
+                        svcMaxRamPct = (int) Math.round(parsedPct);
+                        svcOverrideMaxRam = true;
+                        handledBySlider = true;
                     }
                 } catch (NumberFormatException ignored) {
+                }
+                if (!handledBySlider) {
+                    svcOverrideMaxRam = false;
                     svcExtraLines.add(rawLine);
                 }
             } else if (trimmed.startsWith("-Dpbh.datadir=")) {
@@ -3205,29 +3196,27 @@ boolean userExists = context.getBooleanVariable("userVmOptionsExists");
 boolean userReadFailed = context.getBooleanVariable("userVmOptionsReadFailed");
 
 if (!userExists &amp;&amp; context.getBooleanVariable("initialRegisterSystemService")) {
+    context.setVariable("overrideMaxRamPercentage", Boolean.valueOf(svcOverrideMaxRam));
+    context.setVariable("initialOverrideMaxRamPercentage", Boolean.valueOf(svcOverrideMaxRam));
     context.setVariable("maxRamPercentage", Integer.valueOf(svcMaxRamPct));
     context.setVariable("customDataDir", svcDataDir);
     context.setVariable("extraJvmOptions", svcJoinedExtra);
     context.setVariable("initialMaxRamPercentage", Integer.valueOf(svcMaxRamPct));
-    context.setVariable("initialMaxRamPctPresent", Boolean.valueOf(svcMaxRamPctPresent));
-    context.setVariable("initialMaxRamRawLine", svcMaxRamRawLine);
-    context.setVariable("initialMaxRamRawValue", svcMaxRamRawValue);
-    context.setVariable("initialMaxRamAdjusted", Boolean.valueOf(svcMaxRamAdjusted));
     context.setVariable("initialCustomDataDir", svcDataDir);
     context.setVariable("initialExtraJvmOptions", svcJoinedExtra);
     context.setVariable("initialIncludeOptionsLines", String.join("\n", svcIncludeLines));
     context.setVariable("serviceVmOptionsDiffersFromUser", Boolean.FALSE);
     context.setVariable("syncServiceVmOptions", Boolean.TRUE);
 } else if (!userReadFailed) {
+    boolean userOverrideMaxRam = context.getBooleanVariable("initialOverrideMaxRamPercentage");
     Integer userMaxRamObj = (Integer) context.getVariable("initialMaxRamPercentage");
     int userMaxRamPct = userMaxRamObj != null ? userMaxRamObj.intValue() : 85;
-    String userMaxRamRaw = (String) context.getVariable("initialMaxRamRawValue");
     String userDataDir = (String) context.getVariable("initialCustomDataDir");
     String userExtra = (String) context.getVariable("initialExtraJvmOptions");
     String normUserExtra = userExtra == null ? "" : userExtra.replace("\r\n", "\n").trim();
     String normSvcExtra = svcJoinedExtra.replace("\r\n", "\n").trim();
-    boolean differs = (svcMaxRamPct != userMaxRamPct)
-        || !svcMaxRamRawValue.equals(userMaxRamRaw == null ? "" : userMaxRamRaw)
+    boolean differs = (svcOverrideMaxRam != userOverrideMaxRam)
+        || (svcOverrideMaxRam &amp;&amp; svcMaxRamPct != userMaxRamPct)
         || !svcDataDir.equals(userDataDir == null ? "" : userDataDir)
         || !normSvcExtra.equals(normUserExtra);
     context.setVariable("serviceVmOptionsDiffersFromUser", Boolean.valueOf(differs));
@@ -3441,9 +3430,11 @@ if (userReadFailed) {
     return true;
 }
 
+boolean overrideMaxRam = context.getBooleanVariable("overrideMaxRamPercentage");
+boolean initOverrideMaxRam = context.getBooleanVariable("initialOverrideMaxRamPercentage");
 Integer maxRamObj = (Integer) context.getVariable("maxRamPercentage");
 int maxRamPct = maxRamObj != null ? maxRamObj.intValue() : 85;
-if (maxRamPct &lt; 10 || maxRamPct &gt; 95) {
+if (overrideMaxRam &amp;&amp; (maxRamPct &lt; 10 || maxRamPct &gt; 95)) {
     Util.showErrorMessage(context.getMessage("configtool.jvm.maxram.outOfRange"));
     return false;
 }
@@ -3460,7 +3451,8 @@ String normInitDataDir = initDataDir == null ? "" : initDataDir.trim();
 String normExtra = rawExtra == null ? "" : rawExtra.replace("\r\n", "\n").trim();
 String normInitExtra = initExtra == null ? "" : initExtra.replace("\r\n", "\n").trim();
 
-boolean jvmChanged = (maxRamPct != initMaxRamPct)
+boolean jvmChanged = (overrideMaxRam != initOverrideMaxRam)
+    || (overrideMaxRam &amp;&amp; maxRamPct != initMaxRamPct)
     || !trimmedDataDir.equals(normInitDataDir)
     || !normExtra.equals(normInitExtra);
 context.setVariable("jvmSettingsChanged", Boolean.valueOf(jvmChanged));
@@ -3488,6 +3480,7 @@ List&lt;String&gt; cleanedExtraLines = new ArrayList&lt;&gt;();
 long customMaxHeapBytes = -1L;
 long customMaxRamBytes = -1L;
 long customSoftMaxBytes = -1L;
+double extraMaxRamPct = -1.0d;
 
 if (rawExtra != null &amp;&amp; !rawExtra.isBlank()) {
     String[] lines = rawExtra.split("\\r?\\n");
@@ -3506,8 +3499,24 @@ if (rawExtra != null &amp;&amp; !rawExtra.isBlank()) {
         }
         String lower = trimmed.toLowerCase(Locale.ROOT);
         if (lower.startsWith("-xx:maxrampercentage=")) {
-            Util.showErrorMessage(context.getMessage("configtool.jvm.extra.duplicateMaxRamPct"));
-            return false;
+            if (overrideMaxRam) {
+                Util.showErrorMessage(context.getMessage("configtool.jvm.extra.duplicateMaxRamPct"));
+                return false;
+            }
+            String pctVal = trimmed.substring(trimmed.indexOf('=') + 1).trim();
+            try {
+                double parsedPct = Double.parseDouble(pctVal);
+                if (Double.isNaN(parsedPct) || Double.isInfinite(parsedPct) || parsedPct &lt;= 0.0d || parsedPct &gt; 100.0d) {
+                    Util.showErrorMessage(context.getMessage("configtool.jvm.extra.invalidHeapSize", trimmed));
+                    return false;
+                }
+                extraMaxRamPct = parsedPct;
+            } catch (NumberFormatException e) {
+                Util.showErrorMessage(context.getMessage("configtool.jvm.extra.invalidHeapSize", trimmed));
+                return false;
+            }
+            cleanedExtraLines.add(trimmed);
+            continue;
         }
         if (lower.startsWith("-dpbh.datadir=")) {
             Util.showErrorMessage(context.getMessage("configtool.jvm.extra.duplicateDataDir"));
@@ -3587,19 +3596,9 @@ if (effectiveMaxHeapBytes &lt;= 0L) {
         baseRam = baseRam &gt; 0L ? Math.min(baseRam, customMaxRamBytes) : customMaxRamBytes;
     }
     if (baseRam &gt; 0L) {
-        double effectivePct = (double) maxRamPct;
-        if (maxRamPct == initMaxRamPct) {
-            String rawVal = (String) context.getVariable("initialMaxRamRawValue");
-            if (rawVal != null &amp;&amp; !rawVal.isBlank()) {
-                try {
-                    double parsedRaw = Double.parseDouble(rawVal);
-                    if (!Double.isNaN(parsedRaw) &amp;&amp; !Double.isInfinite(parsedRaw) &amp;&amp; parsedRaw &gt; 0.0d) {
-                        effectivePct = parsedRaw;
-                    }
-                } catch (NumberFormatException ignored) {
-                }
-            }
-        }
+        double effectivePct = overrideMaxRam
+            ? (double) maxRamPct
+            : (extraMaxRamPct &gt; 0.0d ? extraMaxRamPct : 85.0d);
         effectiveMaxHeapBytes = (long) (baseRam * (effectivePct / 100.0d));
     }
 }
@@ -3653,7 +3652,10 @@ return true;</validation>
         ((com.install4j.api.screens.FormPanelContainer) context.getScreenById("530")).getFormEnvironment();
     boolean userReadFailed = context.getBooleanVariable("userVmOptionsReadFailed");
     boolean serviceReadFailed = context.getBooleanVariable("serviceVmOptionsReadFailed");
-    formEnv.getFormComponentById("531").setEnabled(!userReadFailed);
+    boolean overrideMaxRam = context.getBooleanVariable("overrideMaxRamPercentage");
+    formEnv.getFormComponentById("569").setEnabled(!userReadFailed);
+    formEnv.getFormComponentById("531").setEnabled(!userReadFailed &amp;&amp; overrideMaxRam);
+    formEnv.getFormComponentById("532").setEnabled(!userReadFailed &amp;&amp; overrideMaxRam);
     formEnv.getFormComponentById("533").setEnabled(!userReadFailed);
     formEnv.getFormComponentById("534").setEnabled(!userReadFailed);
     formEnv.getFormComponentById("536").setEnabled(!userReadFailed);
@@ -3702,9 +3704,23 @@ return true;</validation>
                 </serializedBean>
                 <visibilityScript>return context.getBooleanVariable("userVmOptionsReadFailed") || context.getBooleanVariable("serviceVmOptionsReadFailed");</visibilityScript>
               </formComponent>
+              <formComponent id="569" beanClass="com.install4j.runtime.beans.formcomponents.CheckboxComponent">
+                <serializedBean>
+                  <property name="checkboxText" type="string">${i18n:configtool.jvm.maxram.enable}</property>
+                  <property name="executeSelectionScriptWhenActivated" type="boolean" value="true" />
+                  <property name="helpText" type="string">${i18n:configtool.jvm.maxram.help}</property>
+                  <property name="selectionScript">
+                    <object class="com.install4j.api.beans.ScriptProperty">
+                      <property name="value" type="string">boolean enabled = selected &amp;&amp; !context.getBooleanVariable("userVmOptionsReadFailed");
+formEnvironment.getFormComponentById("531").setEnabled(enabled);
+formEnvironment.getFormComponentById("532").setEnabled(enabled);</property>
+                    </object>
+                  </property>
+                  <property name="variableName" type="string">overrideMaxRamPercentage</property>
+                </serializedBean>
+              </formComponent>
               <formComponent id="531" beanClass="com.install4j.runtime.beans.formcomponents.SliderComponent">
                 <serializedBean>
-                  <property name="helpText" type="string">${i18n:configtool.jvm.maxram.help}</property>
                   <property name="initialValue" type="int" value="85" />
                   <property name="labelText" type="string">${i18n:configtool.jvm.maxram.label}</property>
                   <property name="majorTickSpacing" type="int" value="10" />
@@ -3714,16 +3730,10 @@ return true;</validation>
                   <property name="variableName" type="string">maxRamPercentage</property>
                 </serializedBean>
               </formComponent>
-              <formComponent id="532" beanClass="com.install4j.runtime.beans.formcomponents.LabelComponent" insetBottom="4">
+              <formComponent id="532" beanClass="com.install4j.runtime.beans.formcomponents.LabelComponent" insetBottom="8">
                 <serializedBean>
                   <property name="labelText" type="string">${i18n:configtool.jvm.maxram.current(${installer:maxRamPercentage})}</property>
                 </serializedBean>
-              </formComponent>
-              <formComponent id="568" beanClass="com.install4j.runtime.beans.formcomponents.MultilineLabelComponent" insetBottom="8">
-                <serializedBean>
-                  <property name="labelText" type="string">${i18n:configtool.jvm.maxram.adjustedNotice(${installer:initialMaxRamRawValue}, ${installer:initialMaxRamPercentage})}</property>
-                </serializedBean>
-                <visibilityScript>return context.getBooleanVariable("initialMaxRamAdjusted");</visibilityScript>
               </formComponent>
               <formComponent id="533" beanClass="com.install4j.runtime.beans.formcomponents.DirectoryChooserComponent">
                 <serializedBean>
@@ -4303,18 +4313,14 @@ return true;</property>
                       <property name="value" type="string">import java.util.ArrayList;
 import java.util.List;
 
+boolean overrideMaxRam = context.getBooleanVariable("overrideMaxRamPercentage");
 Integer maxRamObj = (Integer) context.getVariable("maxRamPercentage");
 int maxRamPct = maxRamObj != null ? maxRamObj.intValue() : 85;
-Integer initMaxRamObj = (Integer) context.getVariable("initialMaxRamPercentage");
-int initMaxRamPct = initMaxRamObj != null ? initMaxRamObj.intValue() : 85;
-String initMaxRamRawLine = (String) context.getVariable("initialMaxRamRawLine");
 String dataDir = (String) context.getVariable("customDataDir");
 String extra = (String) context.getVariable("extraJvmOptions");
 
 List&lt;String&gt; managed = new ArrayList&lt;&gt;();
-if (maxRamPct == initMaxRamPct &amp;&amp; initMaxRamRawLine != null &amp;&amp; !initMaxRamRawLine.isBlank()) {
-    managed.add(initMaxRamRawLine);
-} else if (maxRamPct != 85) {
+if (overrideMaxRam) {
     managed.add("-XX:MaxRAMPercentage=" + maxRamPct + ".0");
 }
 if (dataDir != null &amp;&amp; !dataDir.isBlank()) {
@@ -4543,17 +4549,10 @@ if ("failed".equals(updatesStatus)) {
     updatesText = updatesText + " " + failedTag;
 }
 
-Integer initMaxRamObj = (Integer) context.getVariable("initialMaxRamPercentage");
-int initMaxRamPct = initMaxRamObj != null ? initMaxRamObj.intValue() : 85;
-String initMaxRamRawValue = (String) context.getVariable("initialMaxRamRawValue");
-String maxRamText;
-if (maxRamPct == initMaxRamPct &amp;&amp; initMaxRamRawValue != null &amp;&amp; !initMaxRamRawValue.isBlank()) {
-    maxRamText = initMaxRamRawValue + "%";
-} else if (maxRamPct == 85) {
-    maxRamText = context.getMessage("configtool.summary.maxram.default");
-} else {
-    maxRamText = maxRamPct + "%";
-}
+boolean overrideMaxRam = context.getBooleanVariable("overrideMaxRamPercentage");
+String maxRamText = overrideMaxRam
+    ? (maxRamPct + "%")
+    : context.getMessage("configtool.summary.maxram.default");
 String dataDirText = (dataDir == null || dataDir.isBlank())
     ? context.getMessage("configtool.summary.datadir.default")
     : dataDir;
