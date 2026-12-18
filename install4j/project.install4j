@@ -3016,6 +3016,10 @@ boolean overrideMaxRam = false;
 int maxRamPct = 85;
 String dataDir = "";
 List&lt;String&gt; extraLines = new ArrayList&lt;&gt;();
+List&lt;Integer&gt; maxRamLineIndices = new ArrayList&lt;&gt;();
+java.util.regex.Pattern pctPattern = java.util.regex.Pattern.compile("^[0-9]+(\\.[0-9]+)?$");
+boolean lastMaxRamHandledBySlider = false;
+int lastMaxRamSliderVal = 85;
 Set&lt;String&gt; includeLines = new LinkedHashSet&lt;&gt;();
 boolean userExists = Files.exists(userVmOptions);
 boolean userReadFailed = false;
@@ -3036,23 +3040,20 @@ if (userExists) {
                 }
                 if (trimmed.startsWith("-XX:MaxRAMPercentage=")) {
                     String pctStr = trimmed.substring("-XX:MaxRAMPercentage=".length()).trim();
-                    boolean handledBySlider = false;
-                    try {
-                        double parsedPct = Double.parseDouble(pctStr);
-                        if (!Double.isNaN(parsedPct) &amp;&amp; !Double.isInfinite(parsedPct)
-                                &amp;&amp; parsedPct &gt;= 10.0d &amp;&amp; parsedPct &lt;= 95.0d
-                                &amp;&amp; Math.abs(parsedPct - Math.rint(parsedPct)) &lt;= 1e-9d) {
-                            maxRamPct = (int) Math.round(parsedPct);
-                            overrideMaxRam = true;
-                            handledBySlider = true;
+                    lastMaxRamHandledBySlider = false;
+                    if (pctPattern.matcher(pctStr).matches()) {
+                        try {
+                            double parsedPct = Double.parseDouble(pctStr);
+                            if (parsedPct &gt;= 10.0d &amp;&amp; parsedPct &lt;= 95.0d
+                                    &amp;&amp; Math.abs(parsedPct - Math.rint(parsedPct)) &lt;= 1e-9d) {
+                                lastMaxRamSliderVal = (int) Math.round(parsedPct);
+                                lastMaxRamHandledBySlider = true;
+                            }
+                        } catch (NumberFormatException ignored) {
                         }
-                    } catch (NumberFormatException ignored) {
                     }
-                    if (!handledBySlider) {
-                        // Keep fractional or out-of-range values untouched in extra options
-                        overrideMaxRam = false;
-                        extraLines.add(rawLine);
-                    }
+                    maxRamLineIndices.add(Integer.valueOf(extraLines.size()));
+                    extraLines.add(rawLine);
                 } else if (trimmed.startsWith("-Dpbh.datadir=")) {
                     dataDir = trimmed.substring("-Dpbh.datadir=".length()).trim();
                 } else {
@@ -3061,6 +3062,13 @@ if (userExists) {
                     }
                     extraLines.add(rawLine);
                 }
+            }
+            if (!maxRamLineIndices.isEmpty() &amp;&amp; lastMaxRamHandledBySlider) {
+                for (int i = maxRamLineIndices.size() - 1; i &gt;= 0; i--) {
+                    extraLines.remove(maxRamLineIndices.get(i).intValue());
+                }
+                overrideMaxRam = true;
+                maxRamPct = lastMaxRamSliderVal;
             }
         } catch (Exception e) {
             userReadFailed = true;
@@ -3128,6 +3136,10 @@ boolean svcOverrideMaxRam = false;
 int svcMaxRamPct = 85;
 String svcDataDir = "";
 List&lt;String&gt; svcExtraLines = new ArrayList&lt;&gt;();
+List&lt;Integer&gt; svcMaxRamIndices = new ArrayList&lt;&gt;();
+java.util.regex.Pattern pctPattern = java.util.regex.Pattern.compile("^[0-9]+(\\.[0-9]+)?$");
+boolean svcLastHandledBySlider = false;
+int svcLastSliderVal = 85;
 Set&lt;String&gt; svcIncludeLines = new LinkedHashSet&lt;&gt;();
 boolean serviceReadFailed = false;
 String serviceReadError = "";
@@ -3146,22 +3158,20 @@ if (!Files.isRegularFile(serviceVmOptions)) {
             }
             if (trimmed.startsWith("-XX:MaxRAMPercentage=")) {
                 String pctStr = trimmed.substring("-XX:MaxRAMPercentage=".length()).trim();
-                boolean handledBySlider = false;
-                try {
-                    double parsedPct = Double.parseDouble(pctStr);
-                    if (!Double.isNaN(parsedPct) &amp;&amp; !Double.isInfinite(parsedPct)
-                            &amp;&amp; parsedPct &gt;= 10.0d &amp;&amp; parsedPct &lt;= 95.0d
-                            &amp;&amp; Math.abs(parsedPct - Math.rint(parsedPct)) &lt;= 1e-9d) {
-                        svcMaxRamPct = (int) Math.round(parsedPct);
-                        svcOverrideMaxRam = true;
-                        handledBySlider = true;
+                svcLastHandledBySlider = false;
+                if (pctPattern.matcher(pctStr).matches()) {
+                    try {
+                        double parsedPct = Double.parseDouble(pctStr);
+                        if (parsedPct &gt;= 10.0d &amp;&amp; parsedPct &lt;= 95.0d
+                                &amp;&amp; Math.abs(parsedPct - Math.rint(parsedPct)) &lt;= 1e-9d) {
+                            svcLastSliderVal = (int) Math.round(parsedPct);
+                            svcLastHandledBySlider = true;
+                        }
+                    } catch (NumberFormatException ignored) {
                     }
-                } catch (NumberFormatException ignored) {
                 }
-                if (!handledBySlider) {
-                    svcOverrideMaxRam = false;
-                    svcExtraLines.add(rawLine);
-                }
+                svcMaxRamIndices.add(Integer.valueOf(svcExtraLines.size()));
+                svcExtraLines.add(rawLine);
             } else if (trimmed.startsWith("-Dpbh.datadir=")) {
                 svcDataDir = trimmed.substring("-Dpbh.datadir=".length()).trim();
             } else {
@@ -3170,6 +3180,13 @@ if (!Files.isRegularFile(serviceVmOptions)) {
                 }
                 svcExtraLines.add(rawLine);
             }
+        }
+        if (!svcMaxRamIndices.isEmpty() &amp;&amp; svcLastHandledBySlider) {
+            for (int i = svcMaxRamIndices.size() - 1; i &gt;= 0; i--) {
+                svcExtraLines.remove(svcMaxRamIndices.get(i).intValue());
+            }
+            svcOverrideMaxRam = true;
+            svcMaxRamPct = svcLastSliderVal;
         }
     } catch (Exception e) {
         serviceReadFailed = true;
@@ -3213,12 +3230,26 @@ if (!userExists &amp;&amp; context.getBooleanVariable("initialRegisterSystemServ
     int userMaxRamPct = userMaxRamObj != null ? userMaxRamObj.intValue() : 85;
     String userDataDir = (String) context.getVariable("initialCustomDataDir");
     String userExtra = (String) context.getVariable("initialExtraJvmOptions");
-    String normUserExtra = userExtra == null ? "" : userExtra.replace("\r\n", "\n").trim();
-    String normSvcExtra = svcJoinedExtra.replace("\r\n", "\n").trim();
+    List&lt;String&gt; normUserLines = new ArrayList&lt;&gt;();
+    if (userExtra != null &amp;&amp; !userExtra.isBlank()) {
+        for (String line : userExtra.split("\\r?\\n")) {
+            String t = line.trim();
+            if (!t.isEmpty()) {
+                normUserLines.add(t);
+            }
+        }
+    }
+    List&lt;String&gt; normSvcLines = new ArrayList&lt;&gt;();
+    for (String line : svcExtraLines) {
+        String t = line.trim();
+        if (!t.isEmpty()) {
+            normSvcLines.add(t);
+        }
+    }
     boolean differs = (svcOverrideMaxRam != userOverrideMaxRam)
         || (svcOverrideMaxRam &amp;&amp; svcMaxRamPct != userMaxRamPct)
         || !svcDataDir.equals(userDataDir == null ? "" : userDataDir)
-        || !normSvcExtra.equals(normUserExtra);
+        || !normSvcLines.equals(normUserLines);
     context.setVariable("serviceVmOptionsDiffersFromUser", Boolean.valueOf(differs));
     context.setVariable("syncServiceVmOptions", Boolean.valueOf(!differs));
 } else {
@@ -3469,6 +3500,7 @@ if (!jvmChanged &amp;&amp; !willWriteService) {
 }
 
 Pattern sizePattern = Pattern.compile("^([1-9][0-9]*)([kKmMgGtT])?$");
+Pattern pctPattern = Pattern.compile("^[0-9]+(\\.[0-9]+)?$");
 Set&lt;String&gt; existingIncludes = new HashSet&lt;&gt;();
 String initIncRaw = (String) context.getVariable("initialIncludeOptionsLines");
 if (initIncRaw != null &amp;&amp; !initIncRaw.isEmpty()) {
@@ -3503,7 +3535,15 @@ if (rawExtra != null &amp;&amp; !rawExtra.isBlank()) {
                 Util.showErrorMessage(context.getMessage("configtool.jvm.extra.duplicateMaxRamPct"));
                 return false;
             }
-            String pctVal = trimmed.substring(trimmed.indexOf('=') + 1).trim();
+            if (!trimmed.startsWith("-XX:MaxRAMPercentage=")) {
+                Util.showErrorMessage(context.getMessage("configtool.jvm.extra.invalidLine", trimmed));
+                return false;
+            }
+            String pctVal = trimmed.substring("-XX:MaxRAMPercentage=".length()).trim();
+            if (!pctPattern.matcher(pctVal).matches()) {
+                Util.showErrorMessage(context.getMessage("configtool.jvm.extra.invalidHeapSize", trimmed));
+                return false;
+            }
             try {
                 double parsedPct = Double.parseDouble(pctVal);
                 if (Double.isNaN(parsedPct) || Double.isInfinite(parsedPct) || parsedPct &lt;= 0.0d || parsedPct &gt; 100.0d) {
