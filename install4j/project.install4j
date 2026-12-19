@@ -1182,8 +1182,8 @@ try {
         }));
     }
 
-    int successCount = 0;
-    UpdateDescriptor anySuccessfulDescriptor = null;
+    ProbeOutcome noUpdate = null;
+    boolean rejectedEntry = false;
     List&lt;ProbeOutcome&gt; candidates = new ArrayList&lt;&gt;();
     long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(20000L);
 
@@ -1205,12 +1205,9 @@ try {
             if (outcome == null || outcome.descriptor == null) {
                 continue;
             }
-            successCount++;
-            if (anySuccessfulDescriptor == null) {
-                anySuccessfulDescriptor = outcome.descriptor;
-            }
             UpdateDescriptorEntry entry = outcome.entry;
             if (entry == null) {
+                noUpdate = outcome;
                 continue;
             }
             if (entry.isArchive() &amp;&amp; !entry.isSingleBundle()) {
@@ -1226,6 +1223,7 @@ try {
                     || fileName == null || !safeFileNamePattern.matcher(fileName).matches()
                     || entry.getFileSize() &lt;= 0L
                     || sha256 == null || !sha256Pattern.matcher(sha256.trim()).matches()) {
+                rejectedEntry = true;
                 Util.logError(action, "Ignoring update entry with invalid metadata from server: " + server.url);
                 continue;
             }
@@ -1276,8 +1274,8 @@ try {
         return true;
     }
 
-    if (successCount &gt; 0) {
-        context.setVariable("updateDescriptor", anySuccessfulDescriptor);
+    if (noUpdate != null &amp;&amp; !rejectedEntry) {
+        context.setVariable("updateDescriptor", noUpdate.descriptor);
         return true;
     }
 
@@ -1296,22 +1294,7 @@ try {
                   <property name="script">
                     <object class="com.install4j.api.beans.ScriptProperty">
                       <property name="value" type="string">UpdateDescriptorEntry entry = (UpdateDescriptorEntry)context.getVariable("updaterBestEntry");
-if (entry == null) {
-    UpdateDescriptor descriptor = (UpdateDescriptor)context.getVariable("updateDescriptor");
-    entry = descriptor != null ? descriptor.getPossibleUpdateEntry() : null;
-}
-
-if (entry == null) {
-    return null;
-} else if (entry.isArchive() &amp;&amp; !entry.isSingleBundle()) {
-    // only installers and single bundle archives on macOS are supported
-    return null;
-} else if (entry.isDownloaded()) {
-    // update has been downloaded already
-    return null;
-} else {
-    return entry;
-}</property>
+return entry != null &amp;&amp; !entry.isDownloaded() ? entry : null;</property>
                     </object>
                   </property>
                   <property name="variableName" type="string">updateDescriptorEntry</property>
@@ -1977,28 +1960,7 @@ if (targets.isEmpty()) {
     return false;
 }
 
-if (targets.size() == 1) {
-    ServerSpec server = targets.get(0);
-    try {
-        UpdateCheckRequest request = new UpdateCheckRequest(server.url)
-            .applicationDisplayMode(ApplicationDisplayMode.UNATTENDED)
-            .connectTimeout(10000)
-            .readTimeout(15000);
-        UpdateDescriptor descriptor = UpdateChecker.getUpdateDescriptor(request);
-        UpdateDescriptorEntry entry = descriptor != null ? descriptor.getPossibleUpdateEntry() : null;
-        context.setVariable("updateDescriptor", descriptor);
-        context.setVariable("updaterBestEntry", entry);
-        context.setVariable("updaterSelectedServerName", server.name);
-        return true;
-    } catch (Exception e) {
-        Util.logError(action, "Failed to check update server " + server.url + ": " + e.getMessage());
-        if (!context.isUnattended()) {
-            Util.showErrorMessage(context.getMessage("updater.CheckForUpdateError", server.url));
-        }
-        return false;
-    }
-}
-
+boolean singleServer = targets.size() == 1;
 ExecutorService executor = Executors.newFixedThreadPool(targets.size(), runnable -&gt; {
     Thread thread = new Thread(runnable, "pbh-updater-probe");
     thread.setDaemon(true);
@@ -2012,8 +1974,8 @@ try {
             long startNanos = System.nanoTime();
             UpdateCheckRequest request = new UpdateCheckRequest(server.url)
                 .applicationDisplayMode(ApplicationDisplayMode.UNATTENDED)
-                .connectTimeout(8000)
-                .readTimeout(10000);
+                .connectTimeout(singleServer ? 10000 : 8000)
+                .readTimeout(singleServer ? 15000 : 10000);
             UpdateDescriptor descriptor = UpdateChecker.getUpdateDescriptor(request);
             long elapsedNanos = System.nanoTime() - startNanos;
             UpdateDescriptorEntry entry = descriptor != null ? descriptor.getPossibleUpdateEntry() : null;
@@ -2021,11 +1983,10 @@ try {
         }));
     }
 
-    int successCount = 0;
-    UpdateDescriptor anySuccessfulDescriptor = null;
-    String anySuccessfulName = null;
+    ProbeOutcome noUpdate = null;
+    boolean rejectedEntry = false;
     List&lt;ProbeOutcome&gt; candidates = new ArrayList&lt;&gt;();
-    long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(20000L);
+    long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(singleServer ? 25000L : 20000L);
 
     for (int i = 0; i &lt; futures.size(); i++) {
         ServerSpec server = targets.get(i);
@@ -2045,13 +2006,9 @@ try {
             if (outcome == null || outcome.descriptor == null) {
                 continue;
             }
-            successCount++;
-            if (anySuccessfulDescriptor == null) {
-                anySuccessfulDescriptor = outcome.descriptor;
-                anySuccessfulName = outcome.server.name;
-            }
             UpdateDescriptorEntry entry = outcome.entry;
             if (entry == null) {
+                noUpdate = outcome;
                 continue;
             }
             URL downloadUrl = entry.getURL();
@@ -2064,6 +2021,7 @@ try {
                     || fileName == null || !safeFileNamePattern.matcher(fileName).matches()
                     || entry.getFileSize() &lt;= 0L
                     || sha256 == null || !sha256Pattern.matcher(sha256.trim()).matches()) {
+                rejectedEntry = true;
                 Util.logError(action, "Ignoring update entry with invalid metadata from server: " + server.url);
                 continue;
             }
@@ -2104,9 +2062,9 @@ try {
         return true;
     }
 
-    if (successCount &gt; 0) {
-        context.setVariable("updateDescriptor", anySuccessfulDescriptor);
-        context.setVariable("updaterSelectedServerName", anySuccessfulName);
+    if (noUpdate != null &amp;&amp; !rejectedEntry) {
+        context.setVariable("updateDescriptor", noUpdate.descriptor);
+        context.setVariable("updaterSelectedServerName", noUpdate.server.name);
         return true;
     }
 
@@ -2132,12 +2090,7 @@ try {
                 <serializedBean>
                   <property name="script">
                     <object class="com.install4j.api.beans.ScriptProperty">
-                      <property name="value" type="string">UpdateDescriptorEntry entry = (UpdateDescriptorEntry)context.getVariable("updaterBestEntry");
-if (entry != null) {
-    return entry;
-}
-UpdateDescriptor descriptor = (UpdateDescriptor)context.getVariable("updateDescriptor");
-return descriptor != null ? descriptor.getPossibleUpdateEntry() : null;</property>
+                      <property name="value" type="string">return (UpdateDescriptorEntry)context.getVariable("updaterBestEntry");</property>
                     </object>
                   </property>
                   <property name="variableName" type="string">updateDescriptorEntry</property>
