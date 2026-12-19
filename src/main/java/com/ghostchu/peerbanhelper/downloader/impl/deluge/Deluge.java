@@ -373,7 +373,7 @@ public final class Deluge extends AbstractDownloader {
     public static class Config {
         @ApiField(value = "Display name used to identify the downloader in PeerBanHelper", nullable = true)
         private String name;
-        @ApiField(value = "Downloader type. Both deluge and raccoonfink/deluge are accepted case-insensitively", required = true)
+        @ApiField(value = "Downloader type. Both deluge and deluge are accepted case-insensitively", required = true)
         private String type;
         @ApiField(value = "Base URL of the Deluge Web UI, before the RPC path", nullable = true)
         private String endpoint;
@@ -392,7 +392,7 @@ public final class Deluge extends AbstractDownloader {
 
         public static Config readFromYaml(ConfigurationSection section, String alternativeName) {
             Config config = new Config();
-            config.setType("raccoonfink/deluge");
+            config.setType("deluge");
             config.setName(section.getString("name", alternativeName));
             config.setEndpoint(section.getString("endpoint", ""));
             if (config.getEndpoint().endsWith("/")) { // 浏览器复制党 workaround 一下， 避免连不上的情况
@@ -409,7 +409,7 @@ public final class Deluge extends AbstractDownloader {
 
         public YamlConfiguration saveToYaml() {
             YamlConfiguration section = new YamlConfiguration();
-            section.set("type", "raccoonfink/deluge");
+            section.set("type", "deluge");
             section.set("name", name);
             section.set("endpoint", endpoint);
             section.set("password", password);

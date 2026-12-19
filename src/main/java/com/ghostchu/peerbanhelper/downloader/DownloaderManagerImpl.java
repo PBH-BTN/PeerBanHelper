@@ -88,7 +88,7 @@ public final class DownloaderManagerImpl extends CopyOnWriteArrayList<Downloader
                     downloader = Transmission.loadFromConfig(id, Main.getPbhServerAddress(), downloaderSection, alertManager, httpUtil, natAddressProviderRegistry);
             case "biglybt" ->
                     downloader = BiglyBT.loadFromConfig(id, downloaderSection, alertManager, httpUtil, natAddressProviderRegistry);
-            case "raccoonfink/deluge", "deluge" ->
+            case "deluge" ->
                     downloader = Deluge.loadFromConfig(id, downloaderSection, alertManager, httpUtil, natAddressProviderRegistry);
             case "bitcomet" ->
                     downloader = BitComet.loadFromConfig(id, downloaderSection, alertManager, httpUtil, natAddressProviderRegistry);
@@ -113,7 +113,7 @@ public final class DownloaderManagerImpl extends CopyOnWriteArrayList<Downloader
                     downloader = Transmission.loadFromConfig(id, Main.getPbhServerAddress(), downloaderSection, alertManager, httpUtil, natAddressProviderRegistry);
             case "biglybt" ->
                     downloader = BiglyBT.loadFromConfig(id, downloaderSection, alertManager, httpUtil, natAddressProviderRegistry);
-            case "raccoonfink/deluge", "deluge" ->
+            case "deluge" ->
                     downloader = Deluge.loadFromConfig(id, downloaderSection, alertManager, httpUtil, natAddressProviderRegistry);
             case "bitcomet" ->
                     downloader = BitComet.loadFromConfig(id, downloaderSection, alertManager, httpUtil, natAddressProviderRegistry);
