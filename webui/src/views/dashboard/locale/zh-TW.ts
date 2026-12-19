@@ -71,6 +71,7 @@ export default {
     '在低於 qBittorrent 5.x 版本上時啟用此開關可能增加下載器的 WebAPI 壓力',
   'page.dashboard.editModal.biglybt': '請先安裝 {url}',
   'page.dashboard.editModal.biglybt.url': '外掛程式',
+  'page.dashboard.editModal.deluge': '請先在 Deluge 中安裝並啟用 {url} 外掛程式。',
   'page.dashboard.editModal.aria2next.warning': '請注意 {url} {not} 原版 Aria2',
   'page.dashboard.editModal.aria2next.warning.not': '不是',
   'page.dashboard.editModal.label.paused': '暫停檢查',

@@ -27,6 +27,10 @@ export enum ClientTypeEnum {
 
 export const configurableClientTypes: ReadonlySet<string> = new Set(Object.values(ClientTypeEnum))
 
+export function normalizeClientType(type: ClientTypeEnum | 'raccoonfink/deluge'): ClientTypeEnum {
+  return type === 'raccoonfink/deluge' ? ClientTypeEnum.Deluge : type
+}
+
 export interface ScanDownloaderInfo {
   /**
    * 主机名

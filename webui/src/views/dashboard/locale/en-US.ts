@@ -71,6 +71,7 @@ export default {
     'May increase the WebAPI load on versions earlier than qBittorrent 5.x',
   'page.dashboard.editModal.biglybt': 'Please install plugin at {url} first.',
   'page.dashboard.editModal.biglybt.url': 'here',
+  'page.dashboard.editModal.deluge': 'Install and enable the {url} plugin in Deluge first.',
   'page.dashboard.editModal.aria2next.warning': 'Please note that {url} is {not} original Aria2',
   'page.dashboard.editModal.aria2next.warning.not': 'NOT',
   'page.dashboard.editModal.label.paused': 'Pause',
