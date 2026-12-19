@@ -2,7 +2,9 @@ rootProject.name = "peerbanhelper"
 
 pluginManagement {
     repositories {
-        gradlePluginPortal()
+        maven {
+            url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+        }
         maven {
             name = "ej-technologies"
             url = uri("https://maven.ej-technologies.com/repository")
@@ -11,9 +13,11 @@ pluginManagement {
             name = "spring-snapshots"
             url = uri("https://repo.spring.io/snapshot")
         }
+        gradlePluginPortal()
+        mavenCentral()
     }
     plugins {
-        kotlin("jvm") version "2.4.21"
+        kotlin("jvm") version "2.5.0"
     }
 }
 plugins {

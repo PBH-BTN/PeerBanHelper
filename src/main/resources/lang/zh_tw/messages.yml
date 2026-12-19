@@ -204,7 +204,7 @@ DOWNLOADER_BC_FAILED_REQUEST_PEERS_LIST_IN_TORRENT: "請求 Torrent 的 Peers �
 DOWNLOADER_BC_FAILED_SAVE_BANLIST: "無法儲存 {} ({}) 的 Banlist！{} - {}\n{}"
 DOWNLOADER_BC_CONFIG_IP_FILTER_SUCCESS: "BitComet IpFilter 配置自動修正成功"
 DOWNLOADER_BC_CONFIG_IP_FILTER_FAILED: "BitComet IpFilter 配置自動修正失敗"
-DOWNLOADER_BC_VERSION_UNACCEPTABLE: "目前使用的 BitComet 版本不受支援，請升級到 {} 或者更高版本"
+DOWNLOADER_BC_VERSION_UNACCEPTABLE: "當前使用的 BitComet 版本不受支援，支援版本範圍為 {} 至 {}，當前版本：{}"
 JAVALIN_PORT_IN_USE: "埠監聽失敗，埠 {} 已被其它行程占用。這可能是因為：(1)有兩個 PeerBanHelper 正在執行（特別是您可能選擇了安裝為系統服務，這種情況下將會自動啟動）(2)其它程式正在使用此埠（如 Uplay/Ubisoft Connect）；請跟隨故障排除指南解決此問題。https://docs.pbh-btn.com/docs/faq"
 JAVALIN_PORT_REQUIRE_PRIVILEGES: "埠監聽失敗，監聽 {} 埠需要權限提升。請更換一個 WebUI 埠或以管理員身份執行 PeerBanHelper"
 SPRING_CONTEXT_LOADING: "Spring Context 正在進行上下文裝配以啟動 PeerBanHelper，在低端裝置上可能需要一段時間"
@@ -580,3 +580,22 @@ DOWNLOADER_ARIA2NEXT_INCORRECT_PRODUCT: "[錯誤] 目前連接到的 Aria2 RPC �
 MODULE_PCB_RULE_PEER_ABNORMAL_COLD_START: "Peer 異常冷啟動"
 MODULE_PCB_PEER_ABNORMAL_COLD_START: "Peer 回報的進度為 {}，依上傳量推算的進度為 {}。上傳 {} 位元組至此位址後，Peer 應回報至少 {} 的進度。"
 DOWNLOADER_TR_KNOWN_INCOMPATIBILITY_NEW: "由於 Transmission 使用滑動窗口計算 Peer 總計下載量，其提供值會上下浮動，且我們不知道具體統計週期。導致資料完全不準確，PeerBanHelper 可能會錯誤地封禁一些 Peer。因此 Transmission 的支援已停用。"
+
+BTN_ABILITY_IP_PERMISSIVE_LIST_TITLE: "IP 寬容列表"
+BTN_ABILITY_IP_PERMISSIVE_LIST_DESCRIPTION: |
+  IP 寬容列表能力允許遠端伺服器下發需要寬容的 IP/CIDR 位址列表。位於此列表內的連線不會被 PeerBanHelper IP 類規則封禁。
+                                       
+  **規則版本:** {}
+  **目前已載入:** {} 條規則
+BTN_ABILITY_IP_PERMISSIVE_LIST_LOADED_FROM_CACHE: "已從本地快取載入 IP 寬容列表，規則版本: {}，共 {} 條規則"
+BTN_ABILITY_IP_PERMISSIVE_LIST_LOAD_FAILED_FROM_CACHE: "從本地快取載入 IP 寬容列表失敗"
+BTN_ABILITY_PERMISSIVE_LIST_SYNC_SERVER: "[BTN 網路] 同步 IP 寬容列表"
+BTN_ABILITY_IP_PERMISSIVE_LIST_LOADED_FROM_REMOTE_NO_CHANGES: "IP 寬容列表目前已是最新版本，規則版本: {}，共 {} 條規則"
+BTN_ABILITY_IP_PERMISSIVE_LIST_LOADED_FROM_REMOTE: "已從遠端伺服器載入 IP 寬容列表，規則版本: {}，共 {} 條規則"
+BTN_ABILITY_IP_PERMISSIVELIST_RULE: "IP 寬容列表"
+BTN_ABILITY_IP_PERMISSIVELIST_HIT: "匹配寬容列表: {}"
+ALERT_BTN_VERSION_INCOMPATIABLE_TITLE: "PeerBanHelper 無法連線到 BTN 網路：版本不相容"
+ALERT_BTN_VERSION_INCOMPATIABLE_DESCRIPTION: |
+  目前 PeerBanHelper 協定版本與 BTN 伺服器要求的版本範圍不相容，因此已中斷連線。
+  BTN 伺服器要求 {} - {}，此 PeerBanHelper 目前的協定版本為 {}。
+  檢查更新並升級 PeerBanHelper 可能有所幫助。

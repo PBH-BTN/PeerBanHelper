@@ -151,7 +151,7 @@ public final class AutoRangeBan extends AbstractRuleFeatureModule implements Rel
             structuredData.add("bannedCidr", bannedCidr.toCompressedString());
             if (bannedCidr.contains(finalPeerAddress)) {
                 structuredData.add("relatedBannedAddress", bannedAddr.toCompressedString());
-                reference.set(new CheckResult(getClass(), PeerAction.BAN, banDuration, new TranslationComponent(addressType), new TranslationComponent(Lang.ARB_BANNED, finalPeerAddress.toString(),
+                reference.set(new CheckResult(getClass(), PeerAction.BAN_PERMISSIVE, banDuration, new TranslationComponent(addressType), new TranslationComponent(Lang.ARB_BANNED, finalPeerAddress.toString(),
                         bannedAddr.toString(), bannedCidr.toString(), addressType),
                         structuredData));
             }

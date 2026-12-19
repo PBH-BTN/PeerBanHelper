@@ -19,7 +19,7 @@ public final class PBHActiveTorrentsResponse extends DelugeResponse {
     public PBHActiveTorrentsResponse(final Integer httpResponseCode, final JsonObject response) throws DelugeException {
         super(httpResponseCode, response);
         if (!response.has("result") || response.get("result").isJsonNull()) {
-            return;
+            throw new DelugeException("Missing torrent list");
         }
         JsonArray jsonArray = response.getAsJsonArray("result");
         String resultJson = jsonArray.toString();
@@ -44,13 +44,13 @@ public final class PBHActiveTorrentsResponse extends DelugeResponse {
         @SerializedName("completed_size")
         private Long completedSize;
         @SerializedName("upload_payload_rate")
-        private Long uploadPayloadRate;
+        private long uploadPayloadRate;
         @SerializedName("download_payload_rate")
-        private Long downloadPayloadRate;
+        private long downloadPayloadRate;
         @SerializedName("priv")
         private Boolean priv;
         @SerializedName("peers")
-        private List<PeersDTO> peers;
+        private List<PeersDTO> peers = List.of();
 
         @NoArgsConstructor
         @Data

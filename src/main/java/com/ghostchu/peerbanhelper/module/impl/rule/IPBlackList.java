@@ -405,12 +405,12 @@ public final class IPBlackList extends AbstractRuleFeatureModule implements Relo
         if (isHandShaking(peer)) {
             return handshaking();
         }
-        return getCache().readCacheButWritePassOnly(this, peer.getPeerAddress().getIp(), () -> {
-            PeerAddress peerAddress = peer.getPeerAddress();
-            if (ports.contains(peerAddress.getPort())) {
-                return new CheckResult(getClass(), PeerAction.BAN, banDuration, new TranslationComponent(Lang.IP_BLACKLIST_PORT_RULE), new TranslationComponent(Lang.MODULE_IBL_MATCH_PORT, String.valueOf(peerAddress.getPort())),
-                        StructuredData.create().add("type", "port").add("rule", peerAddress.getPort()));
-            }
+        PeerAddress peerAddress = peer.getPeerAddress();
+        if (ports.contains(peerAddress.getPort())) {
+            return new CheckResult(getClass(), PeerAction.BAN, banDuration, new TranslationComponent(Lang.IP_BLACKLIST_PORT_RULE), new TranslationComponent(Lang.MODULE_IBL_MATCH_PORT, String.valueOf(peerAddress.getPort())),
+                    StructuredData.create().add("type", "port").add("rule", peerAddress.getPort()));
+        }
+        return getCache().readCacheButWritePassOnly(this, peerAddress.getIp(), () -> {
             IPAddress pa = IPAddressUtil.getIPAddress(peerAddress.getIp());
             for (IPAddress ra : ips) {
                 if (ra.equals(pa) || ra.contains(pa)) {
@@ -419,7 +419,7 @@ public final class IPBlackList extends AbstractRuleFeatureModule implements Relo
                 }
             }
             try {
-                CheckResult ipdbResult = checkIPDB(peer.getPeerAddress().getAddress().toInetAddress());
+                CheckResult ipdbResult = checkIPDB(peerAddress.getAddress().toInetAddress());
                 if (ipdbResult.action() != PeerAction.NO_ACTION) {
                     return ipdbResult;
                 }
@@ -427,7 +427,7 @@ public final class IPBlackList extends AbstractRuleFeatureModule implements Relo
                 log.error(tlUI(Lang.MODULE_IBL_EXCEPTION_GEOIP), e);
             }
             return pass( StructuredData.create().add("endReason", "Check passed"));
-        }, true);
+        }, true, true);
     }
 
     private CheckResult checkIPDB(InetAddress addr) {

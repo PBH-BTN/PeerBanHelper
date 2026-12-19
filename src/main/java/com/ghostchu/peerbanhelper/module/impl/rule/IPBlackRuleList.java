@@ -138,7 +138,7 @@ public final class IPBlackRuleList extends AbstractRuleFeatureModule implements 
                 boolean match = ipBanResultDTO.matchResult().result() == MatchResultEnum.TRUE;
                 if (match) {
                     return new CheckResult(getClass(),
-                            PeerAction.BAN,
+                            PeerAction.BAN_PERMISSIVE,
                             banDuration,
                             new TranslationComponent(ipBanResultDTO.ruleName()),
                             new TranslationComponent(Lang.MODULE_IBL_MATCH_IP_RULE,

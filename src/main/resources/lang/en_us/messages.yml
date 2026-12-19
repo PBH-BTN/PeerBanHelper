@@ -204,7 +204,7 @@ DOWNLOADER_BC_FAILED_REQUEST_PEERS_LIST_IN_TORRENT: "Failed to request peers lis
 DOWNLOADER_BC_FAILED_SAVE_BANLIST: "Failed to save banlist for {} ({}): {} - {}\n{}"
 DOWNLOADER_BC_CONFIG_IP_FILTER_SUCCESS: "BitComet IpFilter configuration autofix success."
 DOWNLOADER_BC_CONFIG_IP_FILTER_FAILED: "BitComet IpFilter configuration autofix failed."
-DOWNLOADER_BC_VERSION_UNACCEPTABLE: "The current BitComet version is not supported, please upgrade to {} or higher."
+DOWNLOADER_BC_VERSION_UNACCEPTABLE: "Current BitComet version is not supported, supported version range is {} to {}, current version: {}"
 JAVALIN_PORT_IN_USE: "Bind to port {} already in use. It could caused by: (1)More than one PBH instance is running (for example: Install as System Service); (2)Other application using this port (e.g Uplay, Ubisoft connect)"
 JAVALIN_PORT_REQUIRE_PRIVILEGES: "Bind to port {} failed (system require privileges on this port). Pick another WebUI port or run PeerBanHelper as Administrator/root."
 SPRING_CONTEXT_LOADING: "Spring Context initializing context to start PeerBanHelper up, it may take a while on low-end devices"
@@ -580,3 +580,22 @@ DOWNLOADER_ARIA2NEXT_INCORRECT_PRODUCT: "[Error] The currently connected Aria2 R
 MODULE_PCB_RULE_PEER_ABNORMAL_COLD_START: "Peer Abnormal Cold Start"
 MODULE_PCB_PEER_ABNORMAL_COLD_START: "The peer reported {} progress. Its estimated progress based on uploads is {}. After {} bytes have been uploaded to this address, the peer must report at least {} progress."
 DOWNLOADER_TR_KNOWN_INCOMPATIBILITY_NEW: "Due to Transmission using a sliding window to calculate the total download amount of Peers, the provided values fluctuate, and we do not know the specific statistical period. This results in completely inaccurate data, and PeerBanHelper may incorrectly ban some Peers. Therefore, support for Transmission has been disabled."
+
+BTN_ABILITY_IP_PERMISSIVE_LIST_TITLE: "IP Permissive List"
+BTN_ABILITY_IP_PERMISSIVE_LIST_DESCRIPTION: |
+  The IP Permissive List ability allows remote servers to distribute a list of IP/CIDR addresses that should be treated permissively. Connections within this list will not be banned by PeerBanHelper IP-based rules.
+                                      
+  **Rule Version:** {}
+  **Currently Loaded:** {} rules
+BTN_ABILITY_IP_PERMISSIVE_LIST_LOADED_FROM_CACHE: "Loaded IP Permissive List from local cache, rule version: {}, {} rules in total"
+BTN_ABILITY_IP_PERMISSIVE_LIST_LOAD_FAILED_FROM_CACHE: "Failed to load IP Permissive List from local cache"
+BTN_ABILITY_PERMISSIVE_LIST_SYNC_SERVER: "[BTN Network] Sync IP Permissive List"
+BTN_ABILITY_IP_PERMISSIVE_LIST_LOADED_FROM_REMOTE_NO_CHANGES: "IP Permissive List is already up to date, rule version: {}, {} rules in total"
+BTN_ABILITY_IP_PERMISSIVE_LIST_LOADED_FROM_REMOTE: "Loaded IP Permissive List from remote server, rule version: {}, {} rules in total"
+BTN_ABILITY_IP_PERMISSIVELIST_RULE: "IP Permissive List"
+BTN_ABILITY_IP_PERMISSIVELIST_HIT: "Matched permissive list: {}"
+ALERT_BTN_VERSION_INCOMPATIABLE_TITLE: "PeerBanHelper cannot connect to the BTN network: Incompatible version"
+ALERT_BTN_VERSION_INCOMPATIABLE_DESCRIPTION: |
+  The current PeerBanHelper protocol version is incompatible with the version range required by the BTN server, so the connection has been terminated.
+  The BTN server requires {} - {}, while this PeerBanHelper's current protocol version is {}.
+  Checking for updates and upgrading PeerBanHelper may help.

@@ -48,7 +48,7 @@ public final class BtnAbilityReconfigure extends AbstractBtnAbility {
     @Override
     public void load() {
         setLastStatus(true, new TranslationComponent(Lang.BTN_STAND_BY));
-        btnNetwork.getScheduler().scheduleWithFixedDelay(this::checkIfReconfigure, interval + ThreadLocalRandom.current().nextLong(randomInitialDelay), interval, TimeUnit.MILLISECONDS);
+        getScheduler().scheduleWithFixedDelay(this::checkIfReconfigure, interval + ThreadLocalRandom.current().nextLong(randomInitialDelay), interval, TimeUnit.MILLISECONDS);
     }
 
     private void checkIfReconfigure() {
@@ -85,10 +85,5 @@ public final class BtnAbilityReconfigure extends AbstractBtnAbility {
                 log.error(tlUI(Lang.BTN_RECONFIGURE_CHECK_FAILED, e.getMessage()), e);
             }
         })).join();
-    }
-
-    @Override
-    public void unload() {
-
     }
 }

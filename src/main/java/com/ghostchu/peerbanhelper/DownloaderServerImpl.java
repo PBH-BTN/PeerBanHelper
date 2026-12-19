@@ -235,22 +235,25 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
                 try {
                     details.stream().map(detail -> CompletableFuture.runAsync(() -> {
                         try {
-                            if (detail.result().action() == PeerAction.BAN || detail.result().action() == PeerAction.BAN_FOR_DISCONNECT) {
+                            var result = detail.result();
+                            if (result.action() == PeerAction.BAN
+                                    || result.action() == PeerAction.BAN_PERMISSIVE
+                                    || result.action() == PeerAction.BAN_FOR_DISCONNECT) {
                                 long actualBanDuration = banDuration;
                                 if (detail.banDuration() > 0) {
                                     actualBanDuration = detail.banDuration();
                                 }
-                                BanMetadata banMetadata = new BanMetadata(detail.result().moduleContext().getName(),
+                                BanMetadata banMetadata = new BanMetadata(result.moduleContext().getName(),
                                         UUID.randomUUID().toString().replace("-", "")
                                         , downloaderManager.getDownloadInfo(downloader.getId()),
                                         OffsetDateTime.now(), OffsetDateTime.now().plus(actualBanDuration, ChronoUnit.MILLIS),
-                                        detail.result().action() == PeerAction.BAN_FOR_DISCONNECT,
-                                        detail.result().action().isExcludeFromReport(),
-                                        detail.result().action().isExcludeFromDisplay(),
-                                        detail.torrent(), detail.peer(), detail.result().rule(), detail.result().reason(), detail.result().structuredData());
+                                        result.action() == PeerAction.BAN_FOR_DISCONNECT,
+                                        result.action().isExcludeFromReport(),
+                                        result.action().isExcludeFromDisplay(),
+                                        detail.torrent(), detail.peer(), result.rule(), result.reason(), result.structuredData());
                                 bannedPeers.add(banMetadata);
                                 banPeer(banlistClone, banMetadata, detail.torrent(), detail.peer());
-                                if (detail.result().action() != PeerAction.BAN_FOR_DISCONNECT) {
+                                if (result.action() != PeerAction.BAN_FOR_DISCONNECT) {
                                     log.info(tlUI(Lang.BAN_PEER,
                                             detail.peer().getPeerAddress(),
                                             detail.peer().getPeerId(),
@@ -259,7 +262,7 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
                                             detail.peer().getUploaded(),
                                             detail.peer().getDownloaded(),
                                             detail.torrent().getName(),
-                                            tlUI(detail.result().reason())));
+                                            tlUI(result.reason())));
                                 }
                             }
                         } catch (Exception e) {

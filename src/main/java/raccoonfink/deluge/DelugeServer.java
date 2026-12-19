@@ -9,8 +9,12 @@ import raccoonfink.deluge.requests.ConfigRequest;
 import raccoonfink.deluge.responses.*;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.TimeUnit;
 
 @Slf4j
@@ -19,14 +23,14 @@ public final class DelugeServer {
     private final String m_password;
     private final OkHttpClient client;
 
-    private int m_counter = 0;
+    private final AtomicInteger m_counter = new AtomicInteger();
 
     public DelugeServer(final String url, final String password, boolean verifySSL, HTTPUtil httpUtil, String baUser, String baPassword) {
         m_url = url;
         m_password = password;
         this.client = httpUtil
                 .disableSSLVerify(httpUtil.newBuilderForDownloader().connectionPool(new ConnectionPool(24, 5, TimeUnit.MINUTES)).authenticator((route, response) -> {
-                    if (HTTPUtil.responseCount(response) > 1) {
+                    if (baUser == null || baPassword == null || HTTPUtil.responseCount(response) > 1) {
                         return null;
                     }
                     String credential = Credentials.basic(baUser, baPassword);
@@ -38,15 +42,10 @@ public final class DelugeServer {
         int connectionResponseCode;
         JsonObject jsonResponse;
 
-        final String postData = delugeRequest.toPostData(m_counter++);
-        //final String cookieHeader = getCookieHeader();
-        Request.Builder request = new Request.Builder().url(m_url);
-
-        if (postData != null) {
-            request = request.post(RequestBody.create(postData, MediaType.parse("application/json")));
-        } else {
-            request = request.post(RequestBody.create("", null));
-        }
+        final String postData = delugeRequest.toPostData(m_counter.getAndIncrement());
+        // Deluge 2.0 rejects the charset parameter OkHttp adds to string bodies.
+        Request.Builder request = new Request.Builder().url(m_url).post(
+                RequestBody.create(postData.getBytes(StandardCharsets.UTF_8), MediaType.get("application/json")));
         try (Response resp = client.newCall(request.build()).execute()) {
             connectionResponseCode = resp.code();
             if (!resp.isSuccessful()) {
@@ -191,6 +190,52 @@ public final class DelugeServer {
         return new PBHActiveTorrentsResponse(response.getResponseCode(), response.getResponseData());
     }
 
+    public PBHActiveTorrentsResponse getAllTorrents() throws DelugeException {
+        var response = makeRequest(new DelugeRequest("peerbanhelperadapter.get_torrents_info"));
+        return new PBHActiveTorrentsResponse(response.getResponseCode(), response.getResponseData());
+    }
+
+    private JsonObject requestObject(String method, Object... params) throws DelugeException {
+        var result = makeRequest(new DelugeRequest(method, params)).getResponseData().get("result");
+        if (result == null || !result.isJsonObject()) {
+            throw new DelugeException("Missing result for " + method);
+        }
+        return result.getAsJsonObject();
+    }
+
+    public int getListenPort() throws DelugeException {
+        return requestObject("peerbanhelperadapter.get_network_config").get("listen_port").getAsInt();
+    }
+
+    public void setListenPort(int port) throws DelugeException {
+        requestObject("peerbanhelperadapter.set_network_config", Map.of("listen_port", port));
+    }
+
+    public record TrackerEntry(String url, int tier) {}
+
+    public List<TrackerEntry> getTrackers(String id) throws DelugeException {
+        var status = requestObject("core.get_torrent_status", id, List.of("trackers"));
+        return status.getAsJsonArray("trackers").asList().stream().map(element -> {
+            var entry = element.getAsJsonObject();
+            return new TrackerEntry(entry.get("url").getAsString(), entry.get("tier").getAsInt());
+        }).toList();
+    }
+
+    public void setTrackers(String id, List<TrackerEntry> trackers) throws DelugeException {
+        makeRequest(new DelugeRequest("core.set_torrent_trackers", id, trackers));
+    }
+
+    public String updateBlocklist(Collection<String> added, Collection<String> removed, String revision) throws DelugeException {
+        var result = requestObject("peerbanhelperadapter.update_blocklist", added, removed, revision);
+        return result.has("stale") ? null : result.get("revision").getAsString();
+    }
+
+    public String replaceBlocklist(Collection<String> addresses) throws DelugeException {
+        var result = requestObject("peerbanhelperadapter.replace_blocklist", addresses);
+        // Older adapters acknowledge a successful replacement with an empty object.
+        return result.has("revision") ? result.get("revision").getAsString() : null;
+    }
+
     public PBHBannedPeersResponse getBannedPeers() throws DelugeException {
         final DelugeResponse response = makeRequest(new DelugeRequest("peerbanhelperadapter.get_blocklist"));
         return new PBHBannedPeersResponse(response.getResponseCode(), response.getResponseData());
@@ -203,11 +248,6 @@ public final class DelugeServer {
 
     public boolean unbanPeers(List<String> ips) throws DelugeException {
         final DelugeResponse response = makeRequest(new DelugeRequest("peerbanhelperadapter.unban_ips", ips));
-        return !determineResponseError(response);
-    }
-
-    public boolean replaceBannedPeers(List<String> ips) throws DelugeException {
-        final DelugeResponse response = makeRequest(new DelugeRequest("peerbanhelperadapter.replace_blocklist", ips));
         return !determineResponseError(response);
     }
 
