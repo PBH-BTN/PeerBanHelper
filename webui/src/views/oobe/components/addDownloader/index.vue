@@ -23,6 +23,7 @@
             >
               <a-option :value="ClientTypeEnum.qBittorrent">qBittorrent</a-option>
               <a-option :value="ClientTypeEnum.qBittorrentEE">qBittorrentEE</a-option>
+              <a-option :value="ClientTypeEnum.qbpbhse">qBittorrent Shield Edition</a-option>
               <a-option :value="ClientTypeEnum.BiglyBT">BiglyBT</a-option>
               <a-option :value="ClientTypeEnum.Deluge">Deluge</a-option>
               <a-option :value="ClientTypeEnum.BitComet">BitComet</a-option>
@@ -85,6 +86,7 @@ const aria2NextForm = defineAsyncComponent(() => import('@/components/forms/aria
 const formMap = {
   [ClientTypeEnum.qBittorrent]: qbittorrentForm,
   [ClientTypeEnum.qBittorrentEE]: qbittorrentEEForm,
+  [ClientTypeEnum.qbpbhse]: defineAsyncComponent(() => import('@/components/forms/qbpbhse.vue')),
   [ClientTypeEnum.BiglyBT]: biglybtForm,
   [ClientTypeEnum.Deluge]: delugeForm,
   [ClientTypeEnum.BitComet]: bitCometForm,

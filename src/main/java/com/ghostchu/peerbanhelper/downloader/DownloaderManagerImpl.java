@@ -8,6 +8,7 @@ import com.ghostchu.peerbanhelper.downloader.impl.bitcomet.BitComet;
 import com.ghostchu.peerbanhelper.downloader.impl.deluge.Deluge;
 import com.ghostchu.peerbanhelper.downloader.impl.qbittorrent.impl.QBittorrent;
 import com.ghostchu.peerbanhelper.downloader.impl.qbittorrent.impl.enhanced.QBittorrentEE;
+import com.ghostchu.peerbanhelper.downloader.impl.qbittorrent.impl.qbpbhse.QBittorrentPBHSE;
 import com.ghostchu.peerbanhelper.downloader.impl.transmission.Transmission;
 import com.ghostchu.peerbanhelper.text.Lang;
 import com.ghostchu.peerbanhelper.util.HTTPUtil;
@@ -84,6 +85,8 @@ public final class DownloaderManagerImpl extends CopyOnWriteArrayList<Downloader
                     downloader = QBittorrent.loadFromConfig(id, downloaderSection, alertManager, httpUtil, natAddressProviderRegistry);
             case "qbittorrentee" ->
                     downloader = QBittorrentEE.loadFromConfig(id, downloaderSection, alertManager, httpUtil, natAddressProviderRegistry);
+            case "qbpbhse" ->
+                    downloader = QBittorrentPBHSE.loadFromConfig(id, downloaderSection, alertManager, httpUtil, natAddressProviderRegistry);
             case "transmission" ->
                     downloader = Transmission.loadFromConfig(id, Main.getPbhServerAddress(), downloaderSection, alertManager, httpUtil, natAddressProviderRegistry);
             case "biglybt" ->
@@ -109,6 +112,8 @@ public final class DownloaderManagerImpl extends CopyOnWriteArrayList<Downloader
                     downloader = QBittorrent.loadFromConfig(id, downloaderSection, alertManager, httpUtil, natAddressProviderRegistry);
             case "qbittorrentee" ->
                     downloader = QBittorrentEE.loadFromConfig(id, downloaderSection, alertManager, httpUtil, natAddressProviderRegistry);
+            case "qbpbhse" ->
+                    downloader = QBittorrentPBHSE.loadFromConfig(id, downloaderSection, alertManager, httpUtil, natAddressProviderRegistry);
             case "transmission" ->
                     downloader = Transmission.loadFromConfig(id, Main.getPbhServerAddress(), downloaderSection, alertManager, httpUtil, natAddressProviderRegistry);
             case "biglybt" ->
