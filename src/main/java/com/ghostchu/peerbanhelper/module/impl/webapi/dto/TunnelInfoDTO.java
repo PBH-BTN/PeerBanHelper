@@ -23,4 +23,5 @@ public class TunnelInfoDTO {
     private int upstreamPort;
     private ForwarderIOHandlerType forwarderIOHandlerType;
     private String shutdownReason;
+    private boolean direct;
 }

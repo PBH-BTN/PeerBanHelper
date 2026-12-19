@@ -29,6 +29,8 @@ export interface AutoSTUNConfig {
 }
 
 export interface TunnelInfo {
+  direct?: boolean
+  shutdownReason?: string | null
   valid: boolean
   startedAt: number
   lastSuccessHeartbeatAt: number
