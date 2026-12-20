@@ -51,7 +51,7 @@
 
 ### 2.1 位置
 
-- Go 代码放在**独立仓库**,例如 `PeerBanHelper-go`(D-07:由人类确定仓库名和托管位置)。
+- Go 代码放在**独立仓库**，但是 git 历史记录继承原来 Java 的。路径在： `D:\IdeaProjects\PeerBanHelper-Go`
 - Java 仓库以 git submodule 或固定 commit 的只读副本形式引入到 `reference/`,用于对照和生成测试夹具。**每个阶段开始时记录所对照的 Java commit SHA。**
 
 ### 2.2 依赖替代对照表
