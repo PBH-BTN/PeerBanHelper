@@ -14,6 +14,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.file.Path;
+import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -52,7 +54,7 @@ class SQLiteConcurrencyTest {
     @Test
     void concurrentCleanup() throws Exception {
         var driver = new SQLiteDatabaseDriver(directory.toFile(), 4);
-        try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+        try (var workers = Executors.newFixedThreadPool(6)) {
             var config = new DatabaseDriverConfig();
             var manager = config.transactionManager(driver);
             var read = config.readOnlyTransactionTemplate(manager);
@@ -68,6 +70,15 @@ class SQLiteConcurrencyTest {
 
             write.executeWithoutResult(status -> {
                 assertEquals("committed", records.get("current"));
+                // A second handle must not get the write lock between SELECT and UPDATE.
+                var conflict = assertThrows(SQLException.class, () -> {
+                    try (var other = DriverManager.getConnection("jdbc:sqlite:" + directory.resolve("peerbanhelper-nt.db"));
+                         var statement = other.createStatement()) {
+                        statement.execute("PRAGMA busy_timeout=0");
+                        statement.execute("BEGIN IMMEDIATE");
+                    }
+                });
+                assertEquals(5, conflict.getErrorCode()); // SQLITE_BUSY
                 records.set("current", "pending");
                 assertEquals("pending", records.get("current"));
                 var concurrent = workers.submit(() -> {

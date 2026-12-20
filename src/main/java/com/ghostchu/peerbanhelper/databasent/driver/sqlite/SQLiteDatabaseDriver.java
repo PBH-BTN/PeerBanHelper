@@ -77,6 +77,9 @@ public class SQLiteDatabaseDriver extends AbstractDatabaseDriver {
                     String.valueOf(sqlite.getOpenModeFlags()));
         } else {
             config.setInitialSize(1);
+            // Acquire the WAL write lock before the first SELECT in read-modify-write transactions.
+            config.addConnectionFactoryProperty(SQLiteConfig.Pragma.TRANSACTION_MODE.getPragmaName(),
+                    SQLiteConfig.TransactionMode.IMMEDIATE.getValue());
             config.addConnectionFactoryProperty(SQLiteConfig.Pragma.JOURNAL_MODE.getPragmaName(),
                     SQLiteConfig.JournalMode.WAL.getValue());
         }
