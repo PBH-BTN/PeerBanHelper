@@ -37,6 +37,12 @@ public final class MainConfigUpdateScript {
 //        }
     }
 
+    @UpdateScript(version = 49)
+    public void sqliteReadPool(YamlConfiguration bundle) {
+        String key = "database.sqlite.read-pool-size";
+        if (!conf.contains(key)) conf.set(key, bundle.get(key));
+    }
+
     @UpdateScript(version = 48)
     public void nat64Support(YamlConfiguration bundle) {
         conf.set("ip-remapping.nat64", bundle.getConfigurationSection("ip-remapping.nat64"));

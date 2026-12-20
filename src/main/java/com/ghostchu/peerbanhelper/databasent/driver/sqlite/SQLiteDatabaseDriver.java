@@ -6,6 +6,7 @@ import com.ghostchu.peerbanhelper.databasent.driver.AbstractDatabaseDriver;
 import lombok.extern.slf4j.Slf4j;
 import org.bspfsystems.yamlconfiguration.configuration.ConfigurationSection;
 import org.jetbrains.annotations.NotNull;
+import org.springframework.jdbc.datasource.LazyConnectionDataSourceProxy;
 import org.sqlite.SQLiteConfig;
 import org.stone.beecp.BeeDataSource;
 import org.stone.beecp.BeeDataSourceConfig;
@@ -20,12 +21,15 @@ import java.time.Duration;
 public class SQLiteDatabaseDriver extends AbstractDatabaseDriver {
     private final File dbFile;
     private final String dbPath;
-    private final BeeDataSource dataSource;
+    private final BeeDataSource writer;
+    private final BeeDataSource reader;
+    private final DataSource dataSource;
 
     public SQLiteDatabaseDriver(@NotNull ConfigurationSection section) throws IOException {
-        super();
-        BeeDataSourceConfig config = new BeeDataSourceConfig();
-        File persistDir = new File(Main.getDataDirectory(), "persist");
+        this(new File(Main.getDataDirectory(), "persist"), section.getInt("sqlite.read-pool-size", 4));
+    }
+
+    SQLiteDatabaseDriver(File persistDir, int readers) throws IOException {
         if (!persistDir.exists()) {
             if (!persistDir.mkdirs()) {
                 throw new IOException("Unable to create persist directory at " + persistDir.getAbsolutePath() + ", permission denied?");
@@ -34,10 +38,26 @@ public class SQLiteDatabaseDriver extends AbstractDatabaseDriver {
         this.dbFile = new File(persistDir, "peerbanhelper-nt.db");
         this.dbPath = dbFile.getAbsolutePath();
 
+        writer = createPool(false, 1);
+        if (readers <= 0) {
+            reader = null;
+            dataSource = writer;
+            return;
+        }
+        reader = createPool(true, readers);
+        var proxy = new LazyConnectionDataSourceProxy(writer);
+        proxy.setReadOnlyDataSource(reader);
+        proxy.setDefaultAutoCommit(true);
+        proxy.setDefaultTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+        dataSource = proxy;
+    }
+
+    private BeeDataSource createPool(boolean readOnly, int size) {
+        BeeDataSourceConfig config = new BeeDataSourceConfig();
         config.setJdbcUrl("jdbc:p6spy:sqlite:" + this.dbPath);
         //config.setDriverClassName("org.sqlite.JDBC");
         config.setDriverClassName("com.p6spy.engine.spy.P6SpyDriver");
-        config.setMaxActive(1);
+        config.setMaxActive(size);
         config.setMaxWait(30000);
         config.setIntervalOfClearTimeout(600000L);
         // 连接池验证配置
@@ -50,8 +70,16 @@ public class SQLiteDatabaseDriver extends AbstractDatabaseDriver {
         config.setRegisterJvmHook(false);
 
         // SQLite-specific connection properties
-        config.addConnectionFactoryProperty(SQLiteConfig.Pragma.JOURNAL_MODE.getPragmaName(),
-                SQLiteConfig.JournalMode.WAL.getValue());
+        if (readOnly) {
+            SQLiteConfig sqlite = new SQLiteConfig();
+            sqlite.setReadOnly(true);
+            config.addConnectionFactoryProperty(SQLiteConfig.Pragma.OPEN_MODE.getPragmaName(),
+                    String.valueOf(sqlite.getOpenModeFlags()));
+        } else {
+            config.setInitialSize(1);
+            config.addConnectionFactoryProperty(SQLiteConfig.Pragma.JOURNAL_MODE.getPragmaName(),
+                    SQLiteConfig.JournalMode.WAL.getValue());
+        }
         config.addConnectionFactoryProperty(SQLiteConfig.Pragma.SYNCHRONOUS.getPragmaName(),
                 SQLiteConfig.SynchronousMode.NORMAL.getValue());
         config.addConnectionFactoryProperty(SQLiteConfig.Pragma.BUSY_TIMEOUT.getPragmaName(),
@@ -61,7 +89,7 @@ public class SQLiteDatabaseDriver extends AbstractDatabaseDriver {
         config.addConnectionFactoryProperty(SQLiteConfig.Pragma.MMAP_SIZE.getPragmaName(),
                 String.valueOf(134217728));
 
-        dataSource = new BeeDataSource(config);
+        return new BeeDataSource(config);
     }
 
     @Override
@@ -80,7 +108,11 @@ public class SQLiteDatabaseDriver extends AbstractDatabaseDriver {
 //        if (ExternalSwitch.parse("pbh.database.disableSQLiteVacuum") == null) {
 //            performVacuumIfNeeded();
 //        }
-        super.close();
+        try {
+            if (reader != null) reader.close();
+        } finally {
+            writer.close();
+        }
     }
 
     private void performVacuumIfNeeded() {

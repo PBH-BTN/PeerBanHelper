@@ -15,6 +15,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.event.Level;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -29,8 +30,10 @@ import static com.ghostchu.peerbanhelper.text.TextManager.tlUI;
 public final class AlertManagerImpl implements AlertManager {
     private final AlertService alertDao;
     private final PushManagerImpl pushManager;
+    private final TransactionTemplate transactionTemplate;
 
-    public AlertManagerImpl(AlertService alertDao, PushManagerImpl pushManager) {
+    public AlertManagerImpl(AlertService alertDao, PushManagerImpl pushManager, TransactionTemplate transactionTemplate) {
+        this.transactionTemplate = transactionTemplate;
         this.alertDao = alertDao;
         this.pushManager = pushManager;
         Main.getEventBus().register(this);
@@ -54,9 +57,6 @@ public final class AlertManagerImpl implements AlertManager {
     @Override
     public void markAlertAsRead(@NotNull String identifier) {
         try {
-            if (!alertDao.identifierAlertExists(identifier)) {
-                return;
-            }
             alertDao.markAsRead(identifier);
         } catch (Exception e) {
             log.error(tlUI(Lang.UNABLE_READ_ALERT), e);
@@ -96,17 +96,15 @@ public final class AlertManagerImpl implements AlertManager {
     @Override
     public void publishAlert(boolean push, @NotNull AlertLevel level, @NotNull String identifier, @NotNull TranslationComponent title, @NotNull TranslationComponent content) {
         try {
-            // 当前如果已有相同的 identifier 的未读警报，则不重复发送
-            if (alertDao.identifierAlertExists(identifier)) {
-                return;
-            }
             AlertEntity alertEntity = new AlertEntity();
             alertEntity.setLevel(level);
             alertEntity.setIdentifier(Objects.requireNonNullElseGet(identifier, () -> UUID.randomUUID().toString() + System.currentTimeMillis()));
             alertEntity.setTitle(title);
             alertEntity.setContent(content);
             alertEntity.setCreateAt(OffsetDateTime.now());
-            alertDao.saveOrUpdate(alertEntity);
+            boolean created = transactionTemplate.execute(_ ->
+                    !alertDao.identifierAlertExists(alertEntity.getIdentifier()) && alertDao.save(alertEntity));
+            if (!created) return;
             if (push) {
                 if (!pushManager.pushMessage("[PeerBanHelper/" + level.name() + "] " + tlUI(title), tlUI(content), level)) {
                     log.error(tlUI(Lang.UNABLE_TO_PUSH_ALERT_VIA_PROVIDERS));

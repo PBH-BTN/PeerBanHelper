@@ -56,8 +56,10 @@ public class AbstractCommonService<M extends BaseMapper<T>, T> extends ServiceIm
         long deleted = 0;
         int lastDeleted;
         do {
-            var list = baseMapper.selectList(wrapper);
-            lastDeleted = baseMapper.deleteByIds(list);
+            lastDeleted = transactionTemplate.execute(_ -> {
+                var list = baseMapper.selectList(wrapper);
+                return list.isEmpty() ? 0 : baseMapper.deleteByIds(list);
+            });
             deleted += lastDeleted;
             log.debug("[SpiltBatchDelete] Deleted {} so far.", deleted);
         } while (lastDeleted > 0);
