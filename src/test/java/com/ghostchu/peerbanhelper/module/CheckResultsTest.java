@@ -23,7 +23,7 @@ class CheckResultsTest {
         var enforce = result(SKIP_ENFORCE, 0);
 
         assertSame(skip, CheckResults.of(permissive, skip).worstest());
-        assertSame(permissive, CheckResults.of(disconnect, permissive).worstest());
+        assertSame(disconnect, CheckResults.of(disconnect, permissive).worstest());
         assertSame(disconnect, CheckResults.of(skip, disconnect).worstest());
         assertSame(disconnect, CheckResults.of(disconnect, permissive, skip, shorter).worstest());
         assertSame(disconnect, CheckResults.of(shorter, skip, permissive, disconnect).worstest());
