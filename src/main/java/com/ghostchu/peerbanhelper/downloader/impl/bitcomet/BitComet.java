@@ -161,7 +161,7 @@ public final class BitComet extends AbstractDownloader {
                     && bcSemver.isLowerThanOrEqualTo(bcSupportEndSemver)) {
                 bcVerAcceptable = true;
             }
-            if (!bcVerAcceptable) {
+            if (!bcVerAcceptable && ExternalSwitch.parseBoolean("pbh.downloader.bitcomet.doVersionCheck", true)) {
                 return new DownloaderLoginResult(DownloaderLoginResult.Status.MISSING_COMPONENTS, new TranslationComponent(Lang.DOWNLOADER_BC_VERSION_UNACCEPTABLE, bcSupportStartSemver.toString(), bcSupportEndSemver.toString(), loginResponse.getVersion()));
             }
             // 版本检查结束
