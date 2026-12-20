@@ -110,6 +110,7 @@ final class SQLiteDatabaseManager implements AutoCloseable {
     // Use SQLite's online backup API so committed pages still in the WAL are included.
     private void backupBeforeSplit() throws SQLException, IOException {
         try (var connection = open(MAIN)) {
+            log.info("SQLite backup started. This may take a while depending on the database size. Please wait...");
             if (!SQLiteFileTransfer.hasTable(connection, "peer_records")) return;
             var temporary = Files.createTempFile(directory, "pre-split-", ".partial");
             int result = connection.unwrap(SQLiteConnection.class).getDatabase()
