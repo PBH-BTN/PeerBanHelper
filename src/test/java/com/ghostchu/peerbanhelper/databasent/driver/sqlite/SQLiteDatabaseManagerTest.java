@@ -9,6 +9,8 @@ import com.ghostchu.peerbanhelper.databasent.table.PCBAddressEntity;
 import com.ghostchu.peerbanhelper.databasent.table.PeerRecordEntity;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -28,6 +30,39 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class SQLiteDatabaseManagerTest {
     @TempDir Path directory;
+
+    @Test
+    @ResourceLock(Resources.SYSTEM_PROPERTIES)
+    void flywaySwitchDoesNotDisableTransferValidation() throws Exception {
+        String key = "dbnt.flyway.validateOnMigrate";
+        String previous = System.getProperty(key);
+        try (var manager = new SQLiteDatabaseManager(directory)) {
+            System.setProperty(key, "true");
+            manager.initialize();
+            manager.close();
+            try (var peer = manager.open(PEER_RECORDING); var statement = peer.createStatement()) {
+                statement.executeUpdate("UPDATE flyway_schema_history SET checksum=0 WHERE version='1'");
+            }
+            assertThrows(org.flywaydb.core.api.exception.FlywayValidateException.class, manager::initialize);
+            System.setProperty(key, "false");
+            manager.initialize();
+            manager.close();
+            try (var peer = manager.open(PEER_RECORDING); var statement = peer.createStatement()) {
+                assertEquals(0, number(peer, "SELECT checksum FROM flyway_schema_history WHERE version='1'"));
+                statement.executeUpdate("UPDATE pbh_transfer SET checksum='invalid'");
+            }
+            var failure = assertThrows(SQLException.class, manager::initialize);
+            assertTrue(failure.getMessage().contains("transfer receipt"));
+            try (var peer = manager.open(PEER_RECORDING); var statement = peer.createStatement()) {
+                statement.executeUpdate("UPDATE pbh_transfer SET pair_id='invalid'");
+            }
+            failure = assertThrows(SQLException.class, manager::initialize);
+            assertTrue(failure.getMessage().contains("another database"));
+        } finally {
+            if (previous == null) System.clearProperty(key);
+            else System.setProperty(key, previous);
+        }
+    }
 
     @Test
     void movesOldRowsAndRebuildsOnlyTheMissingPeerFile() throws Exception {

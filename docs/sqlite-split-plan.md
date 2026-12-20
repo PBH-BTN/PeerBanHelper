@@ -20,7 +20,21 @@
 
 ## JOIN 和跨文件写入
 
-历史记录与种子同属主库。种子列表按 Peer 数排序依赖 `TorrentServiceImpl.search` 的相关子查询，因此主库在创建物理连接时只读 ATTACH Peer 文件为 `peer`。主库不再保留同名表，现有 SQL 可以直接解析 `peer_records`。分库各自写入，不相互挂载。
+历史记录与种子同属主库。种子列表按 Peer 数排序依赖 `TorrentServiceImpl.search` 的相关子查询，因此主库在创建物理连接时只读 ATTACH Peer 文件为 `peer`。主库不再保留同名表，现有 SQL 可以直接解析 `peer_records`。普通分库连接各自写入，不相互挂载。
+
+需要在同一次提交中修改多个文件时，注入 `CrossDatabaseTransactionManager`，在最外层调用 `execute` 并一次声明所有参与文件。以下示例将已准备好的种子和 Peer 记录一起写入，假定调用方已经核对了关联 ID。
+
+```java
+crossTransactions.execute(Set.of(SQLiteDatabaseFile.MAIN, SQLiteDatabaseFile.PEER_RECORDING),
+        connection -> {
+            torrentMapper.upsert(torrent);
+            return peerRecordMapper.upsert(record);
+        });
+```
+
+- SQLite 按枚举顺序借出各参与库的单连接名额，再打开一条专用连接，以可写方式挂载声明的分库。未声明 MAIN 时使用临时内存主库。原生 SQLite SQL 可使用 `main`、`pcb`、`peer`、`session` 限定表名。其他数据库沿用本地事务，跨引擎代码优先使用 Mapper。
+- 回调内的 Spring Mapper、JdbcTemplate 和传入的 JDBC 连接共用同一事务。可调用已声明库的默认传播方式事务模板。不要自行提交、关闭连接或切换线程。SQL 异常或运行时异常应向外抛出以触发回滚。访问未声明库的 Mapper 会标记回滚。
+- 不要在普通 SQLite 事务或另一个跨库事务中调用该入口。跨库回调不支持 `REQUIRES_NEW` 或直接从数据源另取连接。持有名额期间，其他访问参与文件的业务会等待，因此应缩短事务，避免在回调里进行网络请求或等待使用相同文件的后台任务。
 
 [SQLite ATTACH 文档](https://www.sqlite.org/lang_attach.html) 说明 WAL 下主机崩溃可能导致跨文件提交只完成一部分。必须原子提交的数据应留在同一文件。跨库读不保证多个文件代表同一业务时刻。
 
@@ -31,6 +45,7 @@
 - `db/migration/sqlite/{main,pcb,peer,session}/` 分别存放各库版本脚本。只扫描具体子目录。主库 V1_1 至 V1_7 保留原文件名和内容。各分库从 V1 开始。
 - `db/migration/sqlite/transfer/` 存放跨库搬迁脚本，由管理器依次执行 T001、T002、T003。
 - 所有版本迁移完成后逐库运行 `db/repeat/sqlite/{main,pcb,peer,session}/` 的重复脚本。失败时阻止业务启动，SQLite 不自动 repair。
+- `dbnt.flyway.validateOnMigrate` 默认开启。临时设置 JVM 参数 `-Ddbnt.flyway.validateOnMigrate=false` 只关闭 Flyway 迁移前校验，不跳过分库配对、搬迁回执和数据完整性检查，也不修复历史校验和。
 - MySQL 和 H2 仍使用 `mysql/`，PostgreSQL 使用 `postgres/`。共享字段变更需要同步维护这些单库迁移。
 
 ### 将原主库数据迁入独立分库

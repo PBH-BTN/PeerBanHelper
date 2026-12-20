@@ -1,5 +1,6 @@
 package com.ghostchu.peerbanhelper.databasent.driver.sqlite;
 
+import com.ghostchu.peerbanhelper.ExternalSwitch;
 import lombok.extern.slf4j.Slf4j;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationVersion;
@@ -29,11 +30,12 @@ import static com.ghostchu.peerbanhelper.databasent.driver.sqlite.SQLiteDatabase
 final class SQLiteDatabaseManager implements AutoCloseable {
     private final Path directory;
     private final EnumMap<SQLiteDatabaseFile, BeeDataSource> pools = new EnumMap<>(SQLiteDatabaseFile.class);
-    private final SQLiteRoutingDataSource dataSource = new SQLiteRoutingDataSource(pools);
+    private final SQLiteRoutingDataSource dataSource;
     private FileChannel lock;
 
     SQLiteDatabaseManager(Path directory) throws IOException {
         this.directory = Files.createDirectories(directory);
+        this.dataSource = new SQLiteRoutingDataSource(pools, this.directory);
     }
 
     SQLiteRoutingDataSource dataSource() {
@@ -123,7 +125,7 @@ final class SQLiteDatabaseManager implements AutoCloseable {
         var config = Flyway.configure().dataSource(physical(file, create))
                 .locations("classpath:db/migration/sqlite/" + file.directory)
                 .baselineOnMigrate(file == MAIN)
-                .validateOnMigrate(true);
+                .validateOnMigrate(ExternalSwitch.parseBoolean("dbnt.flyway.validateOnMigrate", true));
         if (target != null) config.target(MigrationVersion.fromVersion(target));
         config.load().migrate();
     }
