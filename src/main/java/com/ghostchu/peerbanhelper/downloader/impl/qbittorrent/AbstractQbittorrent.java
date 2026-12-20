@@ -129,7 +129,7 @@ public abstract class AbstractQbittorrent extends AbstractDownloader {
             try {
                 if (isLoggedIn()) {
                     updateAndApplyMetadataIfRequired();
-                    if (lastSemver.isGreaterThanOrEqualTo(new Semver("4.5.0")) || ExternalSwitch.parseBoolean("pbh.downloader.qBittorrent.bypassVersionCheck", false)) {
+                    if (lastSemver.isGreaterThanOrEqualTo(new Semver("5.2.0")) || ExternalSwitch.parseBoolean("pbh.downloader.qBittorrent.bypassVersionCheck", false)) {
                         return new DownloaderLoginResult(DownloaderLoginResult.Status.SUCCESS, new TranslationComponent(Lang.STATUS_TEXT_OK));
                     } else {
                         return new DownloaderLoginResult(DownloaderLoginResult.Status.REQUIRE_TAKE_ACTIONS, new TranslationComponent(Lang.DOWNLOADER_VERSION_INCOMPATIBLE, lastSemver.toString(), ">= 5.2.0"));
