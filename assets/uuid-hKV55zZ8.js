@@ -1,0 +1,1 @@
+import{n as e}from"./monacoEditor-xkmdO_gX.js";var t=async()=>crypto.randomUUID?crypto.randomUUID():(await e(()=>import(`./uuid-Bd3eC2SQ.js`),[],import.meta.url)).v4();export{t};

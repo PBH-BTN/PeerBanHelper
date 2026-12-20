@@ -1,0 +1,1 @@
+import{C as e}from"./vendor-BnH2OLDO.js";import{t}from"./monacoEditor-xkmdO_gX.js";e.config({monaco:t});
