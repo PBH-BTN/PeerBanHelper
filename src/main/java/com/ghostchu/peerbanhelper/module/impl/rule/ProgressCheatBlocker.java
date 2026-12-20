@@ -47,6 +47,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -99,6 +100,7 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
     private long fastPcbTestBlockingDuration;
     private double fastPcbTestPercentage;
     @Autowired
+    @Qualifier("pcbTransactionTemplate")
     private TransactionTemplate transactionTemplate;
     @Autowired
     private BackgroundTaskManager backgroundTaskManager;
@@ -733,5 +735,3 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
         }
     }
 }
-
-

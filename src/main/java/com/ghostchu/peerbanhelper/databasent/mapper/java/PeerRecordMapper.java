@@ -17,8 +17,9 @@ import java.time.OffsetDateTime;
 import java.util.List;
 
 public interface PeerRecordMapper extends BaseMapper<PeerRecordEntity> {
-    @Select("SELECT COUNT(DISTINCT address) FROM peer_records WHERE downloader = #{downloader} AND lastTimeSeen >= #{startAt} AND firstTimeSeen <= #{endAt}")
-    long sessionBetween(@NotNull String downloader, @NotNull OffsetDateTime startAt, @NotNull OffsetDateTime endAt);
+    @Select("SELECT COUNT(DISTINCT address) FROM peer_records WHERE downloader = #{downloader} AND last_time_seen >= #{startAt} AND first_time_seen <= #{endAt}")
+    long sessionBetween(@Param("downloader") @NotNull String downloader, @Param("startAt") @NotNull OffsetDateTime startAt,
+                        @Param("endAt") @NotNull OffsetDateTime endAt);
 
     IPAddressTotalTraffic queryAddressTotalTraffic(InetAddress address);
 

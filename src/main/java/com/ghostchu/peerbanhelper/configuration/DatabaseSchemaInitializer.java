@@ -2,6 +2,7 @@ package com.ghostchu.peerbanhelper.configuration;
 
 import com.ghostchu.peerbanhelper.ExternalSwitch;
 import com.ghostchu.peerbanhelper.databasent.DatabaseDriver;
+import com.ghostchu.peerbanhelper.databasent.driver.sqlite.SQLiteDatabaseDriver;
 import com.ghostchu.peerbanhelper.text.Lang;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +29,10 @@ public class DatabaseSchemaInitializer {
     public void init() {
         log.info(tlUI(Lang.DBNT_FLYWAY_VALIDATING_SCHEMA, databaseDriver.getType().name()));
         try {
+            if (databaseDriver instanceof SQLiteDatabaseDriver sqlite) {
+                sqlite.initialize();
+                return;
+            }
             String migrationType = databaseDriver.getType().getMigrationType();
             String repeatType = databaseDriver.getType().getRepeatType();
             // 1. Run Flyway Migration

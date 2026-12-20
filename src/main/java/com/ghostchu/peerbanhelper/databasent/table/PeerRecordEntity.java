@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.ghostchu.peerbanhelper.databasent.driver.sqlite.SQLiteDatabaseFile;
+import com.ghostchu.peerbanhelper.databasent.driver.sqlite.SplitDatabase;
 import com.ghostchu.peerbanhelper.databasent.driver.common.JsonTypeHandlerForwarder;
 import com.ghostchu.peerbanhelper.util.ipdb.IPGeoData;
 import lombok.AllArgsConstructor;
@@ -22,6 +24,7 @@ import java.time.OffsetDateTime;
 @NoArgsConstructor
 @Data
 @Accessors(chain = true)
+@SplitDatabase(database = SQLiteDatabaseFile.PEER_RECORDING)
 @TableName(value = "peer_records", autoResultMap = true)
 public final class PeerRecordEntity implements Serializable {
     @Serial

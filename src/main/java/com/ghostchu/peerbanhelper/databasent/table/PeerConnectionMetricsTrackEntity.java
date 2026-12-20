@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.ghostchu.peerbanhelper.databasent.driver.sqlite.SQLiteDatabaseFile;
+import com.ghostchu.peerbanhelper.databasent.driver.sqlite.SplitDatabase;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -20,6 +22,7 @@ import java.time.OffsetDateTime;
 @NoArgsConstructor
 @Data
 @Accessors(chain = true)
+@SplitDatabase(database = SQLiteDatabaseFile.SESSION_ANALYSE)
 @TableName(value = "peer_connection_metrics_track", autoResultMap = true)
 public final class PeerConnectionMetricsTrackEntity implements Serializable {
     @Serial

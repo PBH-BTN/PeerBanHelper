@@ -12,6 +12,7 @@ import io.sentry.Sentry;
 import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -29,7 +30,7 @@ import static com.ghostchu.peerbanhelper.text.TextManager.tlUI;
 @Slf4j
 public class PeerConnectionMetricsServiceImpl extends AbstractCommonService<PeerConnectionMetricsMapper, PeerConnectionMetricsEntity> implements PeerConnectionMetricsService {
 
-    public PeerConnectionMetricsServiceImpl(@NotNull TransactionTemplate transactionTemplate) {
+    public PeerConnectionMetricsServiceImpl(@NotNull @Qualifier("sessionTransactionTemplate") TransactionTemplate transactionTemplate) {
         super(transactionTemplate);
     }
 

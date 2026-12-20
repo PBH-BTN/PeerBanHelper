@@ -304,8 +304,16 @@ public final class PBHOOBEController extends AbstractFeatureModule {
                 case "postgresql" -> new PostgresDatabaseDriver(section);
                 default -> new SQLiteDatabaseDriver(section);
             };
-            try (var stat = driver.getDataSource().getConnection().createStatement()) {
-                boolean success = stat.execute("SELECT 1");
+            try {
+                boolean success;
+                if (driver instanceof SQLiteDatabaseDriver sqlite) {
+                    success = sqlite.probe();
+                } else {
+                    try (var connection = driver.getDataSource().getConnection();
+                         var stat = connection.createStatement()) {
+                        success = stat.execute("SELECT 1");
+                    }
+                }
                 context.json(new StdResp(true, null, success));
             } finally {
                 driver.close();

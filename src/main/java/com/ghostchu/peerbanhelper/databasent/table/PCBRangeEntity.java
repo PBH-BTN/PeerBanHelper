@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.ghostchu.peerbanhelper.databasent.driver.sqlite.SQLiteDatabaseFile;
+import com.ghostchu.peerbanhelper.databasent.driver.sqlite.SplitDatabase;
 import com.ghostchu.peerbanhelper.util.helpstatus.CanDirty;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -20,6 +22,7 @@ import java.time.OffsetDateTime;
 @NoArgsConstructor
 @Data
 @Accessors(chain = true)
+@SplitDatabase(database = SQLiteDatabaseFile.PROGRESS_CHEAT_BLOCKER)
 @TableName(value = "pcb_range", autoResultMap = true)
 public final class PCBRangeEntity extends AbstractCanDirtyEntity implements Serializable, CanDirty {
     @Serial

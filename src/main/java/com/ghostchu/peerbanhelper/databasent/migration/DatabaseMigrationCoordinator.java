@@ -9,6 +9,7 @@ import io.sentry.Sentry;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -63,6 +64,12 @@ public class DatabaseMigrationCoordinator {
     private IPDBManager ipdbManager;
     @Autowired
     private TransactionTemplate transactionTemplate;
+    @Autowired
+    @Qualifier("peerTransactionTemplate")
+    private TransactionTemplate peerTransactionTemplate;
+    @Autowired
+    @Qualifier("sessionTransactionTemplate")
+    private TransactionTemplate sessionTransactionTemplate;
 
     private final File sqliteDbFile;
     private final File migrationMarkerFile;
@@ -149,7 +156,12 @@ public class DatabaseMigrationCoordinator {
                     }
 
                     log.info(tlUI(Lang.DBNT_MIGRATOR_MIGRATING_PREPARE, migrator.getTableName()));
-                    transactionTemplate.execute(_ -> {
+                    var transaction = switch (migrator.getTableName()) {
+                        case "peer_records" -> peerTransactionTemplate;
+                        case "peer_connection_metrics", "peer_connection_metrics_track" -> sessionTransactionTemplate;
+                        default -> transactionTemplate;
+                    };
+                    transaction.execute(_ -> {
                         try {
                             return migrator.migrate(sqliteConnection, context);
                         } catch (Exception e) {

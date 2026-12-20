@@ -3,6 +3,8 @@ package com.ghostchu.peerbanhelper.databasent.service.impl.common;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.ghostchu.peerbanhelper.databasent.DatabaseDriver;
+import com.ghostchu.peerbanhelper.databasent.DatabaseType;
 import com.ghostchu.peerbanhelper.databasent.dto.ClientAnalyseResult;
 import com.ghostchu.peerbanhelper.databasent.dto.IPAddressTimeSeen;
 import com.ghostchu.peerbanhelper.databasent.dto.IPAddressTotalTraffic;
@@ -24,6 +26,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -43,8 +46,10 @@ public class PeerRecordServiceImpl extends AbstractCommonService<PeerRecordMappe
     private TorrentService torrentDao;
     @Autowired
     private IPDBManager ipdbManager;
+    @Autowired
+    private DatabaseDriver databaseDriver;
 
-    public PeerRecordServiceImpl(@NotNull TransactionTemplate transactionTemplate) {
+    public PeerRecordServiceImpl(@NotNull @Qualifier("peerTransactionTemplate") TransactionTemplate transactionTemplate) {
         super(transactionTemplate);
     }
 
@@ -58,6 +63,23 @@ public class PeerRecordServiceImpl extends AbstractCommonService<PeerRecordMappe
 
     @Override
     public void flushToDatabase(PeerRecordCachingEntire t) {
+        flushBatch(List.of(t));
+    }
+
+    @Override
+    public void flushBatch(List<PeerRecordCachingEntire> tasks) {
+        if (tasks.isEmpty()) return;
+        if (databaseDriver.getType() == DatabaseType.SQLITE) {
+            // Resolve torrent IDs in MAIN before acquiring the peer file's writer.
+            var records = tasks.stream().map(this::prepare).toList();
+            transactionTemplate.executeWithoutResult(_ -> records.forEach(baseMapper::upsert));
+        } else {
+            transactionTemplate.executeWithoutResult(_ -> tasks.forEach(task -> baseMapper.upsert(prepare(task))));
+        }
+        tasks.forEach(task -> task.setDirty(false));
+    }
+
+    private PeerRecordEntity prepare(PeerRecordCachingEntire t) {
         var torrent = t.torrent;
         var peer = t.peer;
         var downloader = t.downloader;
@@ -72,7 +94,7 @@ public class PeerRecordServiceImpl extends AbstractCommonService<PeerRecordMappe
         InetAddress inet = peer.getAddress().getAddress().toInetAddress();
         var lazyLoader = ipdbManager.queryIPDB(inet).geoData();
         var peerGeoIp = lazyLoader.get();
-        baseMapper.upsert(new PeerRecordEntity(
+        return new PeerRecordEntity(
                 null,
                 inet,
                 peer.toPeerAddress().getPort(),
@@ -90,8 +112,7 @@ public class PeerRecordServiceImpl extends AbstractCommonService<PeerRecordMappe
                 timestamp,
                 timestamp,
                 peerGeoIp
-        ));
-        t.setDirty(false);
+        );
     }
 
     @Override
