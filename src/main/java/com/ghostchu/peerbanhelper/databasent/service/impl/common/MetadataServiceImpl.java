@@ -33,6 +33,6 @@ public class MetadataServiceImpl extends AbstractCommonService<MetadataMapper, M
         MetadataEntity entity = new MetadataEntity();
         entity.setKey(key);
         entity.setValue(value);
-        return baseMapper.insertOrUpdate(entity);
+        return transactionTemplate.execute(_ -> baseMapper.insertOrUpdate(entity));
     }
 }

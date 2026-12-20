@@ -20,7 +20,7 @@ public class AbstractCanDirtyCommonService<M extends BaseMapper<T>, T extends Ca
     @Override
     public boolean saveOrUpdateIfDirty(T t) {
         if (t != null && t.isDirty()) {
-            boolean success = this.baseMapper.insertOrUpdate(t);
+            boolean success = transactionTemplate.execute(_ -> baseMapper.insertOrUpdate(t));
             if (success) {
                 t.setDirty(false);
             }

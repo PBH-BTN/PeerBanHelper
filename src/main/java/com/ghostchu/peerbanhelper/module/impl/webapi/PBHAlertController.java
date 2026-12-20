@@ -3,6 +3,7 @@ package com.ghostchu.peerbanhelper.module.impl.webapi;
 import static com.ghostchu.peerbanhelper.text.TextManager.tl;
 
 import com.ghostchu.peerbanhelper.databasent.service.AlertService;
+import com.ghostchu.peerbanhelper.databasent.table.AlertEntity;
 import com.ghostchu.peerbanhelper.module.AbstractFeatureModule;
 import com.ghostchu.peerbanhelper.module.impl.webapi.dto.AlertDTO;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
@@ -91,14 +92,13 @@ public final class PBHAlertController extends AbstractFeatureModule {
             })
     private void handleRead(Context ctx) {
         var id = Long.parseLong(ctx.pathParam("id"));
-        var entity = alertDao.getById(id);
-        if (entity == null) {
+        boolean updated = alertDao.lambdaUpdate().eq(AlertEntity::getId, id)
+                .set(AlertEntity::getReadAt, OffsetDateTime.now()).update();
+        if (!updated) {
             ctx.status(404);
             ctx.json(new StdResp(false, "Alert not exists or expired", null));
             return;
         }
-        entity.setReadAt(OffsetDateTime.now());
-        alertDao.saveOrUpdate(entity);
         ctx.status(200);
         ctx.json(new StdResp(true, "OK", null));
     }
