@@ -26,12 +26,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NotNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
@@ -43,8 +41,6 @@ import static com.ghostchu.peerbanhelper.text.TextManager.tlUI;
 public class PeerRecordingServiceModule extends AbstractFeatureModule implements Reloadable, BatchMonitorFeatureModule {
     @Autowired
     private PeerRecordService peerRecordDao;
-    @Autowired
-    private TransactionTemplate transactionTemplate;
 
     private final PBHCache<CacheKey, PeerRecordServiceImpl.@NotNull PeerRecordCachingEntire> diskWriteCache = new PBHCache<>(
             ExternalSwitch.parseInt("pbh.module.peerRecordingServiceModule.diskWriteCache.size", 3500),
@@ -61,25 +57,12 @@ public class PeerRecordingServiceModule extends AbstractFeatureModule implements
     private BackgroundTaskManager backgroundTaskManager;
 
     public void flush() {
-        transactionTemplate.execute(_ -> {
-            for (Map.Entry<CacheKey, PeerRecordServiceImpl.PeerRecordCachingEntire> entry : diskWriteCache.asMap().entrySet()) {
-                backFlushDatabase0(entry.getKey(), entry.getValue());
-            }
-            return null;
-        });
-    }
-
-    private void backFlushDatabase0(CacheKey cacheKey, PeerRecordServiceImpl.PeerRecordCachingEntire value) {
-        peerRecordDao.flushToDatabase(value);
+        peerRecordDao.flushBatch(List.copyOf(diskWriteCache.asMap().values()));
     }
 
     private void batchFlushDatabase(Stream<Pair<CacheKey, PeerRecordServiceImpl.PeerRecordCachingEntire>> stream) {
-        transactionTemplate.execute(_ -> {
-            stream.forEach(pair -> backFlushDatabase0(pair.getLeft(), pair.getRight()));
-            return null;
-        });
+        peerRecordDao.flushBatch(stream.map(Pair::getRight).toList());
     }
-
 
     @Override
     public boolean isConfigurable() {

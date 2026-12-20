@@ -5,6 +5,7 @@ import com.ghostchu.peerbanhelper.databasent.mapper.java.PCBAddressMapper;
 import com.ghostchu.peerbanhelper.databasent.service.PCBAddressService;
 import com.ghostchu.peerbanhelper.databasent.table.PCBAddressEntity;
 import org.jetbrains.annotations.NotNull;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -15,7 +16,7 @@ import java.util.List;
 @Service
 public class PCBAddressServiceImpl extends AbstractCanDirtyCommonService<PCBAddressMapper, PCBAddressEntity> implements PCBAddressService {
 
-    public PCBAddressServiceImpl(TransactionTemplate transactionTemplate) {
+    public PCBAddressServiceImpl(@Qualifier("pcbTransactionTemplate") TransactionTemplate transactionTemplate) {
         super(transactionTemplate);
     }
 

@@ -6,6 +6,7 @@ import com.ghostchu.peerbanhelper.databasent.service.PCBRangeService;
 import com.ghostchu.peerbanhelper.databasent.table.PCBRangeEntity;
 import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NotNull;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -16,7 +17,7 @@ import java.util.List;
 @Service
 public class PCBRangeServiceImpl extends AbstractCanDirtyCommonService<PCBRangeMapper, PCBRangeEntity> implements PCBRangeService {
 
-    public PCBRangeServiceImpl(@NotNull TransactionTemplate transactionTemplate) {
+    public PCBRangeServiceImpl(@NotNull @Qualifier("pcbTransactionTemplate") TransactionTemplate transactionTemplate) {
         super(transactionTemplate);
     }
 

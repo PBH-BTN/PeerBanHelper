@@ -15,6 +15,7 @@ import com.ghostchu.peerbanhelper.util.TimeUtil;
 import com.ghostchu.peerbanhelper.util.iocache.PBHCache;
 import org.jetbrains.annotations.NotNull;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -40,7 +41,7 @@ public class PeerConnectionMetricsTrackServiceImpl extends AbstractCommonService
     @Autowired
     private TorrentService torrentService;
 
-    public PeerConnectionMetricsTrackServiceImpl(@NotNull TransactionTemplate transactionTemplate) {
+    public PeerConnectionMetricsTrackServiceImpl(@NotNull @Qualifier("sessionTransactionTemplate") TransactionTemplate transactionTemplate) {
         super(transactionTemplate);
     }
 

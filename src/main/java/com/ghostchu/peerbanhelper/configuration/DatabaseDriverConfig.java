@@ -16,6 +16,11 @@ import com.ghostchu.peerbanhelper.databasent.driver.h2.H2DatabaseDriver;
 import com.ghostchu.peerbanhelper.databasent.driver.mysql.MySQLDatabaseDriver;
 import com.ghostchu.peerbanhelper.databasent.driver.postgres.PostgresDatabaseDriver;
 import com.ghostchu.peerbanhelper.databasent.driver.sqlite.SQLiteDatabaseDriver;
+import com.ghostchu.peerbanhelper.databasent.driver.sqlite.SQLiteRoutingDataSource;
+import com.ghostchu.peerbanhelper.databasent.driver.sqlite.SQLiteRoutingInterceptor;
+import com.ghostchu.peerbanhelper.databasent.table.PCBAddressEntity;
+import com.ghostchu.peerbanhelper.databasent.table.PeerConnectionMetricsEntity;
+import com.ghostchu.peerbanhelper.databasent.table.PeerRecordEntity;
 import com.ghostchu.peerbanhelper.text.Lang;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
@@ -25,6 +30,8 @@ import org.jetbrains.annotations.NotNull;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.DependsOn;
+import org.springframework.context.annotation.Primary;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -97,6 +104,7 @@ public class DatabaseDriverConfig {
     }
 
     @Bean
+    @DependsOn("databaseSchemaInitializer")
     public SqlSessionFactory sqlSessionFactory(
             MybatisPlusInterceptor mpInterceptor,
             SentryMyBatisInterceptor sentryMyBatisInterceptor,
@@ -108,6 +116,11 @@ public class DatabaseDriverConfig {
         List<Interceptor> interceptorList = new ArrayList<>();
         interceptorList.add(mpInterceptor);
         interceptorList.add(sentryMyBatisInterceptor);
+        SQLiteRoutingInterceptor routing = null;
+        if (driver.getDataSource() instanceof SQLiteRoutingDataSource source) {
+            routing = new SQLiteRoutingInterceptor(source);
+            interceptorList.add(routing);
+        }
         factoryBean.setPlugins(interceptorList.toArray(new Interceptor[0]));
 
         factoryBean.setTypeHandlers(
@@ -119,11 +132,34 @@ public class DatabaseDriverConfig {
         log.info(tlUI(Lang.DBNT_LOADING_MAPPER, xmlPath));
         factoryBean.setMapperLocations(new PathMatchingResourcePatternResolver().getResources(xmlPath));
 
-        return factoryBean.getObject();
+        var factory = factoryBean.getObject();
+        if (routing != null) routing.register(factory.getConfiguration());
+        return factory;
     }
 
     @Bean
-    public TransactionTemplate transactionTemplate(PlatformTransactionManager platformTransactionManager) {
-        return new TransactionTemplate(platformTransactionManager);
+    @Primary
+    public TransactionTemplate transactionTemplate(PlatformTransactionManager manager, DatabaseDriver driver) {
+        return template(manager, driver, Object.class);
+    }
+
+    @Bean
+    public TransactionTemplate pcbTransactionTemplate(PlatformTransactionManager manager, DatabaseDriver driver) {
+        return template(manager, driver, PCBAddressEntity.class);
+    }
+
+    @Bean
+    public TransactionTemplate peerTransactionTemplate(PlatformTransactionManager manager, DatabaseDriver driver) {
+        return template(manager, driver, PeerRecordEntity.class);
+    }
+
+    @Bean
+    public TransactionTemplate sessionTransactionTemplate(PlatformTransactionManager manager, DatabaseDriver driver) {
+        return template(manager, driver, PeerConnectionMetricsEntity.class);
+    }
+
+    private TransactionTemplate template(PlatformTransactionManager manager, DatabaseDriver driver, Class<?> entity) {
+        if (driver.getDataSource() instanceof SQLiteRoutingDataSource source) return source.template(manager, entity);
+        return new TransactionTemplate(manager);
     }
 }
