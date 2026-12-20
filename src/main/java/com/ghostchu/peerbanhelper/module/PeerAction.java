@@ -7,12 +7,12 @@ import lombok.Getter;
 public enum PeerAction {
     @ApiField("No action requested")
     NO_ACTION(0, false, false),
-    @ApiField("Temporarily ban to disconnect the peer")
-    BAN_FOR_DISCONNECT(1, true, true),
     @ApiField("Ban the peer (allow permissive to skip this ban)")
-    BAN_PERMISSIVE(2, false, false),
+    BAN_PERMISSIVE(1, false, false),
     @ApiField("Skip the peer (IP Rule) for permissive")
-    SKIP_PERMISSIVE(3, false, false),
+    SKIP_PERMISSIVE(2, false, false),
+    @ApiField("Temporarily ban to disconnect the peer")
+    BAN_FOR_DISCONNECT(3, true, true),
     @ApiField("Ban the peer (disallow permissive to skip this ban)")
     BAN(4, false, false),
     @ApiField("Skip enforcement for this peer (enforce skip)")
