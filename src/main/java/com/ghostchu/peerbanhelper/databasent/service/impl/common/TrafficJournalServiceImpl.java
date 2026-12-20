@@ -29,6 +29,12 @@ public class TrafficJournalServiceImpl extends AbstractCommonService<TrafficJour
 
     @Override
     public void updateData(@NotNull String downloader, long overallDownloaded, long overallUploaded, long overallDownloadedProtocol, long overallUploadedProtocol) {
+        transactionTemplate.executeWithoutResult(_ -> updateHourlyData(downloader, overallDownloaded, overallUploaded,
+                overallDownloadedProtocol, overallUploadedProtocol));
+    }
+
+    private void updateHourlyData(String downloader, long overallDownloaded, long overallUploaded,
+                                  long overallDownloadedProtocol, long overallUploadedProtocol) {
         OffsetDateTime timestamp = TimeUtil.getStartOfHour(System.currentTimeMillis());
         TrafficJournalEntity entityInDb = baseMapper.selectOne(new LambdaQueryWrapper<TrafficJournalEntity>()
                 .eq(TrafficJournalEntity::getDownloader, downloader)

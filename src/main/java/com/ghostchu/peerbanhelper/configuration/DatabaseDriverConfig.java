@@ -16,6 +16,7 @@ import com.ghostchu.peerbanhelper.databasent.driver.h2.H2DatabaseDriver;
 import com.ghostchu.peerbanhelper.databasent.driver.mysql.MySQLDatabaseDriver;
 import com.ghostchu.peerbanhelper.databasent.driver.postgres.PostgresDatabaseDriver;
 import com.ghostchu.peerbanhelper.databasent.driver.sqlite.SQLiteDatabaseDriver;
+import com.ghostchu.peerbanhelper.databasent.driver.sqlite.SQLiteReadInterceptor;
 import com.ghostchu.peerbanhelper.text.Lang;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
@@ -27,6 +28,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.LazyConnectionDataSourceProxy;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -108,6 +110,9 @@ public class DatabaseDriverConfig {
         List<Interceptor> interceptorList = new ArrayList<>();
         interceptorList.add(mpInterceptor);
         interceptorList.add(sentryMyBatisInterceptor);
+        if (driver instanceof SQLiteDatabaseDriver && driver.getDataSource() instanceof LazyConnectionDataSourceProxy) {
+            interceptorList.add(new SQLiteReadInterceptor());
+        }
         factoryBean.setPlugins(interceptorList.toArray(new Interceptor[0]));
 
         factoryBean.setTypeHandlers(
@@ -120,6 +125,13 @@ public class DatabaseDriverConfig {
         factoryBean.setMapperLocations(new PathMatchingResourcePatternResolver().getResources(xmlPath));
 
         return factoryBean.getObject();
+    }
+
+    @Bean(defaultCandidate = false)
+    public TransactionTemplate readOnlyTransactionTemplate(PlatformTransactionManager manager) {
+        var template = new TransactionTemplate(manager);
+        template.setReadOnly(true);
+        return template;
     }
 
     @Bean
