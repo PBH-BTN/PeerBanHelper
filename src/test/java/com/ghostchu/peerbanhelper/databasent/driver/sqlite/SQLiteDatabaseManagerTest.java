@@ -30,7 +30,7 @@ class SQLiteDatabaseManagerTest {
     @TempDir Path directory;
 
     @Test
-    void movesOldRowsAndSequencesAndRejectsMissingFile() throws Exception {
+    void movesOldRowsAndRebuildsOnlyTheMissingPeerFile() throws Exception {
         try (var manager = new SQLiteDatabaseManager(directory.resolve("old data"))) {
             manager.migrate(MAIN, "1.2", true);
             try (var connection = manager.open(MAIN); var sql = connection.createStatement()) {
@@ -68,8 +68,57 @@ class SQLiteDatabaseManagerTest {
             assertEquals(1, new JdbcTemplate(manager.dataSource()).queryForObject("SELECT count(*) FROM peer_records", Integer.class));
             manager.close();
             Files.move(manager.path(PEER_RECORDING), directory.resolve("saved.db"));
+            manager.initialize();
+            var main = new JdbcTemplate(manager.dataSource());
+            assertEquals(0, main.queryForObject("SELECT count(*) FROM peer_records", Integer.class));
+            assertEquals(12, main.queryForObject("SELECT id FROM torrents", Integer.class));
+            try (var pcb = manager.open(PROGRESS_CHEAT_BLOCKER); var peer = manager.open(PEER_RECORDING);
+                 var session = manager.open(SESSION_ANALYSE); var sql = peer.createStatement()) {
+                assertEquals(5, number(pcb, "SELECT id FROM pcb_address"));
+                assertEquals(9, number(session, "SELECT id FROM peer_connection_metrics_track"));
+                sql.execute("INSERT INTO peer_records VALUES (10,'::1',42,12,'d',NULL,NULL,1,2,3,4,5,6,NULL,7,8,NULL)");
+            }
+            manager.close();
+            manager.initialize();
+            assertEquals(10, main.queryForObject("SELECT id FROM peer_records", Integer.class));
+        }
+    }
+
+    @Test
+    void rebuildsMultipleFilesAndPreservesOrphanJournals() throws Exception {
+        try (var manager = new SQLiteDatabaseManager(directory)) {
+            manager.initialize();
+            manager.close();
+            Files.delete(manager.path(PROGRESS_CHEAT_BLOCKER));
+            Files.delete(manager.path(SESSION_ANALYSE));
+            var wal = directory.resolve(SESSION_ANALYSE.filename + "-wal");
+            Files.writeString(wal, "old journal");
+            manager.initialize();
+            try (var pcb = manager.open(PROGRESS_CHEAT_BLOCKER); var session = manager.open(SESSION_ANALYSE)) {
+                assertEquals(0, number(pcb, "SELECT count(*) FROM pcb_address"));
+                assertEquals(0, number(pcb, "SELECT count(*) FROM pcb_range"));
+                assertEquals(0, number(session, "SELECT count(*) FROM peer_connection_metrics"));
+                assertEquals(0, number(session, "SELECT count(*) FROM peer_connection_metrics_track"));
+            }
+            try (var archives = Files.newDirectoryStream(directory, SESSION_ANALYSE.filename + ".rebuild-*")) {
+                assertEquals("old journal", Files.readString(archives.iterator().next().resolve("old-" + wal.getFileName())));
+            }
+            manager.close();
+            Files.delete(manager.path(MAIN));
+            assertThrows(java.io.IOException.class, manager::initialize);
+            assertFalse(Files.exists(manager.path(MAIN)));
+        }
+    }
+
+    @Test
+    void neverOverwritesAnExistingInvalidFile() throws Exception {
+        try (var manager = new SQLiteDatabaseManager(directory)) {
+            manager.initialize();
+            manager.close();
+            var file = manager.path(SESSION_ANALYSE);
+            Files.writeString(file, "invalid database");
             assertThrows(SQLException.class, manager::initialize);
-            assertFalse(Files.exists(manager.path(PEER_RECORDING)));
+            assertEquals("invalid database", Files.readString(file));
         }
     }
 

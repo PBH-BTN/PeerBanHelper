@@ -5,8 +5,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.security.MessageDigest;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -35,33 +37,35 @@ final class SQLiteFileTransfer {
         var script = new ClassPathResource("db/migration/sqlite/transfer/" + step + "__move_" + file.directory + ".sql");
         String sql = script.getContentAsString(StandardCharsets.UTF_8).replace("\r\n", "\n");
         String checksum = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(sql.getBytes(StandardCharsets.UTF_8)));
-        boolean exists = Files.exists(manager.path(file));
+        // Only a confirmed absence permits creation. An inaccessible path or broken symlink must fail closed.
+        boolean missing = Files.notExists(manager.path(file), LinkOption.NOFOLLOW_LINKS);
+        require(missing || Files.isRegularFile(manager.path(file)), "Not an accessible database file");
         String filter = " WHERE file_name='" + file.filename + "'";
         try (var main = manager.open(MAIN)) {
             var pair = scalar(main, "SELECT pair_id FROM pbh_file_split_state" + filter);
             var state = scalar(main, "SELECT state FROM pbh_file_split_state" + filter);
             if ("complete".equals(state)) {
-                require(exists, "Missing database after completed transfer");
+                for (var table : tables) require(!hasTable(main, table), "Duplicate table in main: " + table);
+                if (missing) rebuild(pair, checksum);
                 try (var target = manager.open(file)) {
                     require(checksum.equals(receipt(target, pair)), "Missing or changed transfer receipt");
                 }
-                for (var table : tables) require(!hasTable(main, table), "Duplicate table in main: " + table);
                 return;
             }
             for (var table : tables) require(hasTable(main, table), "Missing source table: " + table);
             if ("pending".equals(state)) {
-                require(!exists, "Refusing to overwrite existing split file");
+                require(missing, "Refusing to overwrite existing split file");
                 execute(main, "UPDATE pbh_file_split_state SET state='creating'" + filter);
             } else {
                 require("creating".equals(state), "Unknown split state");
             }
-            if (exists) {
+            if (!missing) {
                 try (var target = manager.open(file)) {
                     require(hasTable(target, "flyway_schema_history") || "0".equals(scalar(target,
                             "SELECT count(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'")), "Unrecognized transfer database");
                 }
             }
-            manager.migrate(file, "1", !exists);
+            manager.migrate(file, "1", missing);
             try (var target = manager.open(file)) {
                 if ("0".equals(scalar(target, "SELECT count(*) FROM pbh_transfer"))) {
                     require("1".equals(scalar(target, "SELECT version FROM flyway_schema_history WHERE success=1 ORDER BY installed_rank DESC LIMIT 1")),
@@ -96,6 +100,38 @@ final class SQLiteFileTransfer {
                 main.rollback();
                 throw e;
             }
+        }
+    }
+
+    private void rebuild(String pair, String checksum) throws IOException, SQLException {
+        var path = manager.path(file);
+        log.warn("Missing SQLite database {}. Rebuilding empty tables {}. Previous records cannot be restored automatically.", path, tables);
+        // Publish only a fully migrated, paired file. An interruption before the move is safe to retry.
+        var staging = Files.createTempDirectory(path.getParent(), file.filename + ".rebuild-");
+        try (var replacement = new SQLiteDatabaseManager(staging)) {
+            replacement.migrate(file, null, true);
+            try (var target = replacement.open(file)) {
+                requireEmpty(target);
+                try (var insert = target.prepareStatement("INSERT INTO pbh_transfer(step, pair_id, checksum) VALUES (?, ?, ?)")) {
+                    insert.setString(1, step);
+                    insert.setString(2, pair);
+                    insert.setString(3, checksum);
+                    insert.executeUpdate();
+                }
+                require("delete".equalsIgnoreCase(scalar(target, "PRAGMA journal_mode=DELETE")), "Failed to consolidate rebuilt database");
+            }
+            // Never replay a previous database's WAL or rollback journal against the new file.
+            boolean archived = false;
+            for (String suffix : List.of("-wal", "-shm", "-journal")) {
+                var sidecar = path.resolveSibling(file.filename + suffix);
+                if (Files.notExists(sidecar, LinkOption.NOFOLLOW_LINKS)) continue;
+                require(Files.isRegularFile(sidecar, LinkOption.NOFOLLOW_LINKS), "Unexpected SQLite sidecar: " + sidecar);
+                Files.move(sidecar, staging.resolve("old-" + sidecar.getFileName()));
+                archived = true;
+            }
+            Files.move(replacement.path(file), path);
+            if (archived) log.warn("Preserved orphaned SQLite journal files in {}", staging);
+            else Files.delete(staging);
         }
     }
 
