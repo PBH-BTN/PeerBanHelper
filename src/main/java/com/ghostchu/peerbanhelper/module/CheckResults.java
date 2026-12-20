@@ -1,6 +1,7 @@
 package com.ghostchu.peerbanhelper.module;
 
 import org.jetbrains.annotations.NotNull;
+import org.tukaani.xz.check.Check;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -26,12 +27,7 @@ public class CheckResults extends ArrayList<CheckResult> {
      */
     public CheckResult worstest(){
         CheckResult worstest = null;
-        CheckResult disconnect = null;
         for (CheckResult result : this) {
-            if (result.action() == PeerAction.BAN_FOR_DISCONNECT
-                    && (disconnect == null || result.duration() > disconnect.duration())) {
-                disconnect = result;
-            }
             if (worstest == null) {
                 worstest = result;
             } else {
@@ -43,10 +39,6 @@ public class CheckResults extends ArrayList<CheckResult> {
                     }
                 }
             }
-        }
-        // 宽容跳过只抵消宽容封禁，仍需执行 PCB 的快速断连测试。
-        if (disconnect != null && worstest.action() == PeerAction.SKIP_PERMISSIVE) {
-            return disconnect;
         }
         return worstest;
     }
