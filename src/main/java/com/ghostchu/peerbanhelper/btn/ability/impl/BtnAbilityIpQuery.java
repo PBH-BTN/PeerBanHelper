@@ -253,6 +253,7 @@ public final class BtnAbilityIpQuery extends AbstractBtnAbility {
     @Override
     public void unload() {
         commentCountCache.invalidateAll();
+        super.unload();
     }
 
     @AllArgsConstructor

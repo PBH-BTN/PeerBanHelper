@@ -16,7 +16,7 @@ defaults:
 
 jobs:
   Build:
-    uses: ./.github/workflows/build_fe.yml
+    uses: ./.github/workflows/step_build_fe.yml
   Lint:
     needs: Build
     runs-on: ubuntu-latest
@@ -30,7 +30,7 @@ jobs:
       - uses: pnpm/action-setup@v6.1.1
         name: Install pnpm
         with:
-          version: 12.21.0
+          version: 12.29.0
           run_install: false
 
       - name: Get pnpm store directory

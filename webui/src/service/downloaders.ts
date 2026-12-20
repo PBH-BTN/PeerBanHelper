@@ -1,4 +1,5 @@
 import type { CommonResponse, CommonResponseWithoutData } from '@/api/model/common'
+import { normalizeClientType } from '@/api/model/downloader'
 import type {
   ClientStatus,
   CreateDownloadRequest,
@@ -18,10 +19,12 @@ export async function getClientStatus(id: string): Promise<CommonResponse<Client
     urlJoin(endpointStore.endpoint, `/api/downloaders/${encodeURIComponent(id)}/status`),
     location.href
   )
-  return fetch(url, { headers: getCommonHeader() }).then((res) => {
-    endpointStore.assertResponseLogin(res)
-    return res.json()
-  })
+  const res = await fetch(url, { headers: getCommonHeader() })
+  endpointStore.assertResponseLogin(res)
+  const result: CommonResponse<ClientStatus> = await res.json()
+  const config = result.data?.config
+  if (config) config.type = normalizeClientType(config.type)
+  return result
 }
 
 export async function getStatistic(): Promise<CommonResponse<Statistic>> {

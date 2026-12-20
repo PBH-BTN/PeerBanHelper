@@ -118,10 +118,24 @@ public final class PBHGeneralController extends AbstractFeatureModule {
                 .documentedRoutes()
                 .get("/api/general/heapdump", this::handleHeapDump, Role.USER_WRITE);
         routes.post("/api/general/reload", this::handleReloading, Role.USER_WRITE)
+                .post("/api/general/shutdown", this::handleShutdown, Role.USER_WRITE)
                 .get("/api/general/global", this::handleGlobalConfigRead, Role.USER_READ)
                 .patch("/api/general/global", this::handleGlobalConfig, Role.USER_WRITE)
                 .get("/api/general/{configName}", this::handleConfigGet, Role.USER_READ)
                 .put("/api/general/{configName}", this::handleConfigPut, Role.USER_WRITE);
+    }
+
+    @ApiOperation(summary = "Schedule a shutdown immediately", tag = "System")
+    private void handleShutdown(@NotNull Context context) {
+        Thread.ofPlatform().name("Shutdown").start(() -> {
+            try {
+                Thread.sleep(3000);
+            } catch (InterruptedException e) {
+                throw new RuntimeException(e);
+            }
+            System.exit(0);
+        });
+        context.json(new StdResp(true, "Scheduled shutting down after 3000ms.", null));
     }
 
 

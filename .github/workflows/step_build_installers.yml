@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: project_version
-        uses: ./.github/actions/project-version
+        uses: ./.github/actions/read-project-version
       - uses: actions/download-artifact@v8
         with:
           name: gradle-dist
@@ -19,7 +19,7 @@ jobs:
       - uses: luangong/setup-install4j@v1
         name: Setup Install4j
         with:
-          version: 13.1.3
+          version: 13.2
           license: ${{ secrets.INSTALL4J_LICENSE }}
       - name: Restore install4j cache
         uses: actions/cache@v6

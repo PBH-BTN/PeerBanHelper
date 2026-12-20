@@ -6,12 +6,12 @@ jobs:
   pkg:
     strategy:
       matrix:
-        version: [13.4, 14.1, 15.1]
+        version: [14.5, 15.1]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - id: project_version
-        uses: ./.github/actions/project-version
+        uses: ./.github/actions/read-project-version
       - uses: actions/download-artifact@v8
         with:
           name: gradle-dist

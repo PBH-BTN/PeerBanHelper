@@ -15,6 +15,15 @@
     :rules="urlRules"
   >
     <a-input v-model="config.endpoint" allow-clear></a-input>
+    <template #extra>
+      <i18n-t keypath="page.dashboard.editModal.deluge">
+        <template #url>
+          <a href="https://github.com/PBH-BTN/PBH-Adapter-Deluge" target="_blank" rel="noopener">
+            PeerBanHelper Deluge Adapter
+          </a>
+        </template>
+      </i18n-t>
+    </template>
   </a-form-item>
   <a-form-item
     field="config.password"
@@ -54,6 +63,7 @@ import type { FieldRule } from '@arco-design/web-vue'
 import { useI18n } from 'vue-i18n'
 const { t } = useI18n()
 const config = defineModel<delugeConfig>({ required: true })
+config.value.rpcUrl ??= '/json'
 const urlRules: FieldRule<string> = {
   type: 'string',
   required: true,

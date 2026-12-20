@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: project_version
-        uses: ./.github/actions/project-version
+        uses: ./.github/actions/read-project-version
       - name: Install dependencies
         run: |
           sudo apt-get update

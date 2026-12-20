@@ -44,7 +44,7 @@ public final class AVScriptEngine implements ScriptEngine {
                         new TranslationComponent(Lang.USER_SCRIPT_RULE),
                         new TranslationComponent(Lang.USER_SCRIPT_RUN_RESULT, script.name(), String.valueOf(number)), StructuredData.create().add("script", script.name()));
             } else if (i == 2) {
-                return new CheckResult(getClass(), PeerAction.SKIP, banDuration,
+                return new CheckResult(getClass(), PeerAction.SKIP_ENFORCE, banDuration,
                         new TranslationComponent(Lang.USER_SCRIPT_RULE),
                         new TranslationComponent(Lang.USER_SCRIPT_RUN_RESULT, script.name(), String.valueOf(number)), StructuredData.create().add("script", script.name()));
             } else {
@@ -61,7 +61,7 @@ public final class AVScriptEngine implements ScriptEngine {
             if (string.isBlank()) {
                 return OK_CHECK_RESULT;
             } else if (string.startsWith("@")) {
-                return new CheckResult(getClass(), PeerAction.SKIP, banDuration,
+                return new CheckResult(getClass(), PeerAction.SKIP_ENFORCE, banDuration,
                         new TranslationComponent(Lang.USER_SCRIPT_RULE),
                         new TranslationComponent(string.substring(1)), StructuredData.create().add("script", script.name()));
             } else {

@@ -1,6 +1,7 @@
 import type { CommonResponse, CommonResponseWithoutData } from '@/api/model/common'
 import type { DatabaseConfig } from '@/api/model/config'
 import type { CreateDownloadRequest, ScanDownloaderInfo } from '@/api/model/downloader'
+import { normalizeClientType } from '@/api/model/downloader'
 import type { InitReq } from '@/api/model/init'
 import { useEndpointStore } from '@/stores/endpoint'
 import urlJoin from 'url-join'
@@ -48,8 +49,9 @@ export async function TestDatabaseConnection(
 export async function SacnDownloader(): Promise<CommonResponse<ScanDownloaderInfo[]>> {
   const endpointStore = useEndpointStore()
   const url = new URL(urlJoin(endpointStore.endpoint, `/api/oobe/scanDownloader`), location.href)
-  return fetch(url, { method: 'POST', headers: getCommonHeader() }).then((res) => {
-    endpointStore.assertResponseLogin(res)
-    return res.json()
-  })
+  const res = await fetch(url, { method: 'POST', headers: getCommonHeader() })
+  endpointStore.assertResponseLogin(res)
+  const result: CommonResponse<ScanDownloaderInfo[]> = await res.json()
+  for (const item of result.data ?? []) item.type = normalizeClientType(item.type)
+  return result
 }

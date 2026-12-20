@@ -117,8 +117,8 @@ public class Main {
     private static Platform platform;
     private static String userAgent;
     private static String serverFingerprint;
-    public static final int PBH_BTN_PROTOCOL_IMPL_VERSION = 22;
-    public static final String PBH_BTN_PROTOCOL_READABLE_VERSION = "3.1.1";
+    public static final int PBH_BTN_PROTOCOL_IMPL_VERSION = 23;
+    public static final String PBH_BTN_PROTOCOL_READABLE_VERSION = "3.1.2";
     private static long bootSince;
     @Getter
     private static JavalinWebContainer webContainer;

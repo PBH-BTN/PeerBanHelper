@@ -76,12 +76,13 @@ public final class BtnAbilitySubmitBans extends AbstractBtnAbility {
     public void load() {
         Main.getEventBus().register(this);
         setLastStatus(true, new TranslationComponent(Lang.BTN_NO_CONTENT_REPORTED_YET));
-        btnNetwork.getScheduler().scheduleWithFixedDelay(this::submit, ThreadLocalRandom.current().nextLong(randomInitialDelay), interval, TimeUnit.MILLISECONDS);
+        getScheduler().scheduleWithFixedDelay(this::submit, ThreadLocalRandom.current().nextLong(randomInitialDelay), interval, TimeUnit.MILLISECONDS);
     }
 
     @Override
     public void unload() {
         Main.getEventBus().unregister(this);
+        super.unload();
     }
 
     private boolean setMemCursor(long position) {

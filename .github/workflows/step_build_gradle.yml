@@ -7,7 +7,7 @@ on:
         required: true
 jobs:
   WebUI:
-    uses: ./.github/workflows/build_fe.yml
+    uses: ./.github/workflows/step_build_fe.yml
   Test:
     runs-on: ubuntu-latest
     steps:
@@ -49,6 +49,7 @@ jobs:
           cache: 'gradle'
           cache-dependency-path: |
             gradle/wrapper/gradle-wrapper.properties
+            settings.gradle.kts
             build.gradle.kts
       - name: Make gradlew executable
         run: chmod +x ./gradlew
