@@ -99,7 +99,7 @@ public final class BtnAbilityRules extends AbstractBtnAbility {
             log.error(tlUI(Lang.BTN_RULES_LOAD_FROM_CACHE_FAILED));
             setLastStatus(false, new TranslationComponent(e.getClass().getName() + ": " + e.getMessage()));
         }
-        btnNetwork.getScheduler().scheduleWithFixedDelay(this::updateRule, ThreadLocalRandom.current().nextLong(randomInitialDelay), interval, TimeUnit.MILLISECONDS);
+        getScheduler().scheduleWithFixedDelay(this::updateRule, ThreadLocalRandom.current().nextLong(randomInitialDelay), interval, TimeUnit.MILLISECONDS);
     }
 
     private void updateRule() {
@@ -144,10 +144,5 @@ public final class BtnAbilityRules extends AbstractBtnAbility {
                 setLastStatus(false, new TranslationComponent(Lang.BTN_UNKNOWN_ERROR, e.getClass().getName() + ": " + e.getMessage()));
             }
         })).join();
-    }
-
-    @Override
-    public void unload() {
-
     }
 }

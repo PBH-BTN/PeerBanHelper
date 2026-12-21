@@ -25,6 +25,13 @@ public final class ProfileUpdateScript {
         this.conf = conf;
     }
 
+    @UpdateScript(version = 44)
+    public void addPcdnFillerIdentity(YamlConfiguration bundled) {
+        List<String> bannedClientNames = conf.getStringList("module.client-name-blacklist.banned-client-name");
+        bannedClientNames.add("{\"method\":\"STARTS_WITH\",\"content\":\"pcdn-filler\"}");
+        conf.set("module.client-name-blacklist.banned-client-name", bannedClientNames);
+    }
+
     @UpdateScript(version = 43)
     public void addMissingColdStartSettings(YamlConfiguration bundled) {
         String path = "module.progress-cheat-blocker";

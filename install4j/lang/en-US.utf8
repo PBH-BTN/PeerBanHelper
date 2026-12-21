@@ -6,8 +6,19 @@ launcher.peerbanhelper.nogui.lowram=PeerBanHelper (No GUI, Console, Low RAM Mode
 launcher.peerbanhelper.service=PeerBanHelper (Service)
 launcher.peerbanhelper.updater=PeerBanHelper Update Check
 
+updater.server.title=Choose an update server
+updater.server.subtitle=Your selection applies to this check only. Automatic updates choose a server independently.
+updater.server.label=Update server
+updater.server.auto=Automatic (latest version, fastest server)
+updater.server.required=Select an update server to continue.
+updater.server.prepareFailed=Could not prepare the download. Check the update information and destination folder.
+updater.server.verifyFailed=The downloaded update failed verification. Try another update server.
+
 checkbox.followsystemstartup=Launch automatically to system tray on login
 peerbanhelper.description=PeerBanHelper
+downgrade.warning=PeerBanHelper {0} is installed. This installer will replace it with version {1}.\nThe older version may be incompatible with your settings or database. Back up your data first.\nDo you want to downgrade?
+downgrade.cancel=No, cancel installation
+downgrade.confirm=Yes, downgrade
 
 checkbox.registersystemservice=Enter service registration code and install as a system service
 checkbox.registersystemservice.help=<html>[Advanced User Feature] Registering as a system service may have many side effects. Only after consulting the documentation or requesting technical support can you obtain the service registration code and install PeerBanHelper as a system service.

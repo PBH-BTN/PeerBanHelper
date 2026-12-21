@@ -53,8 +53,9 @@ public class ModuleMatchCache {
         }
     }
 
-    // 只缓存 PeerAction 为 BAN 以外的结果
-    public CheckResult readCacheButWritePassOnly(RuleFeatureModule module, String cacheKey, Callable<CheckResult> resultSupplier, boolean writeCache) {
+    // 只缓存 NO_ACTION 的结果，其他结果不缓存
+    public CheckResult readCacheButWritePassOnly(RuleFeatureModule module, String cacheKey, Callable<CheckResult> resultSupplier,
+                                                 boolean writeCache, boolean persistResult) {
         String _cacheKey = module.getConfigName() + '@' + cacheKey;
         var cached = CACHE_POOL.getIfPresent(_cacheKey);
         if (cached == null) {
@@ -64,7 +65,18 @@ public class ModuleMatchCache {
                 log.warn("Unable to compute result", e);
             }
         }
-        if (writeCache && cached != null && cached.action() != PeerAction.BAN) {
+        boolean saveToCache = false;
+        if (writeCache && cached != null) {
+            if (persistResult) {
+                saveToCache = true;
+
+            } else if (cached.action() == PeerAction.NO_ACTION
+                    || cached.action() == PeerAction.SKIP_ENFORCE
+                    || cached.action() == PeerAction.SKIP_PERMISSIVE) {
+                saveToCache = true;
+            }
+        }
+        if (saveToCache) {
             CACHE_POOL.put(_cacheKey, cached);
         }
         return cached;

@@ -6,13 +6,25 @@ launcher.peerbanhelper.nogui.lowram=PeerBanHelper (無GUI, 控制台, 小記憶�
 launcher.peerbanhelper.service=PeerBanHelper (服務)
 launcher.peerbanhelper.updater=PeerBanHelper 檢查更新
 
+updater.server.title=選擇更新伺服器
+updater.server.subtitle=本次選擇僅適用於手動檢查。自動更新會自行選擇伺服器。
+updater.server.label=更新伺服器
+updater.server.auto=自動選擇（最新版本且最快）
+updater.server.required=請選擇一個更新伺服器。
+updater.server.prepareFailed=無法準備下載，請檢查更新資訊和目的資料夾。
+updater.server.verifyFailed=更新套件驗證失敗，請嘗試其他更新伺服器。
+
 checkbox.followsystemstartup=登入時自動啟動到系統匣
 peerbanhelper.description=PeerBanHelper
+downgrade.warning=目前已安裝 PeerBanHelper {0}，此安裝程式將以舊版 {1} 覆蓋現有版本。\n舊版可能與現有設定或資料庫不相容，建議先備份資料。\n確定要降級嗎？
+downgrade.cancel=否，取消安裝
+downgrade.confirm=是，繼續降級
 
 checkbox.registersystemservice=輸入服務註冊代碼並將其註冊為系統服務
 checkbox.registersystemservice.help=<html>[進階使用者功能]註冊為系統服務將會帶來許多副作用，只有在查閱文件或請求技術支援之後，才能獲得服務註冊代碼，並以系統服務方式安裝PeerBanHelper。
 如果您對目前所在平台的系統服務執行方式並不了解，請不要勾選該複選框，並以一般方式安裝。</html>
 checkbox.registersystemservice.error=服務註冊代碼不正確，請取消勾選「註冊為系統服務」複選框
+checkbox.cleanuninstall=清理解除安裝（移除資料檔案）
 
 systemservice.note=將 PeerBanHelper 安裝為系統服務時，Windows 系統下配置檔案將被儲存在 C:\Windows\System32\config\systemprofile\AppData\Local\PeerBanHelper 位置，瀏覽此位置需要您擁有管理員權限。\nPeerBanHelper 將在系統啟動時自動啟動。
 

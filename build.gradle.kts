@@ -1,25 +1,26 @@
 plugins {
     java
     application
-    id("com.gorylenko.gradle-git-properties") version "4.0.1"
-    id("com.install4j.gradle") version "13.1.3" apply false
+    id("com.gorylenko.gradle-git-properties") version "4.0.2"
+    id("com.install4j.gradle") version "13.2" apply false
     id("io.spring.dependency-management") version "1.1.7"
     kotlin("jvm")
-    kotlin("plugin.lombok") version "2.4.21"
+    kotlin("plugin.lombok") version "2.5.0"
     id("io.freefair.lombok") version "9.8.3"
 }
 
 group = "com.ghostchu.peerbanhelper"
-version = "9.7.0"
+version = "9.7.1"
 
 java {
     sourceCompatibility = JavaVersion.VERSION_25
     targetCompatibility = JavaVersion.VERSION_25
 }
 
-
 repositories {
-    mavenCentral()
+    maven {
+        url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+    }
     maven {
         name = "spring-snapshots"
         url = uri("https://repo.spring.io/snapshot")
@@ -36,21 +37,22 @@ repositories {
         url = uri("https://jitpack.io")
     }
     maven {
-        name = "maven-snapshots"
-        url = uri("https://s01.oss.sonatype.org/content/repositories/snapshots/")
-    }
-    maven {
         name = "reposilite-repository"
         url = uri("https://maven.reposilite.com/snapshots")
     }
+    maven {
+        name = "maven-snapshots"
+        url = uri("https://s01.oss.sonatype.org/content/repositories/snapshots/")
+    }
+    mavenCentral()
 }
 
 val flatlafVersion = "3.8"
-val nettyVersion = "4.2.21.Final"
-val sqliteVersion = "3.54.1.0"
+val nettyVersion = "4.2.22.Final"
+val sqliteVersion = "3.55.0.0"
 val springVersion = "7.1.0"
-val flywayVersion = "13.13.0"
-val oshiVersion = "7.8.0"
+val flywayVersion = "13.14.0"
+val oshiVersion = "7.8.2"
 // val jettyVersion = "12.1.12"
 
 configurations.all {
@@ -59,7 +61,7 @@ configurations.all {
 
 dependencyManagement {
     imports {
-        mavenBom("com.baomidou:mybatis-plus-bom:3.5.18")
+        mavenBom("com.baomidou:mybatis-plus-bom:3.5.19")
     }
 }
 dependencies {
@@ -74,7 +76,7 @@ dependencies {
     implementation("org.xerial:sqlite-jdbc:${sqliteVersion}")
     implementation("org.xerial:sqlite-jdbc:${sqliteVersion}:natives-android")
     implementation("com.h2database:h2:2.3.232")
-    implementation("org.postgresql:postgresql:42.7.14")
+    implementation("org.postgresql:postgresql:42.7.15")
     implementation("com.mysql:mysql-connector-j:26.10.0") {
         exclude(group = "com.google.protobuf", module = "protobuf-java")
     }
@@ -97,7 +99,7 @@ dependencies {
     // Core dependencies
     implementation("com.vdurmont:semver4j:3.1.0")
     // Javalin
-    implementation("io.javalin:javalin:7.2.4") {
+    implementation("io.javalin:javalin:7.3.0") {
         exclude(group = "org.eclipse.jetty.ee10.websocket", module = "jetty-ee10-websocket-jetty-server")
     }
     runtimeOnly("org.webjars:swagger-ui:5.36.0")
@@ -115,9 +117,9 @@ dependencies {
     implementation("com.github.oshi:oshi-common:${oshiVersion}")
     runtimeOnly("com.github.oshi:oshi-core-ffm:${oshiVersion}")
     // Markdown
-    implementation("org.commonmark:commonmark:0.32.0")
+    implementation("org.commonmark:commonmark:0.33.0")
     // Compression
-    implementation("org.tukaani:xz:1.12")
+    implementation("org.tukaani:xz:1.13")
     // DNS
     implementation("dnsjava:dnsjava:3.7.1")
     // UI - FlatLaf
@@ -134,14 +136,14 @@ dependencies {
     // CSV
     implementation("de.siegmar:fastcsv:4.4.1")
     // Jackson
-    implementation(platform("com.fasterxml.jackson:jackson-bom:2.23.0"))
+    implementation(platform("com.fasterxml.jackson:jackson-bom:2.23.1"))
     implementation("com.fasterxml.jackson.core:jackson-databind")
     implementation("com.fasterxml.jackson.core:jackson-core")
     implementation("com.fasterxml.jackson.core:jackson-annotations")
     implementation("com.fasterxml.jackson.datatype:jackson-datatype-jsr310")
 
     // Plugin framework
-    implementation("org.pf4j:pf4j:3.14.1")
+    implementation("org.pf4j:pf4j:3.16.1")
     implementation("org.pf4j:pf4j-spring:0.10.0") {
         exclude(group = "log4j", module = "log4j")
         exclude(group = "org.apache.logging.log4j", module = "log4j-api")
@@ -179,10 +181,10 @@ dependencies {
     // SWT (provided scope - for compilation only)
 
     // install4j stuff
-    compileOnly("com.install4j:install4j-runtime:13.1.3")
+    compileOnly("com.install4j:install4j-runtime:13.2")
 
     // sentry
-    implementation(platform("io.sentry:sentry-bom:8.65.0")) //import bom
+    implementation(platform("io.sentry:sentry-bom:8.68.0")) //import bom
     implementation("io.sentry:sentry")
     implementation("io.sentry:sentry-logback")
     implementation("io.sentry:sentry-jdbc")
@@ -194,7 +196,7 @@ dependencies {
     testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
-    testImplementation("org.mockito:mockito-core:5.24.0")
+    testImplementation("org.mockito:mockito-core:5.25.0")
     testImplementation("org.mockito.kotlin:mockito-kotlin:6.4.0")
 
 }

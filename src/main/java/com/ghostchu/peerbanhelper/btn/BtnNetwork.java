@@ -2,6 +2,7 @@ package com.ghostchu.peerbanhelper.btn;
 
 import com.ghostchu.peerbanhelper.DownloaderServer;
 import com.ghostchu.peerbanhelper.Main;
+import com.ghostchu.peerbanhelper.alert.AlertLevel;
 import com.ghostchu.peerbanhelper.alert.AlertManager;
 import com.ghostchu.peerbanhelper.btn.ability.BtnAbility;
 import com.ghostchu.peerbanhelper.btn.ability.impl.*;
@@ -69,7 +70,7 @@ public final class BtnNetwork implements Reloadable {
     private TranslationComponent configResult;
     private boolean scriptExecute;
     @Getter
-    private ScheduledExecutorService scheduler = null;
+    private ScheduledExecutorService controlScheduler = null;
     @Getter
     private String configUrl;
     @Getter
@@ -165,14 +166,14 @@ public final class BtnNetwork implements Reloadable {
     }
 
     private void resetScheduler() {
-        if (scheduler != null) {
-            scheduler.shutdown();
+        if (controlScheduler != null) {
+            controlScheduler.shutdown();
         }
         if (enabled) {
-            scheduler = Executors.newScheduledThreadPool(2);
-            scheduler.scheduleWithFixedDelay(this::checkIfNeedRetryConfig, 0, RETRY_PERIOD_SECONDS, TimeUnit.SECONDS);
+            controlScheduler = Executors.newScheduledThreadPool(2);
+            controlScheduler.scheduleWithFixedDelay(this::checkIfNeedRetryConfig, 0, RETRY_PERIOD_SECONDS, TimeUnit.SECONDS);
         } else {
-            scheduler = null;
+            controlScheduler = null;
         }
     }
 
@@ -197,14 +198,24 @@ public final class BtnNetwork implements Reloadable {
                     throw new IllegalStateException(tlUI(Lang.MISSING_VERSION_PROTOCOL_FIELD));
                 }
                 int min_protocol_version = json.get("min_protocol_version").getAsInt();
-                if (Main.PBH_BTN_PROTOCOL_IMPL_VERSION < min_protocol_version) {
-                    configResult = new TranslationComponent(Lang.BTN_CONFIG_STATUS_UNSUCCESSFUL_INCOMPATIBLE_BTN_PROTOCOL_VERSION_CLIENT, Main.PBH_BTN_PROTOCOL_IMPL_VERSION, min_protocol_version);
-                    throw new IllegalStateException(tlUI(configResult));
-                }
                 int max_protocol_version = json.get("max_protocol_version").getAsInt();
+                if (Main.PBH_BTN_PROTOCOL_IMPL_VERSION < min_protocol_version) {
+                    if (!alertManager.identifierAlertExistsIncludeRead("btn_incompatible_protocol_version")) {
+                        alertManager.publishAlert(true, AlertLevel.WARN, "btn_incompatible_protocol_version",
+                                new TranslationComponent(Lang.ALERT_BTN_VERSION_INCOMPATIABLE_TITLE), new TranslationComponent(Lang.ALERT_BTN_VERSION_INCOMPATIABLE_DESCRIPTION,
+                                        min_protocol_version, max_protocol_version, Main.PBH_BTN_PROTOCOL_IMPL_VERSION));
+                        configResult = new TranslationComponent(Lang.BTN_CONFIG_STATUS_UNSUCCESSFUL_INCOMPATIBLE_BTN_PROTOCOL_VERSION_CLIENT, Main.PBH_BTN_PROTOCOL_IMPL_VERSION, min_protocol_version);
+                        throw new IllegalStateException(tlUI(configResult));
+                    }
+                }
                 if (Main.PBH_BTN_PROTOCOL_IMPL_VERSION > max_protocol_version) {
-                    configResult = new TranslationComponent(Lang.BTN_CONFIG_STATUS_UNSUCCESSFUL_INCOMPATIBLE_BTN_PROTOCOL_VERSION_SERVER, Main.PBH_BTN_PROTOCOL_IMPL_VERSION, max_protocol_version);
-                    throw new IllegalStateException(tlUI(Lang.BTN_INCOMPATIBLE_SERVER));
+                    if (!alertManager.identifierAlertExistsIncludeRead("btn_incompatible_protocol_version")) {
+                        alertManager.publishAlert(true, AlertLevel.WARN, "btn_incompatible_protocol_version",
+                                new TranslationComponent(Lang.ALERT_BTN_VERSION_INCOMPATIABLE_TITLE), new TranslationComponent(Lang.ALERT_BTN_VERSION_INCOMPATIABLE_DESCRIPTION,
+                                        min_protocol_version, max_protocol_version, Main.PBH_BTN_PROTOCOL_IMPL_VERSION));
+                        configResult = new TranslationComponent(Lang.BTN_CONFIG_STATUS_UNSUCCESSFUL_INCOMPATIBLE_BTN_PROTOCOL_VERSION_SERVER, Main.PBH_BTN_PROTOCOL_IMPL_VERSION, max_protocol_version);
+                        throw new IllegalStateException(tlUI(Lang.BTN_INCOMPATIBLE_SERVER));
+                    }
                 }
                 resetScheduler();
                 abilities.values().forEach(BtnAbility::unload);
@@ -225,6 +236,9 @@ public final class BtnNetwork implements Reloadable {
                 }
                 if (ability.has("ip_denylist")) {
                     abilities.put(BtnAbilityIPDenyList.class, new BtnAbilityIPDenyList(this, metadataDao, ability.get("ip_denylist").getAsJsonObject()));
+                }
+                if (ability.has("ip_permissivelist")) {
+                    abilities.put(BtnAbilityIPermissiveList.class, new BtnAbilityIPermissiveList(this, metadataDao, ability.get("ip_permissivelist").getAsJsonObject()));
                 }
                 if (ability.has("ip_allowlist")) {
                     abilities.put(BtnAbilityIPAllowList.class, new BtnAbilityIPAllowList(this, metadataDao, ability.get("ip_allowlist").getAsJsonObject()));
@@ -357,8 +371,8 @@ public final class BtnNetwork implements Reloadable {
     public void close() {
         log.info(tlUI(Lang.BTN_SHUTTING_DOWN));
         backgroundTaskManager.shutdown();
-        if (scheduler != null) {
-            scheduler.shutdown();
+        if (controlScheduler != null) {
+            controlScheduler.shutdown();
         }
         abilities.values().forEach(BtnAbility::unload);
         abilities.clear();

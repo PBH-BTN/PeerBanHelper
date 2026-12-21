@@ -123,27 +123,29 @@ public final class JavalinWebContainer implements Reloadable {
                 });
             }
         });
-        documentedRoutes()
-                .get(
-                        "/openapi.json",
-                        ctx -> handleOpenApi(ctx, false),
-                        Role.USER_READ,
-                        ApiDoc.raw(
-                                        "Read the OpenAPI 3.1 document",
-                                        "application/json",
-                                        com.google.gson.JsonObject.class)
-                                .tag("API documentation")
-                                .errors(new ApiDoc.ErrorResponse(503, "API startup is not complete.", true))
-                                .description(
-                                        "Includes only HTTP APIs registered in this instance."));
-        documentedRoutes()
-                .get(
-                        "/openapi.html",
-                        ctx -> handleOpenApi(ctx, true),
-                        Role.USER_READ,
-                        ApiDoc.raw("Open interactive API documentation", "text/html", String.class)
-                                .tag("API documentation")
-                                .errors(new ApiDoc.ErrorResponse(503, "API startup is not complete.", true)));
+        if (Main.getMainConfig().getBoolean("server.enable-openapi", false)) {
+            documentedRoutes()
+                    .get(
+                            "/openapi.json",
+                            ctx -> handleOpenApi(ctx, false),
+                            Role.USER_READ,
+                            ApiDoc.raw(
+                                            "Read the OpenAPI 3.1 document",
+                                            "application/json",
+                                            com.google.gson.JsonObject.class)
+                                    .tag("API documentation")
+                                    .errors(new ApiDoc.ErrorResponse(503, "API startup is not complete.", true))
+                                    .description(
+                                            "Includes only HTTP APIs registered in this instance."));
+            documentedRoutes()
+                    .get(
+                            "/openapi.html",
+                            ctx -> handleOpenApi(ctx, true),
+                            Role.USER_READ,
+                            ApiDoc.raw("Open interactive API documentation", "text/html", String.class)
+                                    .tag("API documentation")
+                                    .errors(new ApiDoc.ErrorResponse(503, "API startup is not complete.", true)));
+        }
         this.javalin.unsafe.routes.exception(IPAddressBannedException.class, (e, ctx) -> {
                     ctx.status(HttpStatus.TOO_MANY_REQUESTS);
                     ctx.json(new StdResp(false, tl(reqLocale(ctx), Lang.WEBAPI_AUTH_BANNED_TOO_FREQ), null));

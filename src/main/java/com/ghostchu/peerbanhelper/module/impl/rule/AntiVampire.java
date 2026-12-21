@@ -78,13 +78,13 @@ public final class AntiVampire extends AbstractRuleFeatureModule implements Relo
 
     private CheckResult checkXunleiPreset(@NotNull Torrent torrent, @NotNull Peer peer, @NotNull Downloader downloader, StructuredData<String, Object> structuredData) {
         boolean isXunlei = false;
-        boolean isXunlei0019 = false;
+        boolean isPost0019Xunlei = false;
         if (peer.getPeerId() != null) {
             var peerId = peer.getPeerId().toLowerCase(Locale.ROOT);
             if (peerId.startsWith("-xl")) {
                 isXunlei = true;
-                if (peerId.startsWith("-xl0019")) {
-                    isXunlei0019 = true;
+                if (peerId.startsWith("-xl0019") || peerId.startsWith("-xl0020")) {
+                    isPost0019Xunlei = true;
                 }
             }
         }
@@ -92,14 +92,15 @@ public final class AntiVampire extends AbstractRuleFeatureModule implements Relo
             var clientName = peer.getClientName().toLowerCase(Locale.ROOT);
             if (clientName.startsWith("xunlei")) {
                 isXunlei = true;
-                if (clientName.contains("0019") || clientName.contains("0.0.1.9")) {
-                    isXunlei0019 = true;
+                if (clientName.contains("0019") || clientName.contains("0.0.1.9")
+                    || clientName.contains("0020") || clientName.contains("0.0.2.0")) {
+                    isPost0019Xunlei = true;
                 }
             }
         }
 
         structuredData.add("isXunlei", isXunlei)
-                .add("isXunlei0019", isXunlei0019)
+                .add("isPost0019Xunlei", isPost0019Xunlei)
                 .add("peerId", peer.getPeerId())
                 .add("clientName", peer.getClientName())
                 .add("torrentSeeding", torrent.isSeeding());
@@ -107,16 +108,16 @@ public final class AntiVampire extends AbstractRuleFeatureModule implements Relo
         if (!isXunlei) {
             return null; // 不是迅雷客户端的直接过
         }
-        if (!isXunlei0019) {
+        if (!isPost0019Xunlei) {
             return new CheckResult(getClass(), PeerAction.BAN, banDuration, new TranslationComponent(Lang.MODULE_ANTI_VAMPIRE_TITLE), new TranslationComponent(Lang.MODULE_ANTI_VAMPIRE_DESCRIPTION_XUNLEI_NON_0019),
-                    StructuredData.create().add("xunleiType", "non-0019").add("seeding", torrent.isSeeding()));
+                    StructuredData.create().add("xunleiType", "not-post-0019").add("seeding", torrent.isSeeding()));
         }
         // 是迅雷，也是迅雷 0019的
 
         // 不允许做种连接
         if (torrent.isSeeding()) {
             return new CheckResult(getClass(), PeerAction.BAN, banDuration, new TranslationComponent(Lang.MODULE_ANTI_VAMPIRE_TITLE), new TranslationComponent(Lang.MODULE_ANTI_VAMPIRE_DESCRIPTION_XUNLEI_0019_SEEDING),
-                    StructuredData.create().add("xunleiType", "0019").add("seeding", torrent.isSeeding()));
+                    StructuredData.create().add("xunleiType", "post-0019").add("seeding", torrent.isSeeding()));
         }
         return null;
     }

@@ -14,6 +14,7 @@ import com.ghostchu.peerbanhelper.util.SQLHelper;
 import com.ghostchu.peerbanhelper.util.query.Orderable;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -27,17 +28,19 @@ import java.util.stream.Collectors;
 @Service
 public class HistoryServiceImpl extends AbstractCommonService<HistoryMapper, HistoryEntity> implements HistoryService {
 
-    public HistoryServiceImpl(@NotNull TransactionTemplate transactionTemplate) {
+    private final TransactionTemplate readOnly;
+
+    public HistoryServiceImpl(@NotNull TransactionTemplate transactionTemplate,
+                              @Qualifier("readOnlyTransactionTemplate") TransactionTemplate readOnly) {
         super(transactionTemplate);
+        this.readOnly = readOnly;
     }
 
     @Override
     public IPage<PeerBanCount> getBannedIps(@NotNull Page<PeerBanCount> page, @Nullable String filter) {
-        if (filter != null && !filter.isEmpty()) {
-            return baseMapper.getBannedIpsWithFilter(page, filter);
-        } else {
-            return baseMapper.getBannedIpsWithoutFilter(page);
-        }
+        return readOnly.execute(_ -> filter != null && !filter.isEmpty()
+                ? baseMapper.getBannedIpsWithFilter(page, filter)
+                : baseMapper.getBannedIpsWithoutFilter(page));
     }
 
     @Override
@@ -102,7 +105,7 @@ public class HistoryServiceImpl extends AbstractCommonService<HistoryMapper, His
 
     @Override
     public IPage<HistoryEntity> getBanLogs(Page<HistoryEntity> pageRequest, Orderable orderable) {
-        return baseMapper.selectPage(pageRequest, orderable.apply(new QueryWrapper<>()));
+        return readOnly.execute(_ -> baseMapper.selectPage(pageRequest, orderable.apply(new QueryWrapper<>())));
     }
 
     @Override

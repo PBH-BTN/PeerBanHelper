@@ -405,7 +405,7 @@ public final class IPBlackList extends AbstractRuleFeatureModule implements Relo
         if (isHandShaking(peer)) {
             return handshaking();
         }
-        return getCache().readCacheButWritePassOnly(this, peer.getPeerAddress().getIp(), () -> {
+        //return getCache().readCacheButWritePassOnly(this, peer.getPeerAddress().getIp(), () -> {
             PeerAddress peerAddress = peer.getPeerAddress();
             if (ports.contains(peerAddress.getPort())) {
                 return new CheckResult(getClass(), PeerAction.BAN, banDuration, new TranslationComponent(Lang.IP_BLACKLIST_PORT_RULE), new TranslationComponent(Lang.MODULE_IBL_MATCH_PORT, String.valueOf(peerAddress.getPort())),
@@ -427,7 +427,7 @@ public final class IPBlackList extends AbstractRuleFeatureModule implements Relo
                 log.error(tlUI(Lang.MODULE_IBL_EXCEPTION_GEOIP), e);
             }
             return pass( StructuredData.create().add("endReason", "Check passed"));
-        }, true);
+       // }, true, true);
     }
 
     private CheckResult checkIPDB(InetAddress addr) {
