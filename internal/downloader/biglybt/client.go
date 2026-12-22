@@ -153,7 +153,11 @@ func (c *Client) ListPeers(ctx context.Context, torrent domain.Torrent) ([]domai
 func (c *Client) SetBanList(ctx context.Context, full []netip.Prefix, added, removed []domain.BanMetadata) error {
 	ips := make([]string, 0, len(full))
 	for _, p := range full {
-		ips = append(ips, p.Addr().String())
+		if p.IsSingleIP() {
+			ips = append(ips, p.Addr().String())
+		} else {
+			ips = append(ips, p.String())
+		}
 	}
 	body, err := json.Marshal(map[string]any{"ips": ips})
 	if err != nil {

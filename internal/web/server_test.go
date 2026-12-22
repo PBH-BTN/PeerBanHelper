@@ -204,8 +204,8 @@ func TestWebServerAllEndpointsAndStatic(t *testing.T) {
 	if rr := doReq(t, h, http.MethodPost, "/api/downloaders/test", "secret123", "{bad"); rr.Code != http.StatusBadRequest {
 		t.Fatalf("test bad JSON expected 400, got %d", rr.Code)
 	}
-	if rr := doReq(t, h, http.MethodPost, "/api/downloaders/test", "secret123", map[string]any{"id": "unregistered"}); rr.Code != http.StatusBadRequest {
-		t.Fatalf("test unregistered expected 400, got %d", rr.Code)
+	if rr := doReq(t, h, http.MethodPost, "/api/downloaders/test", "secret123", map[string]any{"id": "unregistered", "type": "unknown"}); rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"success":false`) {
+		t.Fatalf("test unregistered expected 200 success=false, got %d %s", rr.Code, rr.Body.String())
 	}
 	if rr := doReq(t, h, http.MethodPost, "/api/downloaders/test", "secret123", map[string]any{"id": "dl-fail"}); rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), "login denied") {
 		t.Fatalf("test login fail unexpected: %d %s", rr.Code, rr.Body.String())

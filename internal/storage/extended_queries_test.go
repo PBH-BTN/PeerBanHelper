@@ -102,3 +102,56 @@ func TestExtendedAuditQueries(t *testing.T) {
 		t.Fatalf("ListDistinctPeerIPs: got %v err=%v", ips, err)
 	}
 }
+
+func TestStorageSwarmCleanupFieldAnalyseAndDeleteAlert(t *testing.T) {
+	ctx := context.Background()
+	st, err := OpenSQLite(filepath.Join(t.TempDir(), "r2-ext.db"))
+	if err != nil {
+		t.Fatalf("OpenSQLite: %v", err)
+	}
+	defer st.Close()
+	_ = st.EnsureMonitoringSchema(ctx)
+
+	now := time.Now().UnixMilli()
+	_ = st.UpsertTrackedSwarm(ctx, TrackedSwarmEntry{
+		IP: "198.51.100.7", Port: 51413, InfoHash: "h1", TorrentIsPrivate: true,
+		Downloader: "dl1", PeerID: "-UT-", ClientName: "uTorrent",
+		FirstTimeSeen: now, LastTimeSeen: now,
+	})
+	swarm, err := st.ListTrackedSwarm(ctx, 0)
+	if err != nil || len(swarm) != 1 || !swarm[0].TorrentIsPrivate {
+		t.Fatalf("ListTrackedSwarm: %+v err=%v", swarm, err)
+	}
+
+	_ = st.RecordBanHistory(ctx, domain.BanMetadata{
+		Context: "ModA", Downloader: domain.DownloaderRef{ID: "dl1"},
+		Torrent: domain.TorrentSummary{Hash: "h1", Name: "T1"},
+		Peer: domain.PeerSummary{Address: domain.PeerAddressRef{IP: "198.51.100.7", Port: 51413}, PeerID: "-UT-", ClientName: "uTorrent"},
+		RuleName: domain.FlexText("RuleA"), BanAt: domain.EpochMillis(time.Now()), UnbanAt: domain.EpochMillis(time.Now().Add(time.Hour)),
+	})
+	for _, field := range []string{"", "module", "rule", "downloader", "peerId"} {
+		rows, err := st.AnalyseBanHistoryByField(ctx, field, 0)
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("AnalyseBanHistoryByField(%q): %+v err=%v", field, rows, err)
+		}
+	}
+
+	if _, err := st.CreateAlert(ctx, "a1", "title", "content", "INFO"); err != nil {
+		t.Fatalf("CreateAlert: %v", err)
+	}
+	alerts, _ := st.ListAlerts(ctx, false)
+	if len(alerts) == 0 {
+		t.Fatal("expected created alert")
+	}
+	if err := st.DeleteAlert(ctx, alerts[0].ID); err != nil {
+		t.Fatalf("DeleteAlert: %v", err)
+	}
+	alerts2, _ := st.ListAlerts(ctx, false)
+	if len(alerts2) != 0 {
+		t.Fatalf("expected 0 alerts after DeleteAlert, got %d", len(alerts2))
+	}
+
+	if err := st.CleanupOldRecords(ctx, 0); err != nil {
+		t.Fatalf("CleanupOldRecords: %v", err)
+	}
+}

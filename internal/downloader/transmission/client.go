@@ -232,8 +232,12 @@ func (c *Client) call(ctx context.Context, method string, args map[string]any) (
 			return nil, err
 		}
 		req.Header.Set("Content-Type", "application/json")
-		if c.cfg.Username != "" {
-			req.SetBasicAuth(c.cfg.Username, c.cfg.Password)
+		user, pass := c.cfg.BasicAuthUser, c.cfg.BasicAuthPass
+		if user == "" {
+			user, pass = c.cfg.Username, c.cfg.Password
+		}
+		if user != "" {
+			req.SetBasicAuth(user, pass)
 		}
 		c.mu.Lock()
 		sid := c.sessionID

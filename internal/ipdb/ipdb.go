@@ -18,17 +18,39 @@ import (
 type GeoInfo struct {
 	CountryISO string `json:"countryIso,omitempty"`
 	Country    string `json:"country,omitempty"`
+	Province   string `json:"province,omitempty"`
 	City       string `json:"city,omitempty"`
 	ASN        uint   `json:"asn,omitempty"`
 	ASOrg      string `json:"asOrg,omitempty"`
+	ISP        string `json:"isp,omitempty"`
+	NetType    string `json:"netType,omitempty"`
 }
 
-// Manager manages GeoIP2 City and ASN MMDB readers with thread-safe hot-reloading.
+// Manager manages GeoIP2 City, ASN, and GeoCN MMDB readers with thread-safe hot-reloading.
 type Manager struct {
 	mu      sync.RWMutex
 	cityDB  *maxminddb.Reader
 	asnDB   *maxminddb.Reader
+	geoCN   *GeoCN
 	dataDir string
+}
+
+// LoadGeoCN opens and attaches an optional GeoCN.mmdb reader to the manager.
+func (m *Manager) LoadGeoCN(path string) error {
+	if path == "" {
+		return nil
+	}
+	g, err := OpenGeoCN(path)
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	if m.geoCN != nil {
+		_ = m.geoCN.Close()
+	}
+	m.geoCN = g
+	m.mu.Unlock()
+	return nil
 }
 
 func NewManager(dataDir string) *Manager {
@@ -65,9 +87,10 @@ func (m *Manager) Lookup(addr netip.Addr) *GeoInfo {
 	m.mu.RLock()
 	cityDB := m.cityDB
 	asnDB := m.asnDB
+	geoCN := m.geoCN
 	m.mu.RUnlock()
 
-	if cityDB == nil && asnDB == nil {
+	if cityDB == nil && asnDB == nil && geoCN == nil {
 		return nil
 	}
 	ip := addr.Unmap().AsSlice()
@@ -104,6 +127,23 @@ func (m *Manager) Lookup(addr netip.Addr) *GeoInfo {
 		}
 	}
 
+	if geoCN != nil {
+		if cn, ok := geoCN.Lookup(addr); ok {
+			if cn.Province != "" {
+				info.Province = cn.Province
+			}
+			if cn.City != "" && info.City == "" {
+				info.City = cn.City
+			}
+			if cn.ISP != "" {
+				info.ISP = cn.ISP
+			}
+			if cn.Net != "" {
+				info.NetType = cn.Net
+			}
+			found = true
+		}
+	}
 	if !found {
 		return nil
 	}
@@ -163,5 +203,9 @@ func (m *Manager) Close() {
 	if m.asnDB != nil {
 		_ = m.asnDB.Close()
 		m.asnDB = nil
+	}
+	if m.geoCN != nil {
+		_ = m.geoCN.Close()
+		m.geoCN = nil
 	}
 }

@@ -54,6 +54,11 @@ func (m *MultiDialingBlocker) Check(_ context.Context, _ string, torrent domain.
 		}
 	}
 	threshold := m.cfg.TolerateNumIPs
+	if peer.Address.Is4() && m.cfg.TolerateNumIPv4 > 0 {
+		threshold = m.cfg.TolerateNumIPv4
+	} else if peer.Address.Is6() && m.cfg.TolerateNumIPv6 > 0 {
+		threshold = m.cfg.TolerateNumIPv6
+	}
 	if threshold <= 0 {
 		threshold = 3
 	}

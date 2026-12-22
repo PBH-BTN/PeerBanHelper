@@ -192,7 +192,11 @@ func (c *Client) SetBanList(ctx context.Context, full []netip.Prefix, added, rem
 	}
 	all := make([]string, 0, len(full))
 	for _, p := range full {
-		all = append(all, p.Addr().String())
+		if p.IsSingleIP() {
+			all = append(all, p.Addr().String())
+		} else {
+			all = append(all, p.String())
+		}
 	}
 	_, err := c.call(ctx, "peerbanhelperadapter.replace_blocklist", []any{all})
 	return err

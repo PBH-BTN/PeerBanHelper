@@ -69,6 +69,29 @@ CREATE TABLE IF NOT EXISTS rule_sub_log (
 	count       INTEGER NOT NULL DEFAULT 0,
 	update_type TEXT NOT NULL DEFAULT 'AUTO'
 );
+
+CREATE TABLE IF NOT EXISTS pcb_range (
+	id                               INTEGER PRIMARY KEY AUTOINCREMENT,
+	range                            TEXT NOT NULL,
+	torrent_id                       TEXT NOT NULL,
+	downloader                       TEXT NOT NULL,
+	last_report_progress             REAL NOT NULL DEFAULT 0,
+	last_report_uploaded             INTEGER NOT NULL DEFAULT 0,
+	tracking_uploaded_increase_total INTEGER NOT NULL DEFAULT 0,
+	rewind_counter                   INTEGER NOT NULL DEFAULT 0,
+	progress_difference_counter      INTEGER NOT NULL DEFAULT 0,
+	first_time_seen                  INTEGER NOT NULL DEFAULT 0,
+	last_time_seen                   INTEGER NOT NULL DEFAULT 0,
+	UNIQUE(range, torrent_id, downloader)
+);
+
+CREATE TABLE IF NOT EXISTS peer_connection_metrics_track (
+	id           INTEGER PRIMARY KEY AUTOINCREMENT,
+	timeframe_at INTEGER NOT NULL,
+	downloader   TEXT NOT NULL,
+	peer_id      INTEGER NOT NULL,
+	UNIQUE(timeframe_at, downloader, peer_id)
+);
 `
 
 // EnsureExtendedSchema creates the 6 extended Java databasent tables (metadata, peer_records,
@@ -97,18 +120,22 @@ func (s *Store) GetMetadata(ctx context.Context, key, def string) (string, error
 // --- PeerRecordService ---
 
 type PeerRecord struct {
-	ID            int64  `json:"id"`
-	Address       string `json:"address"`
-	Port          uint16 `json:"port"`
-	TorrentID     int64  `json:"torrentId"`
-	Downloader    string `json:"downloader"`
-	PeerID        string `json:"peerId"`
-	ClientName    string `json:"clientName"`
-	Uploaded      int64  `json:"uploaded"`
-	Downloaded    int64  `json:"downloaded"`
-	LastFlags     string `json:"lastFlags"`
-	FirstTimeSeen int64  `json:"firstTimeSeen"`
-	LastTimeSeen  int64  `json:"lastTimeSeen"`
+	ID               int64  `json:"id"`
+	Address          string `json:"address"`
+	Port             uint16 `json:"port"`
+	TorrentID        int64  `json:"torrentId"`
+	Downloader       string `json:"downloader"`
+	PeerID           string `json:"peerId"`
+	ClientName       string `json:"clientName"`
+	Uploaded         int64  `json:"uploaded"`
+	UploadedOffset   int64  `json:"uploadedOffset"`
+	UploadSpeed      int64  `json:"uploadSpeed"`
+	Downloaded       int64  `json:"downloaded"`
+	DownloadedOffset int64  `json:"downloadedOffset"`
+	DownloadSpeed    int64  `json:"downloadSpeed"`
+	LastFlags        string `json:"lastFlags"`
+	FirstTimeSeen    int64  `json:"firstTimeSeen"`
+	LastTimeSeen     int64  `json:"lastTimeSeen"`
 }
 
 func (s *Store) UpsertPeerRecord(ctx context.Context, rec PeerRecord) error {
@@ -121,15 +148,22 @@ func (s *Store) UpsertPeerRecord(ctx context.Context, rec PeerRecord) error {
 	}
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO peer_records(address, port, torrent_id, downloader, peer_id, client_name, uploaded, uploaded_offset, upload_speed, downloaded, downloaded_offset, download_speed, last_flags, first_time_seen, last_time_seen)
-		VALUES(?, ?, ?, ?, ?, ?, ?, 0, 0, ?, 0, 0, ?, ?, ?)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(address, port, torrent_id, downloader) DO UPDATE SET
 			peer_id=excluded.peer_id,
 			client_name=excluded.client_name,
 			uploaded=MAX(peer_records.uploaded, excluded.uploaded),
+			uploaded_offset=excluded.uploaded_offset,
+			upload_speed=excluded.upload_speed,
 			downloaded=MAX(peer_records.downloaded, excluded.downloaded),
+			downloaded_offset=excluded.downloaded_offset,
+			download_speed=excluded.download_speed,
 			last_flags=excluded.last_flags,
 			last_time_seen=excluded.last_time_seen
-	`, rec.Address, rec.Port, rec.TorrentID, rec.Downloader, rec.PeerID, rec.ClientName, rec.Uploaded, rec.Downloaded, rec.LastFlags, rec.FirstTimeSeen, rec.LastTimeSeen)
+	`, rec.Address, rec.Port, rec.TorrentID, rec.Downloader, rec.PeerID, rec.ClientName,
+		rec.Uploaded, rec.UploadedOffset, rec.UploadSpeed,
+		rec.Downloaded, rec.DownloadedOffset, rec.DownloadSpeed,
+		rec.LastFlags, rec.FirstTimeSeen, rec.LastTimeSeen)
 	return err
 }
 
@@ -626,6 +660,83 @@ func (s *Store) ListDistinctPeerIPs(ctx context.Context, limit int) ([]string, e
 			return nil, err
 		}
 		out = append(out, ip)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) ListTrackedSwarm(ctx context.Context, limit int) ([]TrackedSwarmEntry, error) {
+	if limit <= 0 {
+		limit = 500
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT ip, port, info_hash, torrent_is_private, torrent_size, downloader,
+		       downloader_progress, peer_id, client_name, peer_progress,
+		       uploaded, downloaded, last_flags, first_time_seen, last_time_seen
+		FROM tracked_swarm ORDER BY last_time_seen DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]TrackedSwarmEntry, 0)
+	for rows.Next() {
+		var e TrackedSwarmEntry
+		var priv int
+		if err := rows.Scan(&e.IP, &e.Port, &e.InfoHash, &priv, &e.TorrentSize, &e.Downloader,
+			&e.DownloaderProgress, &e.PeerID, &e.ClientName, &e.PeerProgress,
+			&e.Uploaded, &e.Downloaded, &e.LastFlags, &e.FirstTimeSeen, &e.LastTimeSeen); err != nil {
+			return nil, err
+		}
+		e.TorrentIsPrivate = priv != 0
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) CleanupOldRecords(ctx context.Context, retention time.Duration) error {
+	if retention <= 0 {
+		retention = 14 * 24 * time.Hour
+	}
+	cutoff := time.Now().Add(-retention).UnixMilli()
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM peer_records WHERE last_time_seen < ?`, cutoff)
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM tracked_swarm WHERE last_time_seen < ?`, cutoff)
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM peer_connection_metrics WHERE timeframe_at < ?`, cutoff)
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM traffic_journal WHERE timestamp < ?`, cutoff)
+	return nil
+}
+
+type FieldAnalyseRow struct {
+	Data  string `json:"data"`
+	Count int64  `json:"count"`
+}
+
+func (s *Store) AnalyseBanHistoryByField(ctx context.Context, field string, limit int) ([]FieldAnalyseRow, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	col := "peer_client_name"
+	switch field {
+	case "module", "moduleName", "module_name":
+		col = "module_name"
+	case "rule", "ruleName", "rule_name":
+		col = "rule_name"
+	case "downloader":
+		col = "downloader"
+	case "peerId", "peer_id":
+		col = "peer_id"
+	}
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT COALESCE("+col+", ''), COUNT(*) AS cnt FROM history GROUP BY "+col+" ORDER BY cnt DESC LIMIT ?", limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]FieldAnalyseRow, 0)
+	for rows.Next() {
+		var r FieldAnalyseRow
+		if err := rows.Scan(&r.Data, &r.Count); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
 	}
 	return out, rows.Err()
 }

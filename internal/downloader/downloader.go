@@ -219,3 +219,19 @@ func (m *Manager) Close() {
 		_ = dl.Close()
 	}
 }
+
+// TestConfig instantiates a temporary downloader from cfg via registered factories and tests Login(ctx).
+func (m *Manager) TestConfig(ctx context.Context, cfg config.DownloaderSettings) error {
+	m.mu.RLock()
+	factory, ok := m.factories[strings.ToLower(strings.TrimSpace(cfg.Type))]
+	m.mu.RUnlock()
+	if !ok {
+		return fmt.Errorf("unsupported downloader type: %s", cfg.Type)
+	}
+	dl, err := factory(cfg)
+	if err != nil {
+		return err
+	}
+	defer dl.Close()
+	return dl.Login(ctx)
+}

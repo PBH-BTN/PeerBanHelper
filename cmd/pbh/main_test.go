@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -102,20 +103,20 @@ func TestRunLifecycleAndBuildRules(t *testing.T) {
 	// buildRules error paths
 	badProf := config.DefaultProfileConfig()
 	badProf.Module.PeerIDBlacklist.BannedPeerID = []string{`{"method":"REGEX","content":"["}`}
-	if _, _, err := buildRules(badProf, nil, btn.NewClient(btn.Config{})); err == nil {
+	if _, _, err := buildRules(badProf, nil, btn.NewClient(btn.Config{}), nil); err == nil {
 		t.Fatal("expected PeerID regex error")
 	}
 
 	badProf2 := config.DefaultProfileConfig()
 	badProf2.Module.ClientNameBlacklist.BannedClientName = []string{`{"method":"REGEX","content":"["}`}
-	if _, _, err := buildRules(badProf2, nil, btn.NewClient(btn.Config{})); err == nil {
+	if _, _, err := buildRules(badProf2, nil, btn.NewClient(btn.Config{}), nil); err == nil {
 		t.Fatal("expected ClientName regex error")
 	}
 
 	badProf3 := config.DefaultProfileConfig()
 	badProf3.Module.ExpressionRule.Enabled = true
 	badProf3.Module.ExpressionRule.Scripts = []config.ExpressionScript{{Name: "bad", Enabled: true, Source: "1 +"}}
-	if _, _, err := buildRules(badProf3, nil, btn.NewClient(btn.Config{})); err == nil {
+	if _, _, err := buildRules(badProf3, nil, btn.NewClient(btn.Config{}), nil); err == nil {
 		t.Fatal("expected ExpressionRule compile error")
 	}
 
@@ -169,8 +170,115 @@ func TestBuildRulesWithPTREnabled(t *testing.T) {
 	prof := config.DefaultProfileConfig()
 	prof.Module.PTRBlacklist.Enabled = true
 	prof.Module.PTRBlacklist.PTRRules = []string{`{"method":"ENDS_WITH","content":".bad.example.com"}`}
-	mods, sub, err := buildRules(prof, nil, btn.NewClient(btn.Config{}))
+	mods, sub, err := buildRules(prof, nil, btn.NewClient(btn.Config{}), nil)
 	if err != nil || sub == nil || len(mods) < 11 {
 		t.Fatalf("expected >=11 rules with PTR enabled, got len=%d err=%v", len(mods), err)
 	}
+}
+
+func TestRunReloadAndHooks(t *testing.T) {
+	// Reserve a free port briefly
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+
+	mockSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/rules.txt":
+			_, _ = w.Write([]byte("198.51.100.0/24\n"))
+		case "/push":
+			w.WriteHeader(http.StatusOK)
+		case "/btn/config":
+			_ = json.NewEncoder(w).Encode(map[string]any{"ability": map[string]any{}})
+		case "/transmission/rpc":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"result": "success",
+				"arguments": map[string]any{
+					"torrents": []map[string]any{
+						{
+							"id": 1, "hashString": "h1", "name": "iso", "totalSize": 1000, "percentDone": 1.0,
+							"peers": []map[string]any{
+								{"address": "203.0.113.10", "port": 51413, "clientName": "Xunlei 0.0.1.9", "progress": 0.1},
+							},
+						},
+					},
+				},
+			})
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	defer mockSrv.Close()
+
+	dir := t.TempDir()
+	cfg := config.DefaultMainConfig()
+	cfg.Server.HTTP = port
+	cfg.Server.Address = "127.0.0.1"
+	cfg.Server.Token = "reload-tok"
+	cfg.BTN.Enabled = true
+	cfg.BTN.ConfigURL = mockSrv.URL + "/btn/config"
+	cfg.Clients = map[string]config.DownloaderSettings{
+		"tr1": {ID: "tr1", Name: "TR", Type: "transmission", Endpoint: mockSrv.URL + "/transmission/rpc"},
+	}
+	_ = config.SaveYAML(filepath.Join(dir, "config", "config.yml"), cfg)
+
+	prof := config.DefaultProfileConfig()
+	prof.CheckIntervalMillis = 30
+	prof.Module.IPBlackRuleList.Enabled = true
+	prof.Module.IPBlackRuleList.Rules = config.IPRuleSubscriptionList{
+		{ID: "sub1", Enabled: true, Name: "TestSub", URL: mockSrv.URL + "/rules.txt"},
+	}
+	prof.Module.AutoRangeBan.Enabled = true
+	_ = config.SaveYAML(filepath.Join(dir, "config", "profile.yml"), prof)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, dir, "", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	}()
+
+	// Poll /api/general/reload until server is up
+	baseURL := "http://" + net.JoinHostPort("127.0.0.1", json.Number(string(rune(0))).String())
+	_ = baseURL
+	reqURL := "http://127.0.0.1:" + itoa(port) + "/api/general/reload"
+	var reloaded bool
+	for i := 0; i < 40; i++ {
+		req, _ := http.NewRequest(http.MethodPost, reqURL, nil)
+		req.Header.Set("Authorization", "Bearer reload-tok")
+		resp, err := http.DefaultClient.Do(req)
+		if err == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				reloaded = true
+				break
+			}
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if !reloaded {
+		t.Fatal("failed to trigger /api/general/reload")
+	}
+	time.Sleep(80 * time.Millisecond)
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("run() returned error: %v", err)
+	}
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var b [20]byte
+	i := len(b)
+	for n > 0 {
+		i--
+		b[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(b[i:])
 }

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -84,9 +85,7 @@ func run(ctx context.Context, dataDir, webUIDir string, logger *slog.Logger) err
 		filepath.Join(dataDir, "geoip", "GeoLite2-City.mmdb"),
 		filepath.Join(dataDir, "geoip", "GeoLite2-ASN.mmdb"),
 	)
-	if geoCN, err := ipdb.OpenGeoCN(filepath.Join(dataDir, "geoip", "GeoCN.mmdb")); err == nil && geoCN != nil {
-		defer geoCN.Close()
-	}
+	_ = ipdbMgr.LoadGeoCN(filepath.Join(dataDir, "geoip", "GeoCN.mmdb"))
 
 	btnClient := btn.NewClient(mainCfg.BTN)
 	pushDisp := push.NewDispatcher(mainCfg.Push)
@@ -97,7 +96,7 @@ func run(ctx context.Context, dataDir, webUIDir string, logger *slog.Logger) err
 	defer dlManager.Close()
 	dlManager.RegisterFactory("qbittorrent", qbittorrent.New)
 	dlManager.RegisterFactory("qbittorrentee", qbittorrent.New)
-	blocklistURL := mainCfg.Server.Prefix + "/blocklist/p2p-plain-format"
+	blocklistURL := strings.TrimRight(mainCfg.Server.Prefix, "/") + "/blocklist/p2p-plain-format"
 	dlManager.RegisterFactory("transmission", func(cfg config.DownloaderSettings) (downloader.Downloader, error) {
 		return transmission.New(cfg, blocklistURL)
 	})
@@ -119,7 +118,7 @@ func run(ctx context.Context, dataDir, webUIDir string, logger *slog.Logger) err
 		return prefixes
 	}
 
-	rules, ipSubRule, err := buildRules(profileCfg, activePrefixes, btnClient)
+	rules, ipSubRule, err := buildRules(profileCfg, activePrefixes, btnClient, ipdbMgr)
 	if err != nil {
 		return fmt.Errorf("build rule modules: %w", err)
 	}
@@ -200,6 +199,19 @@ func run(ctx context.Context, dataDir, webUIDir string, logger *slog.Logger) err
 					_, _ = btnClient.CheckReconfigure(ctx)
 					_ = btnClient.SyncConfigAndRules(ctx)
 					_ = btnClient.SendHeartbeat(ctx)
+					if swarm, err := store.ListTrackedSwarm(ctx, 500); err == nil && len(swarm) > 0 {
+						payloads := make([]btn.SwarmPeerPayload, 0, len(swarm))
+						for _, e := range swarm {
+							payloads = append(payloads, btn.SwarmPeerPayload{
+								IP: e.IP, Port: e.Port, TorrentID: e.InfoHash, TorrentSize: e.TorrentSize,
+								Downloader: e.Downloader, DownloaderProg: e.DownloaderProgress,
+								PeerID: e.PeerID, ClientName: e.ClientName, PeerProgress: e.PeerProgress,
+								Uploaded: e.Uploaded, Downloaded: e.Downloaded, LastFlags: e.LastFlags,
+								FirstTimeSeen: e.FirstTimeSeen, LastTimeSeen: e.LastTimeSeen,
+							})
+						}
+						_ = btnClient.SubmitSwarm(ctx, payloads)
+					}
 				}
 			}
 		}()
@@ -218,8 +230,13 @@ func run(ctx context.Context, dataDir, webUIDir string, logger *slog.Logger) err
 		IPSubRule: ipSubRule,
 		Profile:   profileCfg,
 		OnReload: func() error {
-			if ipSubRule != nil && ipSubRule.Enabled() {
-				_, _ = ipSubRule.RefreshAll(ctx)
+			if newProf, err := config.LoadOrCreateProfile(dataDir); err == nil {
+				if newRules, newSub, rerr := buildRules(newProf, activePrefixes, btnClient, ipdbMgr); rerr == nil {
+					engine.ReloadProfile(newProf, newRules)
+					if newSub != nil && newSub.Enabled() {
+						_, _ = newSub.RefreshAll(ctx)
+					}
+				}
 			}
 			return nil
 		},
@@ -257,7 +274,7 @@ func run(ctx context.Context, dataDir, webUIDir string, logger *slog.Logger) err
 	}
 }
 
-func buildRules(profile *config.ProfileConfig, activePrefixes func() []netip.Prefix, btnClient *btn.Client) ([]rule.RuleModule, *rule.IPBlackRuleList, error) {
+func buildRules(profile *config.ProfileConfig, activePrefixes func() []netip.Prefix, btnClient *btn.Client, ipdbMgr *ipdb.Manager) ([]rule.RuleModule, *rule.IPBlackRuleList, error) {
 	globalDur := profile.GlobalBanDuration()
 	peerID, err := rule.NewPeerIDBlacklist(profile.Module.PeerIDBlacklist, globalDur)
 	if err != nil {
@@ -268,6 +285,8 @@ func buildRules(profile *config.ProfileConfig, activePrefixes func() []netip.Pre
 		return nil, nil, err
 	}
 	ipBlack := rule.NewIPBlackList(profile.Module.IPBlackList, globalDur)
+	ipBlack.SetIPDB(ipdbMgr)
+	peerNameSub := rule.NewPeerNameBlackRuleList(profile.Module.PeerNameBlackRuleList, globalDur)
 	ipSub := rule.NewIPBlackRuleList(profile.Module.IPBlackRuleList, globalDur)
 	pcb := rule.NewProgressCheatBlocker(profile.Module.ProgressCheatBlocker, globalDur)
 	multiDial := rule.NewMultiDialingBlocker(profile.Module.MultiDialingBlocker, globalDur)
@@ -291,6 +310,7 @@ func buildRules(profile *config.ProfileConfig, activePrefixes func() []netip.Pre
 		idleDos,
 		antiVampire,
 		exprRule,
+		peerNameSub,
 		btnRule,
 	}
 	if profile.Module.PTRBlacklist.Enabled {

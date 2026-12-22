@@ -238,6 +238,19 @@ func (s *Server) corsMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+func (s *Server) requireOOBEOrAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.RLock()
+		expected := s.cfg.Server.Token
+		s.mu.RUnlock()
+		if expected != "" && extractToken(r) != expected {
+			writeJSON(w, http.StatusForbidden, errResp("Operation failed, you are not logged in"))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func (s *Server) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.RLock()
@@ -426,7 +439,13 @@ func (s *Server) handleTestDownloader(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, okMsgResp("Connection OK", nil))
 		return
 	}
-	writeJSON(w, http.StatusBadRequest, errResp("Register downloader before testing"))
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	if err := s.dlManager.TestConfig(ctx, cfg); err != nil {
+		writeJSON(w, http.StatusOK, errResp(err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, okMsgResp("Connection OK", nil))
 }
 
 func (s *Server) handleListBans(w http.ResponseWriter, r *http.Request) {

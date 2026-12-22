@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/netip"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/PBH-BTN/peerbanhelper-go/internal/config"
 	"github.com/PBH-BTN/peerbanhelper-go/internal/domain"
+	"github.com/PBH-BTN/peerbanhelper-go/internal/ipdb"
 )
 
 // RuleModule evaluates a single peer on a torrent and returns a CheckResult.
@@ -203,7 +205,15 @@ type IPBlackList struct {
 	duration time.Duration
 	prefixes []netip.Prefix
 	ports    map[uint16]struct{}
+	asns     map[int64]struct{}
+	regions  map[string]struct{}
+	cities   map[string]struct{}
+	netTypes map[string]struct{}
+	ipdb     *ipdb.Manager
 }
+
+// SetIPDB attaches an IPDB manager for ASN/Region/City/NetType checks.
+func (m *IPBlackList) SetIPDB(mgr *ipdb.Manager) { m.ipdb = mgr }
 
 func NewIPBlackList(cfg config.IPBlackListConfig, fallback time.Duration) *IPBlackList {
 	var prefixes []netip.Prefix
@@ -220,11 +230,41 @@ func NewIPBlackList(cfg config.IPBlackListConfig, fallback time.Duration) *IPBla
 	for _, port := range cfg.Ports {
 		ports[port] = struct{}{}
 	}
+	asns := make(map[int64]struct{}, len(cfg.ASNs))
+	for _, raw := range cfg.ASNs {
+		if a, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64); err == nil && a > 0 {
+			asns[a] = struct{}{}
+		}
+	}
+	regions := make(map[string]struct{}, len(cfg.Regions))
+	for _, r := range cfg.Regions {
+		if r = strings.ToUpper(strings.TrimSpace(r)); r != "" {
+			regions[r] = struct{}{}
+		}
+	}
+	cities := make(map[string]struct{}, len(cfg.Cities))
+	for _, c := range cfg.Cities {
+		if c = strings.ToLower(strings.TrimSpace(c)); c != "" {
+			cities[c] = struct{}{}
+		}
+	}
+	netTypes := make(map[string]struct{}, len(cfg.NetType))
+	for nt, enabled := range cfg.NetType {
+		if enabled {
+			if nt = strings.ToLower(strings.TrimSpace(nt)); nt != "" {
+				netTypes[nt] = struct{}{}
+			}
+		}
+	}
 	return &IPBlackList{
 		enabled:  cfg.Enabled,
 		duration: config.ParseDurationOrDefault(cfg.BanDuration, fallback),
 		prefixes: prefixes,
 		ports:    ports,
+		asns:     asns,
+		regions:  regions,
+		cities:   cities,
+		netTypes: netTypes,
 	}
 }
 
@@ -251,6 +291,22 @@ func (m *IPBlackList) Check(_ context.Context, _ string, _ domain.Torrent, peer 
 				Action:      domain.ActionBan,
 				Duration:    m.duration,
 				Description: fmt.Sprintf("Peer IP %s matched CIDR %s", peer.Address, p),
+			}
+		}
+	}
+	if m.ipdb != nil && (len(m.asns) > 0 || len(m.regions) > 0 || len(m.cities) > 0 || len(m.netTypes) > 0) {
+		if info := m.ipdb.Lookup(peer.Address); info != nil {
+			if _, hit := m.asns[int64(info.ASN)]; info.ASN != 0 && hit {
+				return domain.CheckResult{ModuleName: m.Name(), RuleName: fmt.Sprintf("asn:%d", info.ASN), Action: domain.ActionBan, Duration: m.duration, Description: fmt.Sprintf("Peer ASN %d is blacklisted", info.ASN)}
+			}
+			if _, hit := m.regions[strings.ToUpper(info.CountryISO)]; info.CountryISO != "" && hit {
+				return domain.CheckResult{ModuleName: m.Name(), RuleName: "region:" + info.CountryISO, Action: domain.ActionBan, Duration: m.duration, Description: fmt.Sprintf("Peer region %s is blacklisted", info.CountryISO)}
+			}
+			if _, hit := m.cities[strings.ToLower(info.City)]; info.City != "" && hit {
+				return domain.CheckResult{ModuleName: m.Name(), RuleName: "city:" + info.City, Action: domain.ActionBan, Duration: m.duration, Description: fmt.Sprintf("Peer city %s is blacklisted", info.City)}
+			}
+			if _, hit := m.netTypes[strings.ToLower(info.NetType)]; info.NetType != "" && hit {
+				return domain.CheckResult{ModuleName: m.Name(), RuleName: "net-type:" + info.NetType, Action: domain.ActionBan, Duration: m.duration, Description: fmt.Sprintf("Peer net-type %s is blacklisted", info.NetType)}
 			}
 		}
 	}

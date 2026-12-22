@@ -173,7 +173,11 @@ type ModuleConfig struct {
 	IdleConnectionDosProtection IdleConnectionDosProtectionConfig `yaml:"idle-connection-dos-protection" json:"idleConnectionDosProtection"`
 	AntiVampire                 AntiVampireConfig                 `yaml:"anti-vampire" json:"antiVampire"`
 	PTRBlacklist                PTRBlacklistConfig                `yaml:"ptr-blacklist" json:"ptrBlacklist"`
-	ExpressionRule              ExpressionRuleConfig              `yaml:"expression-rule" json:"expressionRule"`
+	ExpressionRule              ExpressionRuleConfig              `yaml:"expression-engine" json:"expressionRule"`
+	PeerNameBlackRuleList       PeerNameBlackRuleListConfig       `yaml:"peer-name-black-rule-list" json:"peerNameBlackRuleList"`
+	BTN                         BTNModuleConfig                   `yaml:"btn" json:"btn"`
+	ActiveMonitoring            ActiveMonitoringConfig            `yaml:"active-monitoring" json:"activeMonitoring"`
+	PeerAnalyseService          PeerAnalyseServiceConfig          `yaml:"peer-analyse-service" json:"peerAnalyseService"`
 }
 
 type PeerIDBlacklistConfig struct {
@@ -193,6 +197,42 @@ type IPBlackListConfig struct {
 	BanDuration string   `yaml:"ban-duration" json:"banDuration"`
 	IPs         []string `yaml:"ips" json:"ips"`
 	Ports       []uint16 `yaml:"ports" json:"ports"`
+	ASNs        []string        `yaml:"asns" json:"asns"`
+	Regions     []string        `yaml:"regions" json:"regions"`
+	Cities      []string        `yaml:"cities" json:"cities"`
+	NetType     map[string]bool `yaml:"net-type" json:"netType"`
+}
+
+type PeerNameBlackRuleListConfig struct {
+	Enabled       bool                   `yaml:"enabled" json:"enabled"`
+	BanDuration   string                 `yaml:"ban-duration" json:"banDuration"`
+	CheckInterval int64                  `yaml:"check-interval" json:"checkInterval"`
+	Rules         IPRuleSubscriptionList `yaml:"rules" json:"rules"`
+}
+
+type BTNModuleConfig struct {
+	Enabled     bool   `yaml:"enabled" json:"enabled"`
+	BanDuration string `yaml:"ban-duration" json:"banDuration"`
+}
+
+type ActiveMonitoringConfig struct {
+	Enabled                  bool  `yaml:"enabled" json:"enabled"`
+	DataRetentionTimeMillis  int64 `yaml:"data-retention-time" json:"dataRetentionTime"`
+	DataCleanupIntervalMillis int64 `yaml:"data-cleanup-interval" json:"dataCleanupInterval"`
+}
+
+type PeerAnalyseServiceConfig struct {
+	SessionAnalyse PeerAnalyseSubConfig `yaml:"session-analyse" json:"sessionAnalyse"`
+	SwarmTracking  PeerAnalyseSubConfig `yaml:"swarm-tracking" json:"swarmTracking"`
+	PeerRecording  PeerAnalyseSubConfig `yaml:"peer-recording" json:"peerRecording"`
+}
+
+type PeerAnalyseSubConfig struct {
+	Enabled               bool  `yaml:"enabled" json:"enabled"`
+	DataFlushInterval     int64 `yaml:"data-flush-interval" json:"dataFlushInterval"`
+	CleanupInterval       int64 `yaml:"cleanup-interval" json:"cleanupInterval"`
+	DataRetentionTime     int64 `yaml:"data-retention-time" json:"dataRetentionTime"`
+	DataCleanupInterval   int64 `yaml:"data-cleanup-interval" json:"dataCleanupInterval"`
 }
 
 type IPBlackRuleListConfig struct {
@@ -251,8 +291,11 @@ type ProgressCheatBlockerConfig struct {
 	MaxWaitDurationMillis   int64   `yaml:"max-wait-duration" json:"maxWaitDuration"`
 	FastPCBTestPercentage   float64 `yaml:"fast-pcb-test-percentage" json:"fastPcbTestPercentage"`
 	IPV4PrefixLength        int     `yaml:"ipv4-prefix-length" json:"ipv4PrefixLength"`
-	IPV6PrefixLength        int     `yaml:"ipv6-prefix-length" json:"ipv6PrefixLength"`
-	BanDelayWindowMillis    int64   `yaml:"ban-delay-window" json:"banDelayWindow"`
+	IPV6PrefixLength         int     `yaml:"ipv6-prefix-length" json:"ipv6PrefixLength"`
+	BanDelayWindowMillis     int64   `yaml:"ban-delay-window" json:"banDelayWindow"`
+	EnablePersist            bool    `yaml:"enable-persist" json:"enablePersist"`
+	PersistDurationMillis    int64   `yaml:"persist-duration" json:"persistDuration"`
+	FastPCBTestBlockDuration int64   `yaml:"fast-pcb-test-block-duration" json:"fastPcbTestBlockDuration"`
 }
 
 type MultiDialingBlockerConfig struct {
@@ -261,7 +304,11 @@ type MultiDialingBlockerConfig struct {
 	SubnetMaskLength   int    `yaml:"subnet-mask-length" json:"subnetMaskLength"`
 	SubnetMaskV6Length int    `yaml:"subnet-mask-v6-length" json:"subnetMaskV6Length"`
 	TolerateNumIPs     int    `yaml:"tolerate-num-ips" json:"tolerateNumIps"`
+	TolerateNumIPv4    int    `yaml:"tolerate-num-ipv4" json:"tolerateNumIpv4"`
+	TolerateNumIPv6    int    `yaml:"tolerate-num-ipv6" json:"tolerateNumIpv6"`
 	CacheLifespanSec   int    `yaml:"cache-lifespan" json:"cacheLifespan"`
+	KeepHunting        bool   `yaml:"keep-hunting" json:"keepHunting"`
+	KeepHuntingTimeSec int64  `yaml:"keep-hunting-time" json:"keepHuntingTime"`
 }
 
 type AutoRangeBanConfig struct {
@@ -398,7 +445,7 @@ func DefaultProfileConfig() *ProfileConfig {
 			IPBlackRuleList: IPBlackRuleListConfig{
 				Enabled:       true,
 				BanDuration:   "default",
-				CheckInterval: 86400000,
+				CheckInterval: 14400000,
 			},
 			ProgressCheatBlocker: ProgressCheatBlockerConfig{
 				Enabled:                 true,
@@ -410,21 +457,25 @@ func DefaultProfileConfig() *ProfileConfig {
 				ExcessiveThreshold:      1.5,
 				FastPCBTestPercentage:   0.1,
 				IPV4PrefixLength:        32,
-				IPV6PrefixLength:        64,
+				IPV6PrefixLength:        56,
 			},
 			MultiDialingBlocker: MultiDialingBlockerConfig{
 				Enabled:            true,
 				BanDuration:        "default",
 				SubnetMaskLength:   24,
-				SubnetMaskV6Length: 64,
+				SubnetMaskV6Length: 56,
 				TolerateNumIPs:     3,
+				TolerateNumIPv4:    2,
+				TolerateNumIPv6:    5,
 				CacheLifespanSec:   86400,
+				KeepHunting:        false,
+				KeepHuntingTimeSec: 2592000,
 			},
 			AutoRangeBan: AutoRangeBanConfig{
 				Enabled:     true,
 				BanDuration: "default",
-				IPV4Prefix:  24,
-				IPV6Prefix:  64,
+				IPV4Prefix:  30,
+				IPV6Prefix:  48,
 				Threshold:   3,
 			},
 			IdleConnectionDosProtection: IdleConnectionDosProtectionConfig{

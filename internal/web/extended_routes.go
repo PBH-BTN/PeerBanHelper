@@ -84,12 +84,12 @@ func (s *Server) registerExtendedRoutes() {
 
 	// 9. PBHMetricsController
 	s.mux.Handle("GET /api/statistic/analysis/date", s.requireAuth(http.HandlerFunc(s.handleBanTrends)))
-	s.mux.Handle("GET /api/statistic/analysis/field", s.requireAuth(http.HandlerFunc(s.handleChartClientAnalyse)))
+	s.mux.Handle("GET /api/statistic/analysis/field", s.requireAuth(http.HandlerFunc(s.handleAnalysisField)))
 
 	// 10. PBHOOBEController
-	s.mux.HandleFunc("POST /api/oobe/scanDownloader", s.handleScanDownloaders)
-	s.mux.HandleFunc("POST /api/oobe/testDownloader", s.handleTestDownloader)
-	s.mux.HandleFunc("POST /api/oobe/testDatabaseConfig", s.handleOOBETestDB)
+	s.mux.Handle("POST /api/oobe/scanDownloader", s.requireOOBEOrAuth(http.HandlerFunc(s.handleScanDownloaders)))
+	s.mux.Handle("POST /api/oobe/testDownloader", s.requireOOBEOrAuth(http.HandlerFunc(s.handleTestDownloader)))
+	s.mux.Handle("POST /api/oobe/testDatabaseConfig", s.requireOOBEOrAuth(http.HandlerFunc(s.handleOOBETestDB)))
 
 	// 11. PBHPeerController
 	s.mux.Handle("GET /api/peer/info/{ip}", s.requireAuth(http.HandlerFunc(s.handlePeerInfo)))
@@ -146,6 +146,7 @@ func (s *Server) registerExtendedRoutes() {
 	s.mux.HandleFunc("GET /api/egg", s.handleEasterEgg)
 	s.mux.Handle("GET /api/plugins", s.requireAuth(http.HandlerFunc(s.handlePluginsList)))
 	s.mux.Handle("POST /api/plugins/operate", s.requireAuth(http.HandlerFunc(s.handlePluginsOperate)))
+	s.mux.Handle("GET /api/plugins/{id}/routes/{name}", s.requireAuth(http.HandlerFunc(s.handlePluginRoute)))
 }
 
 // --- 1. BlockListController ---
@@ -213,7 +214,7 @@ func (s *Server) handleDeleteAlert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.store != nil {
-		_ = s.store.DismissAlert(r.Context(), id)
+		_ = s.store.DeleteAlert(r.Context(), id)
 	}
 	writeJSON(w, http.StatusOK, okMsgResp("Alert deleted", nil))
 }
@@ -310,9 +311,11 @@ func (s *Server) handleChartClientAnalyse(w http.ResponseWriter, r *http.Request
 
 func (s *Server) handleChartGeoIP(w http.ResponseWriter, r *http.Request) {
 	countryCounts := map[string]int{}
+	provinceCounts := map[string]int{}
 	cityCounts := map[string]int{}
 	asCounts := map[string]int{}
 	ispCounts := map[string]int{}
+	netCounts := map[string]int{}
 	if s.store != nil && s.opt.IPDB != nil {
 		ips, _ := s.store.ListDistinctPeerIPs(r.Context(), 500)
 		for _, rawIP := range ips {
@@ -324,12 +327,22 @@ func (s *Server) handleChartGeoIP(w http.ResponseWriter, r *http.Request) {
 				if info.Country != "" {
 					countryCounts[info.Country]++
 				}
+				if info.Province != "" {
+					provinceCounts[info.Province]++
+				}
 				if info.City != "" {
 					cityCounts[info.City]++
 				}
 				if info.ASOrg != "" {
 					asCounts[info.ASOrg]++
+				}
+				if info.ISP != "" {
+					ispCounts[info.ISP]++
+				} else if info.ASOrg != "" {
 					ispCounts[info.ASOrg]++
+				}
+				if info.NetType != "" {
+					netCounts[info.NetType]++
 				}
 			}
 		}
@@ -345,9 +358,9 @@ func (s *Server) handleChartGeoIP(w http.ResponseWriter, r *http.Request) {
 		"isp":      toSlice(ispCounts),
 		"as":       toSlice(asCounts),
 		"country":  toSlice(countryCounts),
-		"province": []any{},
+		"province": toSlice(provinceCounts),
 		"city":     toSlice(cityCounts),
-		"net":      []any{},
+		"net":      toSlice(netCounts),
 	}))
 }
 
@@ -1180,6 +1193,9 @@ func (s *Server) handleSubUpsert(w http.ResponseWriter, r *http.Request) {
 		if !updated {
 			s.opt.Profile.Module.IPBlackRuleList.Rules = append(s.opt.Profile.Module.IPBlackRuleList.Rules, item)
 		}
+		if s.opt.IPSubRule != nil {
+			s.opt.IPSubRule.SetRules(s.opt.Profile.Module.IPBlackRuleList.Rules)
+		}
 	}
 	if s.store != nil {
 		_ = s.store.UpsertRuleSubInfo(r.Context(), storage.RuleSubInfo{
@@ -1202,6 +1218,9 @@ func (s *Server) handleSubToggle(w http.ResponseWriter, r *http.Request) {
 		for i, cur := range s.opt.Profile.Module.IPBlackRuleList.Rules {
 			if cur.ID == id {
 				s.opt.Profile.Module.IPBlackRuleList.Rules[i].Enabled = body.Enabled
+				if s.opt.IPSubRule != nil {
+					s.opt.IPSubRule.SetRules(s.opt.Profile.Module.IPBlackRuleList.Rules)
+				}
 				writeJSON(w, http.StatusOK, okResp(s.opt.Profile.Module.IPBlackRuleList.Rules[i]))
 				return
 			}
@@ -1217,6 +1236,9 @@ func (s *Server) handleSubDelete(w http.ResponseWriter, r *http.Request) {
 		for i, cur := range rules {
 			if cur.ID == id {
 				s.opt.Profile.Module.IPBlackRuleList.Rules = append(rules[:i], rules[i+1:]...)
+				if s.opt.IPSubRule != nil {
+					s.opt.IPSubRule.SetRules(s.opt.Profile.Module.IPBlackRuleList.Rules)
+				}
 				writeJSON(w, http.StatusOK, okMsgResp("Rule deleted", nil))
 				return
 			}
@@ -1296,3 +1318,21 @@ func (s *Server) handlePluginsOperate(w http.ResponseWriter, _ *http.Request) {
 
 // keep netip referenced if needed by future helpers
 var _ = netip.Addr{}
+
+func (s *Server) handleAnalysisField(w http.ResponseWriter, r *http.Request) {
+	if s.store == nil {
+		writeJSON(w, http.StatusOK, okResp([]any{}))
+		return
+	}
+	field := strings.TrimSpace(r.URL.Query().Get("field"))
+	rows, err := s.store.AnalyseBanHistoryByField(r.Context(), field, 20)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errResp(err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, okResp(rows))
+}
+
+func (s *Server) handlePluginRoute(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusNotFound, errResp("plugin route not found: "+r.PathValue("id")+"/"+r.PathValue("name")))
+}

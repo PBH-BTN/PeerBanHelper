@@ -168,7 +168,11 @@ func (c *Client) ListPeers(ctx context.Context, torrent domain.Torrent) ([]domai
 func (c *Client) SetBanList(ctx context.Context, full []netip.Prefix, _, _ []domain.BanMetadata) error {
 	ips := make([]string, 0, len(full))
 	for _, p := range full {
-		ips = append(ips, p.Addr().String())
+		if p.IsSingleIP() {
+			ips = append(ips, p.Addr().String())
+		} else {
+			ips = append(ips, p.String())
+		}
 	}
 	_, err := c.call(ctx, "aria2.setBtPeerBlocklist", []any{ips})
 	return err

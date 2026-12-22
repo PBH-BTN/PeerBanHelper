@@ -108,6 +108,7 @@ func (b *BanList) Len() int {
 
 // Engine coordinates BanWave scheduling, DigestionSession execution, and ban synchronization.
 type Engine struct {
+	mu          sync.RWMutex
 	logger      *slog.Logger
 	dlManager   *downloader.Manager
 	store       *storage.Store
@@ -455,6 +456,13 @@ func (e *Engine) ManualBan(ctx context.Context, rawAddr, reason string, duration
 	}
 	e.banList.Add(prefix, meta)
 	e.sessionBans.Add(1)
+	if e.store != nil {
+		_ = e.store.RecordBanHistory(ctx, meta)
+		if e.persistBans {
+			snap, _ := e.banList.Snapshot()
+			_ = e.store.SaveBanList(ctx, snap)
+		}
+	}
 	return e.SyncAll(ctx, []domain.BanMetadata{meta}, nil)
 }
 
@@ -530,4 +538,28 @@ func parsePrefixOrAddr(s string) (netip.Prefix, error) {
 	}
 	a = a.Unmap()
 	return netip.PrefixFrom(a, a.BitLen()), nil
+}
+
+// ReloadProfile hot-swaps the active ProfileConfig, ignore prefixes, and rule modules.
+func (e *Engine) ReloadProfile(profile *config.ProfileConfig, rules []rule.RuleModule) {
+	var ignores []netip.Prefix
+	if profile != nil {
+		for _, raw := range profile.IgnorePeersFromAddresses {
+			if pr, err := netip.ParsePrefix(strings.TrimSpace(raw)); err == nil {
+				ignores = append(ignores, pr.Masked())
+			} else if a, err := netip.ParseAddr(strings.TrimSpace(raw)); err == nil {
+				a = a.Unmap()
+				ignores = append(ignores, netip.PrefixFrom(a, a.BitLen()))
+			}
+		}
+	}
+	e.mu.Lock()
+	if profile != nil {
+		e.profile = profile
+		e.ignoreCIDRs = ignores
+	}
+	if rules != nil {
+		e.rules = rules
+	}
+	e.mu.Unlock()
 }

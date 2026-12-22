@@ -130,3 +130,31 @@ func TestEnginePauseHooksObserverAndWhitelistReload(t *testing.T) {
 		t.Fatal("expected non-whitelisted IP to remain banned")
 	}
 }
+
+func TestEngineReloadProfileAndManualBanHistory(t *testing.T) {
+	ctx := context.Background()
+	st, err := storage.OpenSQLite(filepath.Join(t.TempDir(), "reload.db"))
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer st.Close()
+	_ = st.EnsureMonitoringSchema(ctx)
+
+	prof := config.DefaultProfileConfig()
+	eng := NewEngine(slog.Default(), downloader.NewManager(), st, prof, nil, true, nil)
+
+	if err := eng.ManualBan(ctx, "203.0.113.88", "manual test", time.Hour); err != nil {
+		t.Fatalf("ManualBan: %v", err)
+	}
+	logs, total, err := st.QueryBanLogsByIP(ctx, "203.0.113.88", 10, 0)
+	if err != nil || total != 1 || len(logs) != 1 {
+		t.Fatalf("expected persisted manual ban log, got total=%d err=%v", total, err)
+	}
+
+	newProf := config.DefaultProfileConfig()
+	newProf.IgnorePeersFromAddresses = []string{"198.51.100.0/24", "203.0.113.1"}
+	eng.ReloadProfile(newProf, []rule.RuleModule{&observerRule{}})
+	if !eng.isIgnored(netip.MustParseAddr("198.51.100.42")) || !eng.isIgnored(netip.MustParseAddr("203.0.113.1")) {
+		t.Fatal("expected ReloadProfile to update ignoreCIDRs")
+	}
+}

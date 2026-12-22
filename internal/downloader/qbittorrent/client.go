@@ -226,7 +226,14 @@ func (c *Client) ListPeers(ctx context.Context, torrent domain.Torrent) ([]domai
 
 func (c *Client) SetBanList(ctx context.Context, full []netip.Prefix, added, removed []domain.BanMetadata) error {
 	// Incremental ban optimization when only additions occurred and increment-ban is enabled.
-	if c.cfg.IncrementBan && len(removed) == 0 && len(added) > 0 {
+	hasSubnet := false
+	for _, pr := range full {
+		if !pr.IsSingleIP() {
+			hasSubnet = true
+			break
+		}
+	}
+	if c.cfg.IncrementBan && !hasSubnet && len(removed) == 0 && len(added) > 0 {
 		peers := make([]string, 0, len(added))
 		for _, meta := range added {
 			if meta.Peer.EffectiveIP() == "" {

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -41,6 +42,7 @@ type ipSubSnapshot struct {
 // IPBlackRuleList checks peer IPs against remote subscribed IP/CIDR/P2P-range lists
 // with lock-free atomic snapshot hot-reloading.
 type IPBlackRuleList struct {
+	mu         sync.RWMutex
 	cfg        config.IPBlackRuleListConfig
 	duration   time.Duration
 	httpClient *http.Client
@@ -60,7 +62,18 @@ func NewIPBlackRuleList(cfg config.IPBlackRuleListConfig, fallback time.Duration
 }
 
 func (m *IPBlackRuleList) Name() string  { return "IPBlackRuleList" }
-func (m *IPBlackRuleList) Enabled() bool { return m.cfg.Enabled }
+func (m *IPBlackRuleList) Enabled() bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.cfg.Enabled
+}
+
+// SetRules updates the live rule subscription list (e.g. after WebAPI edits).
+func (m *IPBlackRuleList) SetRules(rules config.IPRuleSubscriptionList) {
+	m.mu.Lock()
+	m.cfg.Rules = append(config.IPRuleSubscriptionList(nil), rules...)
+	m.mu.Unlock()
+}
 
 // RefreshAll fetches all enabled subscription URLs and atomically swaps the active ruleset.
 // If an individual subscription fails, its previous entries are preserved.
@@ -72,7 +85,10 @@ func (m *IPBlackRuleList) RefreshAll(ctx context.Context) (totalEntries int, err
 	}
 
 	next := &ipSubSnapshot{}
-	for _, sub := range m.cfg.Rules {
+	m.mu.RLock()
+	rulesCopy := append(config.IPRuleSubscriptionList(nil), m.cfg.Rules...)
+	m.mu.RUnlock()
+	for _, sub := range rulesCopy {
 		if !sub.Enabled || strings.TrimSpace(sub.URL) == "" {
 			continue
 		}

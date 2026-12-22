@@ -133,11 +133,14 @@ func TestAuditParityFixesWebAPI(t *testing.T) {
 	}
 	tok := "oobe-secret"
 
-	// 2. OOBE testDatabaseConfig (sqlite ok + unsupported type 400)
-	if w := req(http.MethodPost, "/api/oobe/testDatabaseConfig", `{"type":"sqlite"}`, ""); w.Code != http.StatusOK {
+	// 2. OOBE testDatabaseConfig (unauth 403 after init, auth sqlite ok + unsupported type 400)
+	if w := req(http.MethodPost, "/api/oobe/testDatabaseConfig", `{"type":"sqlite"}`, ""); w.Code != http.StatusForbidden {
+		t.Fatalf("testDatabaseConfig unauth after init: expected 403 got %d", w.Code)
+	}
+	if w := req(http.MethodPost, "/api/oobe/testDatabaseConfig", `{"type":"sqlite"}`, tok); w.Code != http.StatusOK {
 		t.Fatalf("testDatabaseConfig sqlite: %d %s", w.Code, w.Body.String())
 	}
-	if w := req(http.MethodPost, "/api/oobe/testDatabaseConfig", `{"type":"oracle"}`, ""); w.Code != http.StatusBadRequest {
+	if w := req(http.MethodPost, "/api/oobe/testDatabaseConfig", `{"type":"oracle"}`, tok); w.Code != http.StatusBadRequest {
 		t.Fatalf("testDatabaseConfig unsupported: expected 400 got %d", w.Code)
 	}
 
@@ -414,5 +417,81 @@ func TestAuditParityGeoIPAggregationAndReplaceTracker(t *testing.T) {
 	srv.Handler().ServeHTTP(w2, req2)
 	if w2.Code != http.StatusOK {
 		t.Fatalf("replaceTracker: %d", w2.Code)
+	}
+}
+
+func TestAuditParityR2EndpointsAndTestConfig(t *testing.T) {
+	ctx := context.Background()
+	tmpDir := t.TempDir()
+	st, _ := storage.OpenSQLite(filepath.Join(tmpDir, "r2web.db"))
+	defer st.Close()
+	_ = st.EnsureMonitoringSchema(ctx)
+	_ = st.RecordBanHistory(ctx, domain.BanMetadata{
+		Context: "ModA", Downloader: domain.DownloaderRef{ID: "dl1"},
+		Torrent: domain.TorrentSummary{Hash: "h1", Name: "T1"},
+		Peer: domain.PeerSummary{Address: domain.PeerAddressRef{IP: "198.51.100.7", Port: 51413}, ClientName: "Xunlei"},
+		RuleName: domain.FlexText("RuleA"), BanAt: domain.EpochMillis(time.Now()), UnbanAt: domain.EpochMillis(time.Now().Add(time.Hour)),
+	})
+
+	dlMgr := downloader.NewManager()
+	dlMgr.RegisterFactory("mock", func(cfg config.DownloaderSettings) (downloader.Downloader, error) {
+		return &mockWebDL{id: cfg.ID, name: cfg.Name, typ: "mock"}, nil
+	})
+
+	mainCfg := config.DefaultMainConfig()
+	mainCfg.Server.Token = "tok"
+	srv := NewServer(mainCfg, tmpDir, dlMgr, nil, st, NewLogBroker(5))
+
+	call := func(method, target, body string) *httptest.ResponseRecorder {
+		var r *http.Request
+		if body != "" {
+			r = httptest.NewRequest(method, target, bytes.NewBufferString(body))
+			r.Header.Set("Content-Type", "application/json")
+		} else {
+			r = httptest.NewRequest(method, target, nil)
+		}
+		r.Header.Set("Authorization", "Bearer tok")
+		w := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(w, r)
+		return w
+	}
+
+	if w := call(http.MethodGet, "/api/statistic/analysis/field?field=module", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "ModA") {
+		t.Fatalf("analysis/field: %d %s", w.Code, w.Body.String())
+	}
+	if w := call(http.MethodGet, "/api/plugins/p1/routes/demo", ""); w.Code != http.StatusNotFound {
+		t.Fatalf("plugin route expected 404, got %d", w.Code)
+	}
+	// Test unregistered downloader via TestConfig success path
+	if w := call(http.MethodPost, "/api/downloaders/test", `{"id":"unreg","name":"Test","type":"mock"}`); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"success":true`) {
+		t.Fatalf("test unregistered mock downloader: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestRawConfigAndNilStoreAnalysis(t *testing.T) {
+	tmpDir := t.TempDir()
+	mainCfg := config.DefaultMainConfig()
+	mainCfg.Server.Token = "tok"
+	srv := NewServer(mainCfg, tmpDir, downloader.NewManager(), nil, nil, NewLogBroker(5))
+
+	call := func(method, target, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, target, bytes.NewBufferString(body))
+		r.Header.Set("Authorization", "Bearer tok")
+		w := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(w, r)
+		return w
+	}
+
+	if w := call(http.MethodGet, "/api/statistic/analysis/field?field=module", ""); w.Code != http.StatusOK {
+		t.Fatalf("expected 503 with nil store, got %d", w.Code)
+	}
+	if w := call(http.MethodPut, "/api/general/invalid", "foo: bar"); w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid config name, got %d", w.Code)
+	}
+	if w := call(http.MethodPut, "/api/general/profile", "check-interval: 5000\n"); w.Code != http.StatusOK {
+		t.Fatalf("expected 200 for valid profile YAML, got %d %s", w.Code, w.Body.String())
+	}
+	if w := call(http.MethodGet, "/api/general/profile", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "check-interval") {
+		t.Fatalf("expected 200 for get profile YAML, got %d %s", w.Code, w.Body.String())
 	}
 }

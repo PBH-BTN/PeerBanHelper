@@ -183,8 +183,8 @@ func (c *Client) ListPeers(ctx context.Context, torrent domain.Torrent) ([]domai
 func (c *Client) SetBanList(ctx context.Context, full []netip.Prefix, _, _ []domain.BanMetadata) error {
 	var sb strings.Builder
 	for _, p := range full {
-		addr := p.Addr().String()
-		fmt.Fprintf(&sb, "%s - %s , 000 , PeerBanHelper\n", addr, addr)
+		start, end := prefixBounds(p)
+		fmt.Fprintf(&sb, "%s - %s , 000 , PeerBanHelper\n", start, end)
 	}
 	encoded := base64.StdEncoding.EncodeToString([]byte(sb.String()))
 	_, err := c.postJSON(ctx, "/api/config/ipfilter/upload", map[string]any{
@@ -226,4 +226,31 @@ func (c *Client) postJSON(ctx context.Context, path string, payload map[string]a
 		return nil, fmt.Errorf("bitcomet POST %s: status %d", path, resp.StatusCode)
 	}
 	return raw, nil
+}
+
+func prefixBounds(p netip.Prefix) (string, string) {
+	p = p.Masked()
+	start := p.Addr()
+	if p.IsSingleIP() {
+		return start.String(), start.String()
+	}
+	if start.Is4() {
+		b := start.As4()
+		hostBits := 32 - p.Bits()
+		var mask uint32
+		if hostBits >= 32 {
+			mask = ^uint32(0)
+		} else {
+			mask = (uint32(1) << hostBits) - 1
+		}
+		v := (uint32(b[0])<<24 | uint32(b[1])<<16 | uint32(b[2])<<8 | uint32(b[3])) | mask
+		end := netip.AddrFrom4([4]byte{byte(v >> 24), byte(v >> 16), byte(v >> 8), byte(v)})
+		return start.String(), end.String()
+	}
+	b := start.As16()
+	bits := p.Bits()
+	for i := bits; i < 128; i++ {
+		b[i/8] |= 1 << (7 - uint(i%8))
+	}
+	return start.String(), netip.AddrFrom16(b).String()
 }

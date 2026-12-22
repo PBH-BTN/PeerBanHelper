@@ -185,6 +185,11 @@ func (s *Store) DismissAlert(ctx context.Context, id int64) error {
 	return err
 }
 
+func (s *Store) DeleteAlert(ctx context.Context, id int64) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM alert WHERE id = ?`, id)
+	return err
+}
+
 func (s *Store) DismissAllAlerts(ctx context.Context) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE alert SET read_at = ? WHERE read_at IS NULL`, time.Now().UnixMilli())
 	return err

@@ -49,3 +49,35 @@ func TestGeoCNLookupValidMMDB(t *testing.T) {
 		t.Fatalf("expected false for invalid addr")
 	}
 }
+
+func TestManagerLoadGeoCNAndLookup(t *testing.T) {
+	mgr := NewManager(t.TempDir())
+	if err := mgr.LoadGeoCN(""); err != nil {
+		t.Fatalf("empty LoadGeoCN: %v", err)
+	}
+	if err := mgr.LoadGeoCN("/nonexistent/geocn.mmdb"); err == nil {
+		t.Fatal("expected error for missing geocn")
+	}
+	entry := mmdbMap(
+		mmdbString("isp"), mmdbString("China Unicom"),
+		mmdbString("net"), mmdbString("宽带"),
+		mmdbString("province"), mmdbString("Beijing"),
+		mmdbString("city"), mmdbString("Beijing"),
+	)
+	p := filepath.Join(t.TempDir(), "GeoCN.mmdb")
+	if err := os.WriteFile(p, buildMinimalMMDB(entry), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.LoadGeoCN(p); err != nil {
+		t.Fatalf("LoadGeoCN: %v", err)
+	}
+	// Reload again to exercise closing previous reader
+	if err := mgr.LoadGeoCN(p); err != nil {
+		t.Fatalf("LoadGeoCN reload: %v", err)
+	}
+	geo := mgr.Lookup(netip.MustParseAddr("114.114.114.114"))
+	if geo.Province != "Beijing" || geo.ISP != "China Unicom" || geo.NetType != "宽带" {
+		t.Fatalf("unexpected Manager.Lookup with GeoCN: %+v", geo)
+	}
+	mgr.Close()
+}
