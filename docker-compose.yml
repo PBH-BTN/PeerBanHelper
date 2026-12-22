@@ -1,0 +1,9 @@
+services:
+  peerbanhelper-go:
+    build: .
+    image: peerbanhelper-go:latest
+    container_name: peerbanhelper-go
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./data:/app/data

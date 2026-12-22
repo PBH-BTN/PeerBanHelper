@@ -1,0 +1,251 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"github.com/PBH-BTN/peerbanhelper-go/internal/banpipeline"
+	"github.com/PBH-BTN/peerbanhelper-go/internal/btn"
+	"github.com/PBH-BTN/peerbanhelper-go/internal/config"
+	"github.com/PBH-BTN/peerbanhelper-go/internal/downloader"
+	"github.com/PBH-BTN/peerbanhelper-go/internal/downloader/aria2next"
+	"github.com/PBH-BTN/peerbanhelper-go/internal/downloader/biglybt"
+	"github.com/PBH-BTN/peerbanhelper-go/internal/downloader/bitcomet"
+	"github.com/PBH-BTN/peerbanhelper-go/internal/downloader/deluge"
+	"github.com/PBH-BTN/peerbanhelper-go/internal/downloader/qbittorrent"
+	"github.com/PBH-BTN/peerbanhelper-go/internal/downloader/transmission"
+	"github.com/PBH-BTN/peerbanhelper-go/internal/ipdb"
+	"github.com/PBH-BTN/peerbanhelper-go/internal/module/rule"
+	"github.com/PBH-BTN/peerbanhelper-go/internal/nat"
+	"github.com/PBH-BTN/peerbanhelper-go/internal/plus"
+	"github.com/PBH-BTN/peerbanhelper-go/internal/push"
+	"github.com/PBH-BTN/peerbanhelper-go/internal/storage"
+	"github.com/PBH-BTN/peerbanhelper-go/internal/web"
+)
+
+func main() {
+	dataDir := flag.String("data", "./data", "directory for config.yml, profile.yml, and sqlite database")
+	webUIDir := flag.String("webui", "", "optional external directory containing built webui/dist assets")
+	flag.Parse()
+
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	if err := run(ctx, *dataDir, *webUIDir, logger); err != nil {
+		logger.Error("peerbanhelper exited with error", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, dataDir, webUIDir string, logger *slog.Logger) error {
+	logBroker := web.NewLogBroker(300)
+
+	mainCfg, err := config.LoadOrCreateMain(dataDir)
+	if err != nil {
+		return fmt.Errorf("load config.yml: %w", err)
+	}
+	profileCfg, err := config.LoadOrCreateProfile(dataDir)
+	if err != nil {
+		return fmt.Errorf("load profile.yml: %w", err)
+	}
+
+	dbPath := storage.ResolveSQLitePath(dataDir, mainCfg.Database.Path)
+	store, err := storage.OpenSQLite(dbPath)
+	if err != nil {
+		return fmt.Errorf("open sqlite database: %w", err)
+	}
+	defer store.Close()
+
+	if err := store.EnsureMonitoringSchema(ctx); err != nil {
+		return fmt.Errorf("ensure monitoring schema: %w", err)
+	}
+
+	ipdbMgr := ipdb.NewManager(filepath.Join(dataDir, "geoip"))
+	defer ipdbMgr.Close()
+	_ = ipdbMgr.Load(
+		filepath.Join(dataDir, "geoip", "GeoLite2-City.mmdb"),
+		filepath.Join(dataDir, "geoip", "GeoLite2-ASN.mmdb"),
+	)
+
+	btnClient := btn.NewClient(mainCfg.BTN)
+	pushDisp := push.NewDispatcher(mainCfg.Push)
+	natMgr := nat.NewManager(mainCfg.AutoSTUN.Enabled)
+	plusMgr := plus.NewManager(mainCfg.PBHPlusKey)
+
+	dlManager := downloader.NewManager()
+	defer dlManager.Close()
+	dlManager.RegisterFactory("qbittorrent", qbittorrent.New)
+	dlManager.RegisterFactory("qbittorrentee", qbittorrent.New)
+	blocklistURL := mainCfg.Server.Prefix + "/blocklist/p2p-plain-format"
+	dlManager.RegisterFactory("transmission", func(cfg config.DownloaderSettings) (downloader.Downloader, error) {
+		return transmission.New(cfg, blocklistURL)
+	})
+	dlManager.RegisterFactory("deluge", deluge.New)
+	dlManager.RegisterFactory("biglybt", biglybt.New)
+	dlManager.RegisterFactory("bitcomet", bitcomet.New)
+	dlManager.RegisterFactory("aria2next", aria2next.New)
+
+	if err := dlManager.LoadFromConfig(mainCfg.EffectiveDownloaders()); err != nil {
+		return fmt.Errorf("load downloaders: %w", err)
+	}
+
+	var engineRef *banpipeline.Engine
+	activePrefixes := func() []netip.Prefix {
+		if engineRef == nil {
+			return nil
+		}
+		_, prefixes := engineRef.BanList().Snapshot()
+		return prefixes
+	}
+
+	rules, ipSubRule, err := buildRules(profileCfg, activePrefixes, btnClient)
+	if err != nil {
+		return fmt.Errorf("build rule modules: %w", err)
+	}
+
+	engine := banpipeline.NewEngine(
+		logger,
+		dlManager,
+		store,
+		profileCfg,
+		rules,
+		mainCfg.Persist.BanList,
+		func(level, msg string) {
+			logBroker.Publish(level, msg)
+			logger.Info(msg, "level", level)
+		},
+	)
+	engineRef = engine
+
+	if err := engine.LoadPersistedBans(ctx); err != nil {
+		logger.Warn("failed to load persisted bans", "err", err)
+	}
+
+	if ipSubRule != nil && ipSubRule.Enabled() && len(profileCfg.Module.IPBlackRuleList.Rules) > 0 {
+		go func() {
+			count, errs := ipSubRule.RefreshAll(ctx)
+			logger.Info("IP rule subscription initial refresh", "entries", count, "errors", len(errs))
+			interval := time.Duration(profileCfg.Module.IPBlackRuleList.CheckInterval) * time.Millisecond
+			if interval <= 0 {
+				interval = 24 * time.Hour
+			}
+			ticker := time.NewTicker(interval)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					c, e := ipSubRule.RefreshAll(ctx)
+					logger.Info("IP rule subscription refreshed", "entries", c, "errors", len(e))
+				}
+			}
+		}()
+	}
+
+	if mainCfg.BTN.Enabled {
+		go func() {
+			if err := btnClient.SyncConfigAndRules(ctx); err != nil {
+				logger.Warn("BTN initial sync failed", "err", err)
+			}
+			ticker := time.NewTicker(10 * time.Minute)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					_ = btnClient.SyncConfigAndRules(ctx)
+				}
+			}
+		}()
+	}
+
+	go engine.Run(ctx)
+
+	webServer := web.NewServer(mainCfg, dataDir, dlManager, engine, store, logBroker, web.OptionalServices{
+		BTN:      btnClient,
+		Push:     pushDisp,
+		NAT:      natMgr,
+		Plus:     plusMgr,
+		WebUIDir: webUIDir,
+	})
+	addr := fmt.Sprintf("%s:%d", mainCfg.Server.Address, mainCfg.Server.HTTP)
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return fmt.Errorf("listen %s: %w", addr, err)
+	}
+	httpSrv := &http.Server{
+		Handler:           webServer.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		logger.Info("PeerBanHelper-Go listening", "addr", ln.Addr().String())
+		if err := httpSrv.Serve(ln); err != nil && err != http.ErrServerClosed {
+			errCh <- err
+		}
+		close(errCh)
+	}()
+
+	select {
+	case <-ctx.Done():
+		logger.Info("Shutting down PeerBanHelper-Go...")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = httpSrv.Shutdown(shutdownCtx)
+		return nil
+	case err := <-errCh:
+		return err
+	}
+}
+
+func buildRules(profile *config.ProfileConfig, activePrefixes func() []netip.Prefix, btnClient *btn.Client) ([]rule.RuleModule, *rule.IPBlackRuleList, error) {
+	globalDur := profile.GlobalBanDuration()
+	peerID, err := rule.NewPeerIDBlacklist(profile.Module.PeerIDBlacklist, globalDur)
+	if err != nil {
+		return nil, nil, err
+	}
+	clientName, err := rule.NewClientNameBlacklist(profile.Module.ClientNameBlacklist, globalDur)
+	if err != nil {
+		return nil, nil, err
+	}
+	ipBlack := rule.NewIPBlackList(profile.Module.IPBlackList, globalDur)
+	ipSub := rule.NewIPBlackRuleList(profile.Module.IPBlackRuleList, globalDur)
+	pcb := rule.NewProgressCheatBlocker(profile.Module.ProgressCheatBlocker, globalDur)
+	multiDial := rule.NewMultiDialingBlocker(profile.Module.MultiDialingBlocker, globalDur)
+	autoRange := rule.NewAutoRangeBan(profile.Module.AutoRangeBan, globalDur, activePrefixes)
+	idleDos := rule.NewIdleConnectionDosProtection(profile.Module.IdleConnectionDosProtection, globalDur)
+	antiVampire := rule.NewAntiVampire(profile.Module.AntiVampire, globalDur)
+	exprRule, err := rule.NewExpressionRule(profile.Module.ExpressionRule, globalDur)
+	if err != nil {
+		return nil, nil, err
+	}
+	btnRule := btn.NewOnlineRule(btnClient, globalDur)
+
+	return []rule.RuleModule{
+		peerID,
+		clientName,
+		ipBlack,
+		ipSub,
+		pcb,
+		multiDial,
+		autoRange,
+		idleDos,
+		antiVampire,
+		exprRule,
+		btnRule,
+	}, ipSub, nil
+}

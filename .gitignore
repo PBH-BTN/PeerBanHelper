@@ -1,0 +1,15 @@
+# Compiled binaries
+bin/
+*.exe
+*.out
+
+# Runtime data & SQLite databases
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Coverage & temp files
+coverage.out
+*.cov
+.DS_Store

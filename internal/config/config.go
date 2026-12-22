@@ -1,0 +1,502 @@
+package config
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"path/filepath"
+	"sort"
+	"time"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/PBH-BTN/peerbanhelper-go/internal/btn"
+	"github.com/PBH-BTN/peerbanhelper-go/internal/push"
+)
+
+const (
+	CurrentConfigVersion  = 49
+	CurrentProfileVersion = 44
+)
+
+type AutoSTUNConfig struct {
+	Enabled    bool   `yaml:"enabled" json:"enabled"`
+	STUNServer string `yaml:"stun-server,omitempty" json:"stunServer,omitempty"`
+}
+
+type BasicAuthConfig struct {
+	User string `yaml:"user,omitempty" json:"user,omitempty"`
+	Pass string `yaml:"pass,omitempty" json:"pass,omitempty"`
+}
+
+// MainConfig mirrors PeerBanHelper's config/config.yml (including Java's `client:` map).
+type MainConfig struct {
+	ConfigVersion int                           `yaml:"config-version" json:"configVersion"`
+	Language      string                        `yaml:"language" json:"language"`
+	GUI           string                        `yaml:"gui" json:"gui"`
+	PBHPlusKey    []string                      `yaml:"pbh-plus-key" json:"pbhPlusKey"`
+	Server        ServerConfig                  `yaml:"server" json:"server"`
+	Logger        LoggerConfig                  `yaml:"logger" json:"logger"`
+	Persist       PersistConfig                 `yaml:"persist" json:"persist"`
+	Database      DatabaseConfig                `yaml:"database" json:"database"`
+	BTN           btn.Config                    `yaml:"btn" json:"btn"`
+	Push          []push.ChannelConfig          `yaml:"push" json:"push"`
+	AutoSTUN      AutoSTUNConfig                `yaml:"auto-stun" json:"autoStun"`
+	Clients       map[string]DownloaderSettings `yaml:"client,omitempty" json:"client,omitempty"`
+	Downloaders   []DownloaderSettings          `yaml:"downloaders,omitempty" json:"downloaders,omitempty"`
+}
+
+// EffectiveDownloaders merges Java PBH's `client:` map and optional `downloaders:` slice.
+func (c *MainConfig) EffectiveDownloaders() []DownloaderSettings {
+	seen := make(map[string]struct{})
+	var out []DownloaderSettings
+
+	if len(c.Clients) > 0 {
+		keys := make([]string, 0, len(c.Clients))
+		for k := range c.Clients {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, id := range keys {
+			dl := c.Clients[id]
+			if dl.ID == "" {
+				dl.ID = id
+			}
+			if dl.Name == "" {
+				dl.Name = dl.ID
+			}
+			dl.NormalizeBasicAuth()
+			seen[dl.ID] = struct{}{}
+			out = append(out, dl)
+		}
+	}
+	for _, dl := range c.Downloaders {
+		if dl.ID == "" {
+			dl.ID = dl.Name
+		}
+		if _, exists := seen[dl.ID]; exists {
+			continue
+		}
+		dl.NormalizeBasicAuth()
+		out = append(out, dl)
+	}
+	return out
+}
+
+type ServerConfig struct {
+	HTTP          int    `yaml:"http" json:"http"`
+	Address       string `yaml:"address" json:"address"`
+	Prefix        string `yaml:"prefix" json:"prefix"`
+	Token         string `yaml:"token" json:"token"`
+	AllowCORS     bool   `yaml:"allow-cors" json:"allowCors"`
+	EnableOpenAPI bool   `yaml:"enable-openapi" json:"enableOpenapi"`
+}
+
+type LoggerConfig struct {
+	HideFinishLog bool `yaml:"hide-finish-log" json:"hideFinishLog"`
+}
+
+type PersistConfig struct {
+	BanLogsKeepDays   int  `yaml:"ban-logs-keep-days" json:"banLogsKeepDays"`
+	BanList           bool `yaml:"banlist" json:"banlist"`
+	VacuumIntervalDay int  `yaml:"vacuum-interval-days" json:"vacuumIntervalDays"`
+}
+
+type DatabaseConfig struct {
+	Type     string `yaml:"type" json:"type"` // sqlite, postgresql, mysql
+	Path     string `yaml:"path,omitempty" json:"path,omitempty"`
+	Host     string `yaml:"host,omitempty" json:"host,omitempty"`
+	Port     int    `yaml:"port,omitempty" json:"port,omitempty"`
+	Database string `yaml:"database,omitempty" json:"database,omitempty"`
+	Username string `yaml:"username,omitempty" json:"username,omitempty"`
+	Password string `yaml:"password,omitempty" json:"password,omitempty"`
+}
+
+type DownloaderSettings struct {
+	ID            string          `yaml:"id,omitempty" json:"id"`
+	Name          string          `yaml:"name" json:"name"`
+	Type          string          `yaml:"type" json:"type"` // qbittorrent, qbittorrentee, transmission, deluge, biglybt, bitcomet, aria2next
+	Endpoint      string          `yaml:"endpoint" json:"endpoint"`
+	Username      string          `yaml:"username,omitempty" json:"username,omitempty"`
+	Password      string          `yaml:"password,omitempty" json:"password,omitempty"`
+	RPCURL        string          `yaml:"rpc-url,omitempty" json:"rpcUrl,omitempty"`
+	BasicAuth     BasicAuthConfig `yaml:"basic-auth,omitempty" json:"basicAuth,omitempty"`
+	BasicAuthUser string          `yaml:"basic-auth-user,omitempty" json:"basicAuthUser,omitempty"`
+	BasicAuthPass string          `yaml:"basic-auth-pass,omitempty" json:"basicAuthPass,omitempty"`
+	VerifySSL     bool            `yaml:"verify-ssl" json:"verifySsl"`
+	IncrementBan  bool            `yaml:"increment-ban" json:"incrementBan"`
+	IgnorePrivate bool            `yaml:"ignore-private" json:"ignorePrivate"`
+	TimeoutMillis int             `yaml:"timeout-millis,omitempty" json:"timeoutMillis,omitempty"`
+	Paused        bool            `yaml:"paused,omitempty" json:"paused,omitempty"`
+}
+
+func (d *DownloaderSettings) NormalizeBasicAuth() {
+	if d.BasicAuthUser == "" && d.BasicAuth.User != "" {
+		d.BasicAuthUser = d.BasicAuth.User
+	}
+	if d.BasicAuthPass == "" && d.BasicAuth.Pass != "" {
+		d.BasicAuthPass = d.BasicAuth.Pass
+	}
+}
+
+// ProfileConfig mirrors PeerBanHelper's config/profile.yml.
+type ProfileConfig struct {
+	ConfigVersion            int          `yaml:"config-version" json:"configVersion"`
+	CheckIntervalMillis      int64        `yaml:"check-interval" json:"checkInterval"`
+	BanDurationMillis        int64        `yaml:"ban-duration" json:"banDuration"`
+	IgnorePeersFromAddresses []string     `yaml:"ignore-peers-from-addresses" json:"ignorePeersFromAddresses"`
+	Module                   ModuleConfig `yaml:"module" json:"module"`
+}
+
+func (p *ProfileConfig) CheckInterval() time.Duration {
+	if p.CheckIntervalMillis <= 0 {
+		return 5 * time.Second
+	}
+	return time.Duration(p.CheckIntervalMillis) * time.Millisecond
+}
+
+func (p *ProfileConfig) GlobalBanDuration() time.Duration {
+	if p.BanDurationMillis <= 0 {
+		return 14 * 24 * time.Hour
+	}
+	return time.Duration(p.BanDurationMillis) * time.Millisecond
+}
+
+type ModuleConfig struct {
+	PeerIDBlacklist             PeerIDBlacklistConfig             `yaml:"peer-id-blacklist" json:"peerIdBlacklist"`
+	ClientNameBlacklist         ClientNameBlacklistConfig         `yaml:"client-name-blacklist" json:"clientNameBlacklist"`
+	IPBlackList                 IPBlackListConfig                 `yaml:"ip-address-blocker" json:"ipAddressBlocker"`
+	IPBlackRuleList             IPBlackRuleListConfig             `yaml:"ip-address-blocker-rules" json:"ipAddressBlockerRules"`
+	ProgressCheatBlocker        ProgressCheatBlockerConfig        `yaml:"progress-cheat-blocker" json:"progressCheatBlocker"`
+	MultiDialingBlocker         MultiDialingBlockerConfig         `yaml:"multi-dialing-blocker" json:"multiDialingBlocker"`
+	AutoRangeBan                AutoRangeBanConfig                `yaml:"auto-range-ban" json:"autoRangeBan"`
+	IdleConnectionDosProtection IdleConnectionDosProtectionConfig `yaml:"idle-connection-dos-protection" json:"idleConnectionDosProtection"`
+	AntiVampire                 AntiVampireConfig                 `yaml:"anti-vampire" json:"antiVampire"`
+	ExpressionRule              ExpressionRuleConfig              `yaml:"expression-rule" json:"expressionRule"`
+}
+
+type PeerIDBlacklistConfig struct {
+	Enabled      bool     `yaml:"enabled" json:"enabled"`
+	BanDuration  string   `yaml:"ban-duration" json:"banDuration"`
+	BannedPeerID []string `yaml:"banned-peer-id" json:"bannedPeerId"`
+}
+
+type ClientNameBlacklistConfig struct {
+	Enabled          bool     `yaml:"enabled" json:"enabled"`
+	BanDuration      string   `yaml:"ban-duration" json:"banDuration"`
+	BannedClientName []string `yaml:"banned-client-name" json:"bannedClientName"`
+}
+
+type IPBlackListConfig struct {
+	Enabled     bool     `yaml:"enabled" json:"enabled"`
+	BanDuration string   `yaml:"ban-duration" json:"banDuration"`
+	IPs         []string `yaml:"ips" json:"ips"`
+	Ports       []uint16 `yaml:"ports" json:"ports"`
+}
+
+type IPBlackRuleListConfig struct {
+	Enabled       bool                   `yaml:"enabled" json:"enabled"`
+	BanDuration   string                 `yaml:"ban-duration" json:"banDuration"`
+	CheckInterval int64                  `yaml:"check-interval" json:"checkInterval"`
+	Rules         IPRuleSubscriptionList `yaml:"rules" json:"rules"`
+}
+
+// IPRuleSubscriptionList unmarshals both Java PBH's YAML map (`id: {enabled, name, url}`)
+// and Go/JSON slice formats (`[{id, enabled, name, url}]`).
+type IPRuleSubscriptionList []IPRuleSubscriptionItem
+
+func (l *IPRuleSubscriptionList) UnmarshalYAML(value *yaml.Node) error {
+	if value.Kind == yaml.SequenceNode {
+		var items []IPRuleSubscriptionItem
+		if err := value.Decode(&items); err != nil {
+			return err
+		}
+		*l = items
+		return nil
+	}
+	if value.Kind == yaml.MappingNode {
+		items := make([]IPRuleSubscriptionItem, 0, len(value.Content)/2)
+		for i := 0; i+1 < len(value.Content); i += 2 {
+			var item IPRuleSubscriptionItem
+			if err := value.Content[i+1].Decode(&item); err != nil {
+				return err
+			}
+			if item.ID == "" {
+				item.ID = value.Content[i].Value
+			}
+			items = append(items, item)
+		}
+		*l = items
+		return nil
+	}
+	return nil
+}
+
+type IPRuleSubscriptionItem struct {
+	ID      string `yaml:"id" json:"id"`
+	Name    string `yaml:"name" json:"name"`
+	URL     string `yaml:"url" json:"url"`
+	Enabled bool   `yaml:"enabled" json:"enabled"`
+}
+
+type ProgressCheatBlockerConfig struct {
+	Enabled                 bool    `yaml:"enabled" json:"enabled"`
+	BanDuration             string  `yaml:"ban-duration" json:"banDuration"`
+	MinimumSize             int64   `yaml:"minimum-size" json:"minimumSize"`
+	MaximumDifference       float64 `yaml:"maximum-difference" json:"maximumDifference"`
+	RewindMaximumDifference float64 `yaml:"rewind-maximum-difference" json:"rewindMaximumDifference"`
+	BlockExcessiveClients   bool    `yaml:"block-excessive-clients" json:"blockExcessiveClients"`
+	ExcessiveThreshold      float64 `yaml:"excessive-threshold" json:"excessiveThreshold"`
+	MaxWaitDurationMillis   int64   `yaml:"max-wait-duration" json:"maxWaitDuration"`
+	FastPCBTestPercentage   float64 `yaml:"fast-pcb-test-percentage" json:"fastPcbTestPercentage"`
+	IPV4PrefixLength        int     `yaml:"ipv4-prefix-length" json:"ipv4PrefixLength"`
+	IPV6PrefixLength        int     `yaml:"ipv6-prefix-length" json:"ipv6PrefixLength"`
+	BanDelayWindowMillis    int64   `yaml:"ban-delay-window" json:"banDelayWindow"`
+}
+
+type MultiDialingBlockerConfig struct {
+	Enabled            bool   `yaml:"enabled" json:"enabled"`
+	BanDuration        string `yaml:"ban-duration" json:"banDuration"`
+	SubnetMaskLength   int    `yaml:"subnet-mask-length" json:"subnetMaskLength"`
+	SubnetMaskV6Length int    `yaml:"subnet-mask-v6-length" json:"subnetMaskV6Length"`
+	TolerateNumIPs     int    `yaml:"tolerate-num-ips" json:"tolerateNumIps"`
+	CacheLifespanSec   int    `yaml:"cache-lifespan" json:"cacheLifespan"`
+}
+
+type AutoRangeBanConfig struct {
+	Enabled     bool   `yaml:"enabled" json:"enabled"`
+	BanDuration string `yaml:"ban-duration" json:"banDuration"`
+	IPV4Prefix  int    `yaml:"ipv4" json:"ipv4"`
+	IPV6Prefix  int    `yaml:"ipv6" json:"ipv6"`
+	Threshold   int    `yaml:"threshold" json:"threshold"`
+}
+
+type IdleConnectionDosProtectionConfig struct {
+	Enabled                   bool   `yaml:"enabled" json:"enabled"`
+	BanDuration               string `yaml:"ban-duration" json:"banDuration"`
+	MaxAllowedIdleTimeSec     int    `yaml:"max-allowed-idle-time" json:"maxAllowedIdleTime"`
+	MinStatusChangeSpeedBytes int64  `yaml:"min-status-change-speed" json:"minStatusChangeSpeed"`
+}
+
+type AntiVampireConfig struct {
+	Enabled     bool   `yaml:"enabled" json:"enabled"`
+	BanDuration string `yaml:"ban-duration" json:"banDuration"`
+}
+
+type ExpressionRuleConfig struct {
+	Enabled     bool               `yaml:"enabled" json:"enabled"`
+	BanDuration string             `yaml:"ban-duration" json:"banDuration"`
+	Scripts     []ExpressionScript `yaml:"scripts" json:"scripts"`
+}
+
+type ExpressionScript struct {
+	Name    string `yaml:"name" json:"name"`
+	Enabled bool   `yaml:"enabled" json:"enabled"`
+	Source  string `yaml:"source" json:"source"`
+}
+
+func DefaultMainConfig() *MainConfig {
+	return &MainConfig{
+		ConfigVersion: CurrentConfigVersion,
+		Language:      "default",
+		GUI:           "disable",
+		Server: ServerConfig{
+			HTTP:    9898,
+			Address: "0.0.0.0",
+			Prefix:  "http://127.0.0.1:9898",
+		},
+		Persist: PersistConfig{
+			BanLogsKeepDays:   180,
+			BanList:           true,
+			VacuumIntervalDay: 60,
+		},
+		Database: DatabaseConfig{
+			Type: "sqlite",
+		},
+		AutoSTUN: AutoSTUNConfig{
+			Enabled:    false,
+			STUNServer: "stun.l.google.com:19302",
+		},
+	}
+}
+
+func DefaultProfileConfig() *ProfileConfig {
+	return &ProfileConfig{
+		ConfigVersion:       CurrentProfileVersion,
+		CheckIntervalMillis: 5000,
+		BanDurationMillis:   1209600000,
+		IgnorePeersFromAddresses: []string{
+			"10.0.0.0/8",
+			"172.16.0.0/12",
+			"192.168.0.0/16",
+			"fc00::/7",
+			"100.64.0.0/10",
+			"169.254.0.0/16",
+			"127.0.0.0/8",
+			"fe80::/10",
+		},
+		Module: ModuleConfig{
+			PeerIDBlacklist: PeerIDBlacklistConfig{
+				Enabled:     true,
+				BanDuration: "259200000",
+				BannedPeerID: []string{
+					`{"method":"STARTS_WITH","content":"-hp"}`,
+					`{"method":"STARTS_WITH","content":"-xm"}`,
+					`{"method":"STARTS_WITH","content":"-dt"}`,
+					`{"method":"CONTAINS","content":"-rn0.0.0"}`,
+					`{"method":"STARTS_WITH","content":"-sd"}`,
+					`{"method":"STARTS_WITH","content":"-xf"}`,
+					`{"method":"STARTS_WITH","content":"-qd"}`,
+					`{"method":"STARTS_WITH","content":"-bn"}`,
+					`{"method":"STARTS_WITH","content":"-dl"}`,
+					`{"method":"STARTS_WITH","content":"-ts"}`,
+					`{"method":"STARTS_WITH","content":"-fg"}`,
+					`{"method":"STARTS_WITH","content":"-tt"}`,
+					`{"method":"STARTS_WITH","content":"-nx"}`,
+					`{"method":"CONTAINS","content":"cacao"}`,
+					`{"method":"EQUALS","content":"Unknown"}`,
+					`{"method":"EQUALS","content":"未知"}`,
+				},
+			},
+			ClientNameBlacklist: ClientNameBlacklistConfig{
+				Enabled:     true,
+				BanDuration: "259200000",
+				BannedClientName: []string{
+					`{"method":"STARTS_WITH","content":"hp/torrent"}`,
+					`{"method":"STARTS_WITH","content":"dt/torrent"}`,
+					`{"method":"STARTS_WITH","content":"xm/torrent"}`,
+					`{"method":"STARTS_WITH","content":"xfplay"}`,
+					`{"method":"CONTAINS","content":"flashget"}`,
+					`{"method":"CONTAINS","content":"qqdownload"}`,
+					`{"method":"STARTS_WITH","content":"pcdn-filler"}`,
+				},
+			},
+			IPBlackList: IPBlackListConfig{
+				Enabled:     true,
+				BanDuration: "default",
+			},
+			IPBlackRuleList: IPBlackRuleListConfig{
+				Enabled:       true,
+				BanDuration:   "default",
+				CheckInterval: 86400000,
+			},
+			ProgressCheatBlocker: ProgressCheatBlockerConfig{
+				Enabled:                 true,
+				BanDuration:             "default",
+				MinimumSize:             50_000_000,
+				MaximumDifference:       0.1,
+				RewindMaximumDifference: 0.07,
+				BlockExcessiveClients:   true,
+				ExcessiveThreshold:      1.5,
+				FastPCBTestPercentage:   0.1,
+				IPV4PrefixLength:        32,
+				IPV6PrefixLength:        64,
+			},
+			MultiDialingBlocker: MultiDialingBlockerConfig{
+				Enabled:            true,
+				BanDuration:        "default",
+				SubnetMaskLength:   24,
+				SubnetMaskV6Length: 64,
+				TolerateNumIPs:     3,
+				CacheLifespanSec:   86400,
+			},
+			AutoRangeBan: AutoRangeBanConfig{
+				Enabled:     true,
+				BanDuration: "default",
+				IPV4Prefix:  24,
+				IPV6Prefix:  64,
+				Threshold:   3,
+			},
+			IdleConnectionDosProtection: IdleConnectionDosProtectionConfig{
+				Enabled:                   false,
+				BanDuration:               "600000",
+				MaxAllowedIdleTimeSec:     600,
+				MinStatusChangeSpeedBytes: 1024,
+			},
+			AntiVampire: AntiVampireConfig{
+				Enabled:     true,
+				BanDuration: "default",
+			},
+			ExpressionRule: ExpressionRuleConfig{
+				Enabled:     true,
+				BanDuration: "default",
+			},
+		},
+	}
+}
+
+func ParseDurationOrDefault(raw string, fallback time.Duration) time.Duration {
+	if raw == "" || raw == "default" {
+		return fallback
+	}
+	if ms, err := strconv.ParseInt(raw, 10, 64); err == nil && ms > 0 {
+		return time.Duration(ms) * time.Millisecond
+	}
+	if d, err := time.ParseDuration(raw); err == nil && d > 0 {
+		return d
+	}
+	return fallback
+}
+
+// resolveConfigPath matches Java PBH's <data>/config/<filename> layout first,
+// falling back to <data>/<filename> if present, and creating under <data>/config/.
+func resolveConfigPath(dataDir, filename string) string {
+	javaPath := filepath.Join(dataDir, "config", filename)
+	if _, err := os.Stat(javaPath); err == nil {
+		return javaPath
+	}
+	rootPath := filepath.Join(dataDir, filename)
+	if _, err := os.Stat(rootPath); err == nil {
+		return rootPath
+	}
+	return javaPath
+}
+
+func LoadOrCreateMain(dataDir string) (*MainConfig, error) {
+	path := resolveConfigPath(dataDir, "config.yml")
+	cfg := DefaultMainConfig()
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		if err := SaveYAML(path, cfg); err != nil {
+			return nil, err
+		}
+		return cfg, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read config.yml: %w", err)
+	}
+	if err := yaml.Unmarshal(data, cfg); err != nil {
+		return nil, fmt.Errorf("parse config.yml: %w", err)
+	}
+	return cfg, nil
+}
+
+func LoadOrCreateProfile(dataDir string) (*ProfileConfig, error) {
+	path := resolveConfigPath(dataDir, "profile.yml")
+	cfg := DefaultProfileConfig()
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		if err := SaveYAML(path, cfg); err != nil {
+			return nil, err
+		}
+		return cfg, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read profile.yml: %w", err)
+	}
+	if err := yaml.Unmarshal(data, cfg); err != nil {
+		return nil, fmt.Errorf("parse profile.yml: %w", err)
+	}
+	return cfg, nil
+}
+
+func SaveYAML(path string, v any) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	out, err := yaml.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, out, 0o644)
+}

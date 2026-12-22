@@ -1,0 +1,95 @@
+name: Go CI
+
+on:
+  push:
+    branches:
+      - golang-migration
+      - 'go/**'
+  pull_request:
+    branches:
+      - golang-migration
+      - dev
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Vet, Race Test & Coverage Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run go vet
+        run: go vet ./...
+
+      - name: Run race tests with global coverage
+        run: |
+          go test -race -coverpkg=./... -coverprofile=coverage.out ./...
+          go tool cover -func=coverage.out | tail -n 20
+
+      - name: Enforce >= 96% statement coverage
+        run: |
+          TOTAL=$(go tool cover -func=coverage.out | awk '/^total:/ {gsub(/%/, "", $3); print $3}')
+          echo "Total statement coverage: ${TOTAL}%"
+          awk -v cov="$TOTAL" 'BEGIN { if (cov + 0 < 96.0) { print "Coverage below 96.0% threshold!"; exit 1 } }'
+
+      - name: Upload coverage profile
+        uses: actions/upload-artifact@v4
+        with:
+          name: go-coverage
+          path: coverage.out
+
+  build:
+    name: Build (${{ matrix.goos }}/${{ matrix.goarch }})
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+            ext: ""
+          - goos: linux
+            goarch: arm64
+            ext: ""
+          - goos: windows
+            goarch: amd64
+            ext: ".exe"
+          - goos: darwin
+            goarch: arm64
+            ext: ""
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build static binary
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          mkdir -p dist
+          go build -trimpath -ldflags="-s -w" -o "dist/peerbanhelper-${GOOS}-${GOARCH}${{ matrix.ext }}" ./cmd/pbh
+        shell: bash
+
+      - name: Upload binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: peerbanhelper-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/

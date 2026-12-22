@@ -1,0 +1,45 @@
+version: 2
+
+project_name: peerbanhelper-go
+
+before:
+  hooks:
+    - go mod tidy
+    - go test ./...
+
+builds:
+  - id: peerbanhelper
+    main: ./cmd/pbh
+    binary: peerbanhelper
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+    goos:
+      - linux
+      - windows
+      - darwin
+      - freebsd
+    goarch:
+      - amd64
+      - arm64
+      - loong64
+    ignore:
+      - goos: windows
+        goarch: loong64
+      - goos: darwin
+        goarch: loong64
+      - goos: freebsd
+        goarch: loong64
+
+archives:
+  - formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: "checksums.txt"
