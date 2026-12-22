@@ -392,7 +392,7 @@ public class Main {
             configuration.load(file);
         } catch (IOException | InvalidConfigurationException e) {
             log.error("Unable to load configuration: invalid YAML configuration // 无法加载配置文件：无效的 YAML 配置，请检查是否有语法错误", e);
-            if (!Desktop.isDesktopSupported() || ExternalSwitch.parse("pbh.nogui") != null || Arrays.stream(startupArgs).anyMatch("nogui"::equalsIgnoreCase)) {
+            if (isHeadlessMode(startupArgs)) {
                 try {
                     log.error("Bad configuration:  {}", Files.readString(file.toPath()));
                 } catch (IOException ex) {
@@ -457,6 +457,23 @@ public class Main {
         Runtime.getRuntime().addShutdownHook(shutdownThread);
     }
 
+    private static boolean isHeadlessMode(String[] args) {
+        if (Boolean.getBoolean("java.awt.headless")
+                || ExternalSwitch.parse("pbh.nogui") != null
+                || (args != null && Arrays.stream(args).anyMatch("nogui"::equalsIgnoreCase))) {
+            return true;
+        }
+        return !isDesktopSupportedSafely();
+    }
+
+    private static boolean isDesktopSupportedSafely() {
+        try {
+            return Desktop.isDesktopSupported();
+        } catch (NoClassDefFoundError | UnsupportedOperationException e) {
+            return false;
+        }
+    }
+
     private static void initGUI(String[] args) {
         String guiType = mainConfig.getString("gui", "auto");
         if ("auto".equals(guiType)) guiType = "swing";
@@ -468,7 +485,7 @@ public class Main {
         } else if (Arrays.stream(args).anyMatch("qt"::equalsIgnoreCase)) {
             guiType = "qt";
         }
-        if (!Desktop.isDesktopSupported() || ExternalSwitch.parse("pbh.nogui") != null || Arrays.stream(args).anyMatch("nogui"::equalsIgnoreCase)) {
+        if (isHeadlessMode(args)) {
             guiType = "console";
         }
 
