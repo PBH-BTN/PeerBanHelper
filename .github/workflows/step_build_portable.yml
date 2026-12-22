@@ -28,6 +28,7 @@ jobs:
           cp build/libs/PeerBanHelper.jar pkg/portable/PeerBanHelper/
           cp install4j/icon.ico pkg/portable/PeerBanHelper/
           (cd pkg/portable && zip -r raw/PeerBanHelper_${{ env.PBH_VERSION }}.zip PeerBanHelper)
+          find pkg/portable/PeerBanHelper/libraries -name 'sqlite-jdbc-*-natives-*.jar' ! -name '*-natives-windows.jar' -delete
           cp -r platform-natives/windows-x86_64/libraries pkg/portable/PeerBanHelper/
           cp -r platform-natives/windows-aarch64/libraries pkg/portable/PeerBanHelper/
           mv pkg/portable/*.bat pkg/portable/PeerBanHelper/

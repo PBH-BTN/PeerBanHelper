@@ -28,9 +28,16 @@ jobs:
           key: install4j-13-${{ hashFiles('**/*.install4j') }}
           restore-keys: |
             install4j-13-${{ hashFiles('**/*.install4j') }}
+      - name: Split SQLite natives by platform
+        run: |
+          mkdir -p build/install4j/sqlite-natives/windows build/install4j/sqlite-natives/mac build/install4j/sqlite-natives/linux
+          mv build/libraries/sqlite-jdbc-*-natives-windows.jar build/install4j/sqlite-natives/windows/
+          mv build/libraries/sqlite-jdbc-*-natives-mac.jar build/install4j/sqlite-natives/mac/
+          mv build/libraries/sqlite-jdbc-*-natives-linux.jar build/install4j/sqlite-natives/linux/
+          rm -f build/libraries/sqlite-jdbc-*-natives-freebsd.jar build/libraries/sqlite-jdbc-*-natives-android.jar
       - name: Make installers
         run: |
-          /opt/install4j/bin/install4jc -L ${{ secrets.INSTALL4J_LICENSE }} -r ${{ steps.project_version.outputs.version }} -d build/media -D librariesPath=$(pwd)/build/libraries install4j/project.install4j
+          /opt/install4j/bin/install4jc -L ${{ secrets.INSTALL4J_LICENSE }} -r ${{ steps.project_version.outputs.version }} -d build/media -D librariesPath=$(pwd)/build/libraries -D sqliteNativesPath=$(pwd)/build/install4j/sqlite-natives install4j/project.install4j
       - name: Delete garbages
         run: |
           rm -rf build/media/debug*
