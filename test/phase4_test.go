@@ -112,20 +112,21 @@ func TestBehavioralRules(t *testing.T) {
 	// 3. IdleConnectionDosProtection
 	idle := rule.NewIdleConnectionDosProtection(config.IdleConnectionDosProtectionConfig{
 		Enabled:                   true,
-		MaxAllowedIdleTimeSec:     1,
+		MaxAllowedIdleTimeMillis:  1000,
 		MinStatusChangeSpeedBytes: 1024,
+		ProtectMode:               2,
 	}, time.Minute)
 	idlePeer := domain.Peer{Address: netip.MustParseAddr("203.0.113.88"), Progress: 0.2, UploadSpeed: 0, DownloadSpeed: 0}
 	if res := idle.Check(ctx, "dl", torrent, idlePeer); res.Action != domain.ActionNoAction {
 		t.Fatalf("first idle check should be NO_ACTION, got %s", res.Action)
 	}
 	time.Sleep(1100 * time.Millisecond)
-	if res := idle.Check(ctx, "dl", torrent, idlePeer); res.Action != domain.ActionBanForDisconnect {
+	if res := idle.Check(ctx, "dl", torrent, idlePeer); res.Action != domain.ActionBan {
 		t.Fatalf("second idle check after 1s should be BAN_FOR_DISCONNECT, got %s", res.Action)
 	}
 
 	// 4. AntiVampire
-	av := rule.NewAntiVampire(config.AntiVampireConfig{Enabled: true}, time.Hour)
+	av := rule.NewAntiVampire(config.AntiVampireConfig{Enabled: true, Presets: config.AntiVampirePresetsConfig{Xunlei: config.AntiVampirePresetToggle{Enabled: true}}}, time.Hour)
 	if res := av.Check(ctx, "dl", torrent, domain.Peer{Address: netip.MustParseAddr("203.0.113.77"), PeerID: "-XL0018-abc"}); res.Action != domain.ActionBan {
 		t.Fatalf("AntiVampire expected BAN for -XL0018, got %s", res.Action)
 	}

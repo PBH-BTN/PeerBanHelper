@@ -26,7 +26,9 @@ import (
 	"github.com/PBH-BTN/peerbanhelper-go/internal/downloader/transmission"
 	"github.com/PBH-BTN/peerbanhelper-go/internal/ipdb"
 	"github.com/PBH-BTN/peerbanhelper-go/internal/module/rule"
+	"github.com/PBH-BTN/peerbanhelper-go/internal/lab"
 	"github.com/PBH-BTN/peerbanhelper-go/internal/nat"
+	"github.com/PBH-BTN/peerbanhelper-go/internal/task"
 	"github.com/PBH-BTN/peerbanhelper-go/internal/plus"
 	"github.com/PBH-BTN/peerbanhelper-go/internal/push"
 	"github.com/PBH-BTN/peerbanhelper-go/internal/storage"
@@ -179,6 +181,9 @@ func run(ctx context.Context, dataDir, webUIDir string, logger *slog.Logger) err
 		Push:     pushDisp,
 		NAT:      natMgr,
 		Plus:     plusMgr,
+		Lab:      lab.NewLaboratory("pbh-go", true),
+		Tasks:    task.NewManager(),
+		Profile:  profileCfg,
 		WebUIDir: webUIDir,
 	})
 	addr := fmt.Sprintf("%s:%d", mainCfg.Server.Address, mainCfg.Server.HTTP)
@@ -229,6 +234,10 @@ func buildRules(profile *config.ProfileConfig, activePrefixes func() []netip.Pre
 	autoRange := rule.NewAutoRangeBan(profile.Module.AutoRangeBan, globalDur, activePrefixes)
 	idleDos := rule.NewIdleConnectionDosProtection(profile.Module.IdleConnectionDosProtection, globalDur)
 	antiVampire := rule.NewAntiVampire(profile.Module.AntiVampire, globalDur)
+	ptrRule, err := rule.NewPTRBlacklist(profile.Module.PTRBlacklist, globalDur, nil)
+	if err != nil {
+		return nil, nil, err
+	}
 	exprRule, err := rule.NewExpressionRule(profile.Module.ExpressionRule, globalDur)
 	if err != nil {
 		return nil, nil, err
@@ -245,6 +254,7 @@ func buildRules(profile *config.ProfileConfig, activePrefixes func() []netip.Pre
 		autoRange,
 		idleDos,
 		antiVampire,
+		ptrRule,
 		exprRule,
 		btnRule,
 	}, ipSub, nil

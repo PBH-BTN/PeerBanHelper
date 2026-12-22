@@ -141,6 +141,8 @@ type Status struct {
 
 // Client manages BTN protocol v20-24 negotiation, cloud rule sync, heartbeat, and telemetry submission.
 type Client struct {
+	rawAbilities map[string]map[string]any
+	abilities    map[string]AbilityStatus
 	cfg        Config
 	httpClient *http.Client
 
@@ -182,6 +184,14 @@ func (c *Client) SyncConfigAndRules(ctx context.Context) error {
 		return err
 	}
 	var srvCfg ServerConfig
+	var rawAbilityWrap struct {
+		Ability map[string]map[string]any `json:"ability"`
+	}
+	if json.Unmarshal(raw, &rawAbilityWrap) == nil && rawAbilityWrap.Ability != nil {
+		c.mu.Lock()
+		c.rawAbilities = rawAbilityWrap.Ability
+		c.mu.Unlock()
+	}
 	if err := json.Unmarshal(raw, &srvCfg); err != nil {
 		c.setError(err)
 		return fmt.Errorf("decode btn config: %w", err)
@@ -600,4 +610,17 @@ func (r *OnlineRule) Check(_ context.Context, _ string, _ domain.Torrent, peer d
 		}
 	}
 	return domain.CheckResult{Action: domain.ActionNoAction}
+}
+
+func (c *Client) doJSON(ctx context.Context, method, rawURL string, payload any) (int, []byte, error) {
+	var body []byte
+	if payload != nil {
+		b, err := json.Marshal(payload)
+		if err != nil {
+			return 0, nil, err
+		}
+		body = b
+	}
+	respBody, _, status, err := c.do(ctx, method, rawURL, body)
+	return status, respBody, err
 }

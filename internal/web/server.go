@@ -16,7 +16,10 @@ import (
 	"github.com/PBH-BTN/peerbanhelper-go/internal/config"
 	"github.com/PBH-BTN/peerbanhelper-go/internal/downloader"
 	"github.com/PBH-BTN/peerbanhelper-go/internal/nat"
+	"github.com/PBH-BTN/peerbanhelper-go/internal/lab"
 	"github.com/PBH-BTN/peerbanhelper-go/internal/plus"
+	"github.com/PBH-BTN/peerbanhelper-go/internal/pow"
+	"github.com/PBH-BTN/peerbanhelper-go/internal/task"
 	"github.com/PBH-BTN/peerbanhelper-go/internal/push"
 	"github.com/PBH-BTN/peerbanhelper-go/internal/storage"
 )
@@ -105,11 +108,16 @@ func (b *LogBroker) Subscribe() (chan LogEntry, func()) {
 }
 
 type OptionalServices struct {
-	BTN      *btn.Client
-	Push     *push.Dispatcher
-	NAT      *nat.Manager
-	Plus     *plus.Manager
-	WebUIDir string
+	BTN        *btn.Client
+	Push       *push.Dispatcher
+	NAT        *nat.Manager
+	Plus       *plus.Manager
+	Lab        *lab.Laboratory
+	Tasks      *task.Manager
+	Profile    *config.ProfileConfig
+	OnReload   func() error
+	OnShutdown func()
+	WebUIDir   string
 }
 
 type Server struct {
@@ -120,9 +128,12 @@ type Server struct {
 	store     *storage.Store
 	logs      *LogBroker
 	opt       OptionalServices
-	startedAt time.Time
-	mux       *http.ServeMux
-	mu        sync.RWMutex
+	startedAt     time.Time
+	mux           *http.ServeMux
+	mu            sync.RWMutex
+	globalPaused  bool
+	autoStunCfg   map[string]any
+	powChallenges map[string]*pow.Server
 }
 
 func NewServer(
@@ -146,8 +157,16 @@ func NewServer(
 		store:     store,
 		logs:      logs,
 		opt:       opt,
-		startedAt: time.Now(),
-		mux:       http.NewServeMux(),
+		startedAt:     time.Now(),
+		mux:           http.NewServeMux(),
+		autoStunCfg:   map[string]any{"enabled": false, "useFriendlyLoopbackMapping": true},
+		powChallenges: make(map[string]*pow.Server),
+	}
+	if s.opt.Lab == nil {
+		s.opt.Lab = lab.NewLaboratory("pbh-go", true)
+	}
+	if s.opt.Tasks == nil {
+		s.opt.Tasks = task.NewManager()
 	}
 	s.registerRoutes()
 	return s
@@ -192,6 +211,7 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("GET /api/logs/history", s.requireAuth(http.HandlerFunc(s.handleLogsHistory)))
 	s.mux.Handle("GET /api/logs/live", s.requireAuth(http.HandlerFunc(s.handleLogsLive)))
 
+	s.registerExtendedRoutes()
 	s.mux.Handle("/", spaHandler(s.opt.WebUIDir))
 }
 

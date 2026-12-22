@@ -278,21 +278,22 @@ func TestBehavioralModules(t *testing.T) {
 	// 4. IdleConnectionDosProtection
 	idle := NewIdleConnectionDosProtection(config.IdleConnectionDosProtectionConfig{
 		Enabled:                   true,
-		MaxAllowedIdleTimeSec:     1,
+		MaxAllowedIdleTimeMillis:  1000,
 		MinStatusChangeSpeedBytes: 1024,
+		ProtectMode:               2,
 	}, time.Hour)
-	if idle.Name() != "IdleConnectionDosProtection" || !idle.Enabled() {
+	if idle.Name() != "Idle Connection DoS Protection" || !idle.Enabled() {
 		t.Fatal("Idle meta")
 	}
 	pIdle := domain.Peer{Address: netip.MustParseAddr("192.0.2.5"), Port: 6881, Progress: 0.1, UploadSpeed: 0, DownloadSpeed: 0}
 	_ = idle.Check(ctx, "d1", tor, pIdle)
 	// Fast-forward first-seen timestamp
 	idle.mu.Lock()
-	for k := range idle.idleSince {
-		idle.idleSince[k] = time.Now().Add(-5 * time.Second)
+	for _, v := range idle.idleConnections {
+		v.idleStartTime = time.Now().Add(-5 * time.Second)
 	}
 	idle.mu.Unlock()
-	if res := idle.Check(ctx, "d1", tor, pIdle); res.Action != domain.ActionBanForDisconnect {
+	if res := idle.Check(ctx, "d1", tor, pIdle); res.Action != domain.ActionBan {
 		t.Fatalf("Idle DoS ban failed: %+v", res)
 	}
 	// Active peer resets idle timer
@@ -302,11 +303,11 @@ func TestBehavioralModules(t *testing.T) {
 	}
 
 	// 5. AntiVampire
-	av := NewAntiVampire(config.AntiVampireConfig{Enabled: true}, time.Hour)
-	if av.Name() != "AntiVampire" || !av.Enabled() {
+	av := NewAntiVampire(config.AntiVampireConfig{Enabled: true, Presets: config.AntiVampirePresetsConfig{Xunlei: config.AntiVampirePresetToggle{Enabled: true}}}, time.Hour)
+	if av.Name() != "Anti Vampire" || !av.Enabled() {
 		t.Fatal("AV meta")
 	}
-	if res := av.Check(ctx, "d1", tor, domain.Peer{ClientName: "Xunlei 0.0.1.9", PeerID: "-XL0019-", Uploaded: 2 * 1024 * 1024, Downloaded: 0, Progress: 0.05}); res.Action != domain.ActionBan {
+	if res := av.Check(ctx, "d1", domain.Torrent{Hash: "t1", Progress: 1.0}, domain.Peer{ClientName: "Xunlei 0.0.1.9", PeerID: "-XL0019-", Uploaded: 2 * 1024 * 1024, Downloaded: 0, Progress: 0.05}); res.Action != domain.ActionBan {
 		t.Fatalf("AntiVampire ban failed: %+v", res)
 	}
 	if res := av.Check(ctx, "d1", tor, domain.Peer{ClientName: "qBittorrent/5.0", PeerID: "-qB5000-", Uploaded: 100, Downloaded: 100, Progress: 0.5}); res.Action != domain.ActionNoAction {

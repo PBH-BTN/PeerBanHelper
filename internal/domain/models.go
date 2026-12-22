@@ -311,3 +311,8 @@ type BanLogEntry struct {
 	Flags              string        `json:"flags,omitempty"`
 	Downloader         DownloaderRef `json:"downloader"`
 }
+
+// IsHandshaking returns true when a peer has not yet completed the BitTorrent handshake (no peerId and no clientName).
+func (p Peer) IsHandshaking() bool {
+	return p.PeerID == "" && p.ClientName == ""
+}

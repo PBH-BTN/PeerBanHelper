@@ -153,88 +153,152 @@ func (m *AutoRangeBan) Check(_ context.Context, _ string, _ domain.Torrent, peer
 	return domain.CheckResult{Action: domain.ActionNoAction}
 }
 
-// IdleConnectionDosProtection disconnects or bans peers holding idle connections
-// with negligible transfer speed for longer than MaxAllowedIdleTime.
+// IdleConnectionDosProtection mirrors Java's IdleConnectionDosProtection.java.
+// ProtectMode: 0 = DETERMINED_BY_PEER_FLAGS, 1 = ALWAYS_SEEDING, 2 = ALWAYS_SEEDING_AND_DOWNLOADING.
 type IdleConnectionDosProtection struct {
 	cfg      config.IdleConnectionDosProtectionConfig
 	duration time.Duration
 
-	mu        sync.Mutex
-	idleSince map[idleKey]time.Time
+	mu              sync.Mutex
+	idleConnections map[idleKey]*idleConnInfo
 }
 
 type idleKey struct {
-	downloaderID string
-	torrentHash  string
-	addr         netip.Addr
+	addr netip.Addr
+	port uint16
+}
+
+type idleConnInfo struct {
+	idleStartTime time.Time
+	percentage    float64
+	uploaded      int64
+	downloaded    int64
+	notHitCounter int
 }
 
 func NewIdleConnectionDosProtection(cfg config.IdleConnectionDosProtectionConfig, fallback time.Duration) *IdleConnectionDosProtection {
 	return &IdleConnectionDosProtection{
-		cfg:       cfg,
-		duration:  config.ParseDurationOrDefault(cfg.BanDuration, fallback),
-		idleSince: make(map[idleKey]time.Time),
+		cfg:             cfg,
+		duration:        config.ParseDurationOrDefault(cfg.BanDuration, fallback),
+		idleConnections: make(map[idleKey]*idleConnInfo),
 	}
 }
 
-func (m *IdleConnectionDosProtection) Name() string  { return "IdleConnectionDosProtection" }
+func (m *IdleConnectionDosProtection) Name() string  { return "Idle Connection DoS Protection" }
 func (m *IdleConnectionDosProtection) Enabled() bool { return m.cfg.Enabled }
 
-func (m *IdleConnectionDosProtection) Check(_ context.Context, downloaderID string, torrent domain.Torrent, peer domain.Peer) domain.CheckResult {
+func (m *IdleConnectionDosProtection) Check(_ context.Context, _ string, torrent domain.Torrent, peer domain.Peer) domain.CheckResult {
 	if !m.cfg.Enabled || !peer.Address.IsValid() {
 		return domain.CheckResult{Action: domain.ActionNoAction}
 	}
-	// Completed seeders on completed torrents or peers meeting min speed are not idle DoS.
-	if peer.Progress >= 1.0 && torrent.Progress >= 1.0 {
-		return domain.CheckResult{Action: domain.ActionNoAction}
-	}
-	minSpeed := m.cfg.MinStatusChangeSpeedBytes
-	if minSpeed <= 0 {
-		minSpeed = 1024 // 1 KiB/s
-	}
-	maxIdle := time.Duration(m.cfg.MaxAllowedIdleTimeSec) * time.Second
-	if maxIdle <= 0 {
-		maxIdle = 10 * time.Minute
+	isSeeding := torrent.Progress >= 1.0
+	switch m.cfg.ProtectMode {
+	case 1: // ALWAYS_SEEDING
+		if !isSeeding {
+			return domain.CheckResult{Action: domain.ActionNoAction}
+		}
+	case 0: // DETERMINED_BY_PEER_FLAGS
+		if !isSeeding {
+			if peer.Flags == "" {
+				return domain.CheckResult{Action: domain.ActionNoAction}
+			}
+			// d/D = local interested, u/U = remote interested
+			if strings.ContainsAny(peer.Flags, "dDuU") {
+				return domain.CheckResult{Action: domain.ActionNoAction}
+			}
+		}
 	}
 
-	key := idleKey{downloaderID: downloaderID, torrentHash: torrent.Hash, addr: peer.Address.Unmap()}
+	speedThreshold := m.cfg.IdleSpeedThreshold
+	if speedThreshold <= 0 && m.cfg.MinStatusChangeSpeedBytes > 0 {
+		speedThreshold = m.cfg.MinStatusChangeSpeedBytes
+	}
+	if speedThreshold <= 0 {
+		speedThreshold = 64
+	}
+	maxIdle := time.Duration(m.cfg.MaxAllowedIdleTimeMillis) * time.Millisecond
+	if maxIdle <= 0 {
+		maxIdle = 300 * time.Second
+	}
+
+	key := idleKey{addr: peer.Address.Unmap(), port: peer.Port}
 	now := time.Now()
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if peer.UploadSpeed >= minSpeed || peer.DownloadSpeed >= minSpeed {
-		delete(m.idleSince, key)
+	if peer.UploadSpeed > speedThreshold || peer.DownloadSpeed > speedThreshold {
+		delete(m.idleConnections, key)
 		return domain.CheckResult{Action: domain.ActionNoAction}
 	}
-	since, ok := m.idleSince[key]
+
+	info, ok := m.idleConnections[key]
 	if !ok {
-		m.idleSince[key] = now
+		m.idleConnections[key] = &idleConnInfo{
+			idleStartTime: now,
+			percentage:    peer.Progress * 100.0,
+			uploaded:      peer.Uploaded,
+			downloaded:    peer.Downloaded,
+		}
 		return domain.CheckResult{Action: domain.ActionNoAction}
 	}
-	if now.Sub(since) >= maxIdle {
-		delete(m.idleSince, key)
+
+	elapsedMs := now.Sub(info.idleStartTime).Milliseconds() + 1
+	avgUp := (peer.Uploaded - info.uploaded) / elapsedMs
+	avgDown := (peer.Downloaded - info.downloaded) / elapsedMs
+	pctChange := peer.Progress*100.0 - info.percentage
+	if pctChange < 0 {
+		pctChange = -pctChange
+	}
+
+	if avgUp > speedThreshold || avgDown > speedThreshold {
+		delete(m.idleConnections, key)
+		return domain.CheckResult{Action: domain.ActionNoAction}
+	}
+	if m.cfg.ResetOnStatusChange && m.cfg.MinStatusChangePercentage > 0 && pctChange >= m.cfg.MinStatusChangePercentage {
+		delete(m.idleConnections, key)
+		return domain.CheckResult{Action: domain.ActionNoAction}
+	}
+
+	if now.Sub(info.idleStartTime) > maxIdle {
+		delete(m.idleConnections, key)
 		return domain.CheckResult{
 			ModuleName:  m.Name(),
 			RuleName:    "idle-connection-dos",
-			Action:      domain.ActionBanForDisconnect,
+			Action:      domain.ActionBan,
 			Duration:    m.duration,
-			Description: fmt.Sprintf("Peer remained idle (<%d B/s) for %s", minSpeed, now.Sub(since).Truncate(time.Second)),
+			Description: fmt.Sprintf("Peer %s:%d remained idle for %s", key.addr, key.port, now.Sub(info.idleStartTime).Truncate(time.Millisecond)),
 		}
 	}
 	return domain.CheckResult{Action: domain.ActionNoAction}
 }
 
-// AntiVampire detects well-known Xunlei/vampire BitTorrent leecher signatures.
+// OnPeersRetrieved mirrors Java BatchMonitorFeatureModule.onPeersRetrieved cleanup (>5 misses).
+func (m *IdleConnectionDosProtection) OnPeersRetrieved(peers []domain.Peer) {
+	seen := make(map[idleKey]struct{}, len(peers))
+	for _, p := range peers {
+		if p.Address.IsValid() {
+			seen[idleKey{addr: p.Address.Unmap(), port: p.Port}] = struct{}{}
+		}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k, info := range m.idleConnections {
+		if _, ok := seen[k]; !ok {
+			info.notHitCounter++
+			if info.notHitCounter > 5 {
+				delete(m.idleConnections, k)
+			}
+		}
+	}
+}
+
+// AntiVampire mirrors Java's AntiVampire.java Xunlei preset strategy:
+// - Non-0019/0020 Xunlei clients are always banned.
+// - Xunlei 0019/0020 clients are allowed while downloading, but banned when the torrent is seeding.
 type AntiVampire struct {
 	cfg      config.AntiVampireConfig
 	duration time.Duration
-}
-
-var vampirePeerIDPrefixes = []string{
-	"-xl0012", "-xl0018", "-xl0019",
-	"-gt0002", "-gt0003",
-	"-hp0001", "-dt0001", "-xm0001",
 }
 
 func NewAntiVampire(cfg config.AntiVampireConfig, fallback time.Duration) *AntiVampire {
@@ -244,23 +308,53 @@ func NewAntiVampire(cfg config.AntiVampireConfig, fallback time.Duration) *AntiV
 	}
 }
 
-func (m *AntiVampire) Name() string  { return "AntiVampire" }
+func (m *AntiVampire) Name() string  { return "Anti Vampire" }
 func (m *AntiVampire) Enabled() bool { return m.cfg.Enabled }
 
-func (m *AntiVampire) Check(_ context.Context, _ string, _ domain.Torrent, peer domain.Peer) domain.CheckResult {
-	if !m.cfg.Enabled {
+func (m *AntiVampire) Check(_ context.Context, _ string, torrent domain.Torrent, peer domain.Peer) domain.CheckResult {
+	if !m.cfg.Enabled || !m.cfg.Presets.Xunlei.Enabled {
 		return domain.CheckResult{Action: domain.ActionNoAction}
 	}
-	pid := strings.ToLower(peer.PeerID)
-	for _, prefix := range vampirePeerIDPrefixes {
-		if strings.HasPrefix(pid, prefix) {
-			return domain.CheckResult{
-				ModuleName:  m.Name(),
-				RuleName:    "anti-vampire:" + prefix,
-				Action:      domain.ActionBan,
-				Duration:    m.duration,
-				Description: fmt.Sprintf("Detected known vampire PeerID signature %q", peer.PeerID),
+	isXunlei := false
+	isPost0019 := false
+	if peer.PeerID != "" {
+		pid := strings.ToLower(peer.PeerID)
+		if strings.HasPrefix(pid, "-xl") {
+			isXunlei = true
+			if strings.HasPrefix(pid, "-xl0019") || strings.HasPrefix(pid, "-xl0020") {
+				isPost0019 = true
 			}
+		}
+	}
+	if peer.ClientName != "" {
+		cn := strings.ToLower(peer.ClientName)
+		if strings.HasPrefix(cn, "xunlei") {
+			isXunlei = true
+			if strings.Contains(cn, "0019") || strings.Contains(cn, "0.0.1.9") ||
+				strings.Contains(cn, "0020") || strings.Contains(cn, "0.0.2.0") {
+				isPost0019 = true
+			}
+		}
+	}
+	if !isXunlei {
+		return domain.CheckResult{Action: domain.ActionNoAction}
+	}
+	if !isPost0019 {
+		return domain.CheckResult{
+			ModuleName:  m.Name(),
+			RuleName:    "anti-vampire:xunlei-non-0019",
+			Action:      domain.ActionBan,
+			Duration:    m.duration,
+			Description: fmt.Sprintf("Banned non-0019/0020 Xunlei client (%s / %s)", peer.PeerID, peer.ClientName),
+		}
+	}
+	if torrent.Progress >= 1.0 {
+		return domain.CheckResult{
+			ModuleName:  m.Name(),
+			RuleName:    "anti-vampire:xunlei-0019-seeding",
+			Action:      domain.ActionBan,
+			Duration:    m.duration,
+			Description: fmt.Sprintf("Banned Xunlei 0019/0020 on seeding torrent (%s / %s)", peer.PeerID, peer.ClientName),
 		}
 	}
 	return domain.CheckResult{Action: domain.ActionNoAction}

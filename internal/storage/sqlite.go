@@ -155,6 +155,9 @@ func (s *Store) migrate(ctx context.Context) error {
 	if err := s.EnsureMonitoringSchema(ctx); err != nil {
 		return fmt.Errorf("apply monitoring schema: %w", err)
 	}
+	if err := s.EnsureExtendedSchema(ctx); err != nil {
+		return fmt.Errorf("apply extended schema: %w", err)
+	}
 	if hasFlyway {
 		_, _ = s.db.ExecContext(ctx,
 			`INSERT OR REPLACE INTO metadata(k, v) VALUES('go_migration_flyway_adopted', ?)`,

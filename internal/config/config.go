@@ -172,6 +172,7 @@ type ModuleConfig struct {
 	AutoRangeBan                AutoRangeBanConfig                `yaml:"auto-range-ban" json:"autoRangeBan"`
 	IdleConnectionDosProtection IdleConnectionDosProtectionConfig `yaml:"idle-connection-dos-protection" json:"idleConnectionDosProtection"`
 	AntiVampire                 AntiVampireConfig                 `yaml:"anti-vampire" json:"antiVampire"`
+	PTRBlacklist                PTRBlacklistConfig                `yaml:"ptr-blacklist" json:"ptrBlacklist"`
 	ExpressionRule              ExpressionRuleConfig              `yaml:"expression-rule" json:"expressionRule"`
 }
 
@@ -272,15 +273,34 @@ type AutoRangeBanConfig struct {
 }
 
 type IdleConnectionDosProtectionConfig struct {
-	Enabled                   bool   `yaml:"enabled" json:"enabled"`
-	BanDuration               string `yaml:"ban-duration" json:"banDuration"`
-	MaxAllowedIdleTimeSec     int    `yaml:"max-allowed-idle-time" json:"maxAllowedIdleTime"`
-	MinStatusChangeSpeedBytes int64  `yaml:"min-status-change-speed" json:"minStatusChangeSpeed"`
+	Enabled                   bool    `yaml:"enabled" json:"enabled"`
+	BanDuration               string  `yaml:"ban-duration" json:"banDuration"`
+	MaxAllowedIdleTimeMillis  int64   `yaml:"max-allowed-idle-time" json:"maxAllowedIdleTime"`
+	IdleSpeedThreshold        int64   `yaml:"idle-speed-threshold" json:"idleSpeedThreshold"`
+	MinStatusChangePercentage float64 `yaml:"min-status-change-percentage" json:"minStatusChangePercentage"`
+	ResetOnStatusChange       bool    `yaml:"reset-on-status-change" json:"resetOnStatusChange"`
+	ProtectMode               int     `yaml:"protect-mode" json:"protectMode"`
+	MinStatusChangeSpeedBytes int64   `yaml:"min-status-change-speed,omitempty" json:"minStatusChangeSpeed,omitempty"`
+}
+
+type AntiVampirePresetToggle struct {
+	Enabled bool `yaml:"enabled" json:"enabled"`
+}
+
+type AntiVampirePresetsConfig struct {
+	Xunlei AntiVampirePresetToggle `yaml:"xunlei" json:"xunlei"`
 }
 
 type AntiVampireConfig struct {
-	Enabled     bool   `yaml:"enabled" json:"enabled"`
-	BanDuration string `yaml:"ban-duration" json:"banDuration"`
+	Enabled     bool                     `yaml:"enabled" json:"enabled"`
+	BanDuration string                   `yaml:"ban-duration" json:"banDuration"`
+	Presets     AntiVampirePresetsConfig `yaml:"presets" json:"presets"`
+}
+
+type PTRBlacklistConfig struct {
+	Enabled     bool     `yaml:"enabled" json:"enabled"`
+	BanDuration string   `yaml:"ban-duration" json:"banDuration"`
+	PTRRules    []string `yaml:"ptr-rules" json:"ptrRules"`
 }
 
 type ExpressionRuleConfig struct {
@@ -409,12 +429,22 @@ func DefaultProfileConfig() *ProfileConfig {
 			},
 			IdleConnectionDosProtection: IdleConnectionDosProtectionConfig{
 				Enabled:                   false,
-				BanDuration:               "600000",
-				MaxAllowedIdleTimeSec:     600,
-				MinStatusChangeSpeedBytes: 1024,
+				BanDuration:               "900000",
+				MaxAllowedIdleTimeMillis:  300000,
+				IdleSpeedThreshold:        64,
+				MinStatusChangePercentage: 0.001,
+				ResetOnStatusChange:       true,
+				ProtectMode:               0,
 			},
 			AntiVampire: AntiVampireConfig{
 				Enabled:     true,
+				BanDuration: "14400000",
+				Presets: AntiVampirePresetsConfig{
+					Xunlei: AntiVampirePresetToggle{Enabled: true},
+				},
+			},
+			PTRBlacklist: PTRBlacklistConfig{
+				Enabled:     false,
 				BanDuration: "default",
 			},
 			ExpressionRule: ExpressionRuleConfig{
@@ -452,17 +482,23 @@ func resolveConfigPath(dataDir, filename string) string {
 	return javaPath
 }
 
+func releaseDefaultFile(path string, raw []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, raw, 0o644)
+}
+
 func LoadOrCreateMain(dataDir string) (*MainConfig, error) {
 	path := resolveConfigPath(dataDir, "config.yml")
 	cfg := DefaultMainConfig()
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
-		if err := SaveYAML(path, cfg); err != nil {
+		if err := releaseDefaultFile(path, DefaultConfigYAML); err != nil {
 			return nil, err
 		}
-		return cfg, nil
-	}
-	if err != nil {
+		data = DefaultConfigYAML
+	} else if err != nil {
 		return nil, fmt.Errorf("read config.yml: %w", err)
 	}
 	if err := yaml.Unmarshal(data, cfg); err != nil {
@@ -476,12 +512,11 @@ func LoadOrCreateProfile(dataDir string) (*ProfileConfig, error) {
 	cfg := DefaultProfileConfig()
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
-		if err := SaveYAML(path, cfg); err != nil {
+		if err := releaseDefaultFile(path, DefaultProfileYAML); err != nil {
 			return nil, err
 		}
-		return cfg, nil
-	}
-	if err != nil {
+		data = DefaultProfileYAML
+	} else if err != nil {
 		return nil, fmt.Errorf("read profile.yml: %w", err)
 	}
 	if err := yaml.Unmarshal(data, cfg); err != nil {
