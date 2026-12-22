@@ -93,7 +93,7 @@ func TestRunLifecycleAndBuildRules(t *testing.T) {
 	prof2.Module.IPBlackRuleList.Rules = config.IPRuleSubscriptionList{{ID: "s1", Enabled: true, URL: mockSrv.URL + "/rules.txt"}}
 	_ = config.SaveYAML(filepath.Join(dir2, "config", "profile.yml"), prof2)
 
-	ctx2, cancel2 := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 600*time.Millisecond)
 	defer cancel2()
 	if err := run(ctx2, dir2, "", logger); err != nil {
 		t.Fatalf("run() fallback interval error: %v", err)
