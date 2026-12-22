@@ -164,3 +164,13 @@ func TestRunLifecycleAndBuildRules(t *testing.T) {
 		t.Fatal("expected run() error on invalid listen address")
 	}
 }
+
+func TestBuildRulesWithPTREnabled(t *testing.T) {
+	prof := config.DefaultProfileConfig()
+	prof.Module.PTRBlacklist.Enabled = true
+	prof.Module.PTRBlacklist.PTRRules = []string{`{"method":"ENDS_WITH","content":".bad.example.com"}`}
+	mods, sub, err := buildRules(prof, nil, btn.NewClient(btn.Config{}))
+	if err != nil || sub == nil || len(mods) < 11 {
+		t.Fatalf("expected >=11 rules with PTR enabled, got len=%d err=%v", len(mods), err)
+	}
+}

@@ -124,6 +124,11 @@ type Engine struct {
 	sessionUnbans  atomic.Int64
 	lastWaveMillis atomic.Int64
 	wastedTraffic  atomic.Int64
+	globalPaused   atomic.Bool
+
+	onPeersRetrieved func(ctx context.Context, dlID string, t domain.Torrent, peers []domain.Peer)
+	onBansAdded      func(ctx context.Context, added []domain.BanMetadata)
+	onTrafficSample  func(ctx context.Context, dlID string, uploaded, downloaded int64)
 }
 
 type EngineMetrics struct {
@@ -171,6 +176,19 @@ func (e *Engine) BanList() *BanList {
 	return e.banList
 }
 
+func (e *Engine) Paused() bool      { return e.globalPaused.Load() }
+func (e *Engine) SetPaused(v bool)  { e.globalPaused.Store(v) }
+
+func (e *Engine) SetHooks(
+	onPeers func(ctx context.Context, dlID string, t domain.Torrent, peers []domain.Peer),
+	onBans func(ctx context.Context, added []domain.BanMetadata),
+	onTraffic func(ctx context.Context, dlID string, uploaded, downloaded int64),
+) {
+	e.onPeersRetrieved = onPeers
+	e.onBansAdded = onBans
+	e.onTrafficSample = onTraffic
+}
+
 func (e *Engine) Metrics() EngineMetrics {
 	return EngineMetrics{
 		BanWaves:       e.waveCount.Load(),
@@ -191,8 +209,15 @@ func (e *Engine) LoadPersistedBans(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	e.banList.Load(loaded)
-	e.emitLog("INFO", fmt.Sprintf("Loaded %d persisted active bans", len(loaded)))
+	filtered := make(map[netip.Prefix]domain.BanMetadata, len(loaded))
+	for p, m := range loaded {
+		if e.isIgnored(p.Addr()) {
+			continue
+		}
+		filtered[p] = m
+	}
+	e.banList.Load(filtered)
+	e.emitLog("INFO", fmt.Sprintf("Loaded %d persisted active bans", len(filtered)))
 	return nil
 }
 
@@ -220,6 +245,9 @@ type downloaderSnapshot struct {
 }
 
 func (e *Engine) RunBanWave(ctx context.Context) {
+	if e.globalPaused.Load() {
+		return
+	}
 	start := time.Now()
 	now := start
 
@@ -271,6 +299,11 @@ func (e *Engine) RunBanWave(ctx context.Context) {
 				totalPeers += len(peers)
 			}
 
+			if e.onTrafficSample != nil {
+				if st, err := dl.Stats(dlCtx); err == nil {
+					e.onTrafficSample(dlCtx, dl.ID(), st.TotalUploaded, st.TotalDownloaded)
+				}
+			}
 			e.dlManager.UpdateStatus(dl.ID(), "HEALTHY", "OK", len(torrents), totalPeers, false)
 			snapMu.Lock()
 			snapshots = append(snapshots, downloaderSnapshot{dl: dl, torrents: torrents, peers: peerMap})
@@ -284,6 +317,14 @@ func (e *Engine) RunBanWave(ctx context.Context) {
 	for _, snap := range snapshots {
 		for _, t := range snap.torrents {
 			peers := snap.peers[t.Hash]
+			if e.onPeersRetrieved != nil && len(peers) > 0 {
+				e.onPeersRetrieved(ctx, snap.dl.ID(), t, peers)
+			}
+			for _, r := range e.rules {
+				if obs, ok := r.(interface{ OnPeersRetrieved([]domain.Peer) }); ok {
+					obs.OnPeersRetrieved(peers)
+				}
+			}
 			for _, p := range peers {
 				e.checkCount.Add(1)
 				if !p.Address.IsValid() || e.isIgnored(p.Address) || e.banList.Contains(p.Address) {
@@ -353,6 +394,9 @@ func (e *Engine) RunBanWave(ctx context.Context) {
 		}
 	}
 
+	if len(added) > 0 && e.onBansAdded != nil {
+		e.onBansAdded(ctx, added)
+	}
 	banChanged := len(added) > 0 || len(removed) > 0
 	fullMap, fullPrefixes := e.banList.Snapshot()
 	if banChanged && e.persistBans && e.store != nil {

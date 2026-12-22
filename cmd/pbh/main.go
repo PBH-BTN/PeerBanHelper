@@ -17,6 +17,7 @@ import (
 	"github.com/PBH-BTN/peerbanhelper-go/internal/banpipeline"
 	"github.com/PBH-BTN/peerbanhelper-go/internal/btn"
 	"github.com/PBH-BTN/peerbanhelper-go/internal/config"
+	"github.com/PBH-BTN/peerbanhelper-go/internal/domain"
 	"github.com/PBH-BTN/peerbanhelper-go/internal/downloader"
 	"github.com/PBH-BTN/peerbanhelper-go/internal/downloader/aria2next"
 	"github.com/PBH-BTN/peerbanhelper-go/internal/downloader/biglybt"
@@ -25,8 +26,9 @@ import (
 	"github.com/PBH-BTN/peerbanhelper-go/internal/downloader/qbittorrent"
 	"github.com/PBH-BTN/peerbanhelper-go/internal/downloader/transmission"
 	"github.com/PBH-BTN/peerbanhelper-go/internal/ipdb"
-	"github.com/PBH-BTN/peerbanhelper-go/internal/module/rule"
 	"github.com/PBH-BTN/peerbanhelper-go/internal/lab"
+	"github.com/PBH-BTN/peerbanhelper-go/internal/module/rule"
+	"github.com/PBH-BTN/peerbanhelper-go/internal/monitor"
 	"github.com/PBH-BTN/peerbanhelper-go/internal/nat"
 	"github.com/PBH-BTN/peerbanhelper-go/internal/task"
 	"github.com/PBH-BTN/peerbanhelper-go/internal/plus"
@@ -51,6 +53,9 @@ func main() {
 }
 
 func run(ctx context.Context, dataDir, webUIDir string, logger *slog.Logger) error {
+	runCtx, cancelRun := context.WithCancel(ctx)
+	defer cancelRun()
+	ctx = runCtx
 	logBroker := web.NewLogBroker(300)
 
 	mainCfg, err := config.LoadOrCreateMain(dataDir)
@@ -79,6 +84,9 @@ func run(ctx context.Context, dataDir, webUIDir string, logger *slog.Logger) err
 		filepath.Join(dataDir, "geoip", "GeoLite2-City.mmdb"),
 		filepath.Join(dataDir, "geoip", "GeoLite2-ASN.mmdb"),
 	)
+	if geoCN, err := ipdb.OpenGeoCN(filepath.Join(dataDir, "geoip", "GeoCN.mmdb")); err == nil && geoCN != nil {
+		defer geoCN.Close()
+	}
 
 	btnClient := btn.NewClient(mainCfg.BTN)
 	pushDisp := push.NewDispatcher(mainCfg.Push)
@@ -129,6 +137,27 @@ func run(ctx context.Context, dataDir, webUIDir string, logger *slog.Logger) err
 		},
 	)
 	engineRef = engine
+	monSvc := monitor.NewService(store)
+	engine.SetHooks(
+		func(hctx context.Context, dlID string, t domain.Torrent, peers []domain.Peer) {
+			_ = monSvc.OnPeersRetrieved(hctx, dlID, t, peers)
+		},
+		func(hctx context.Context, added []domain.BanMetadata) {
+			if mainCfg.BTN.Enabled && len(added) > 0 {
+				go func(bans []domain.BanMetadata) {
+					_ = btnClient.SubmitBans(hctx, bans)
+				}(added)
+			}
+			if len(pushDisp.List()) > 0 && len(added) > 0 {
+				go func(n int) {
+					_ = pushDisp.SendAll(hctx, "PeerBanHelper Ban Alert", fmt.Sprintf("Banned %d peer(s) in latest wave.", n))
+				}(len(added))
+			}
+		},
+		func(hctx context.Context, dlID string, uploaded, downloaded int64) {
+			_ = monSvc.RecordTraffic(hctx, dlID, uploaded, downloaded)
+		},
+	)
 
 	if err := engine.LoadPersistedBans(ctx); err != nil {
 		logger.Warn("failed to load persisted bans", "err", err)
@@ -168,7 +197,9 @@ func run(ctx context.Context, dataDir, webUIDir string, logger *slog.Logger) err
 				case <-ctx.Done():
 					return
 				case <-ticker.C:
+					_, _ = btnClient.CheckReconfigure(ctx)
 					_ = btnClient.SyncConfigAndRules(ctx)
+					_ = btnClient.SendHeartbeat(ctx)
 				}
 			}
 		}()
@@ -177,14 +208,23 @@ func run(ctx context.Context, dataDir, webUIDir string, logger *slog.Logger) err
 	go engine.Run(ctx)
 
 	webServer := web.NewServer(mainCfg, dataDir, dlManager, engine, store, logBroker, web.OptionalServices{
-		BTN:      btnClient,
-		Push:     pushDisp,
-		NAT:      natMgr,
-		Plus:     plusMgr,
-		Lab:      lab.NewLaboratory("pbh-go", true),
-		Tasks:    task.NewManager(),
-		Profile:  profileCfg,
-		WebUIDir: webUIDir,
+		BTN:       btnClient,
+		Push:      pushDisp,
+		NAT:       natMgr,
+		Plus:      plusMgr,
+		Lab:       lab.NewLaboratory("pbh-go", true),
+		Tasks:     task.NewManager(),
+		IPDB:      ipdbMgr,
+		IPSubRule: ipSubRule,
+		Profile:   profileCfg,
+		OnReload: func() error {
+			if ipSubRule != nil && ipSubRule.Enabled() {
+				_, _ = ipSubRule.RefreshAll(ctx)
+			}
+			return nil
+		},
+		OnShutdown: cancelRun,
+		WebUIDir:   webUIDir,
 	})
 	addr := fmt.Sprintf("%s:%d", mainCfg.Server.Address, mainCfg.Server.HTTP)
 	ln, err := net.Listen("tcp", addr)
@@ -234,17 +274,13 @@ func buildRules(profile *config.ProfileConfig, activePrefixes func() []netip.Pre
 	autoRange := rule.NewAutoRangeBan(profile.Module.AutoRangeBan, globalDur, activePrefixes)
 	idleDos := rule.NewIdleConnectionDosProtection(profile.Module.IdleConnectionDosProtection, globalDur)
 	antiVampire := rule.NewAntiVampire(profile.Module.AntiVampire, globalDur)
-	ptrRule, err := rule.NewPTRBlacklist(profile.Module.PTRBlacklist, globalDur, nil)
-	if err != nil {
-		return nil, nil, err
-	}
 	exprRule, err := rule.NewExpressionRule(profile.Module.ExpressionRule, globalDur)
 	if err != nil {
 		return nil, nil, err
 	}
 	btnRule := btn.NewOnlineRule(btnClient, globalDur)
 
-	return []rule.RuleModule{
+	mods := []rule.RuleModule{
 		peerID,
 		clientName,
 		ipBlack,
@@ -254,8 +290,15 @@ func buildRules(profile *config.ProfileConfig, activePrefixes func() []netip.Pre
 		autoRange,
 		idleDos,
 		antiVampire,
-		ptrRule,
 		exprRule,
 		btnRule,
-	}, ipSub, nil
+	}
+	if profile.Module.PTRBlacklist.Enabled {
+		ptrRule, err := rule.NewPTRBlacklist(profile.Module.PTRBlacklist, globalDur, nil)
+		if err != nil {
+			return nil, nil, err
+		}
+		mods = append(mods, ptrRule)
+	}
+	return mods, ipSub, nil
 }

@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -15,6 +18,8 @@ import (
 	"github.com/PBH-BTN/peerbanhelper-go/internal/btn"
 	"github.com/PBH-BTN/peerbanhelper-go/internal/config"
 	"github.com/PBH-BTN/peerbanhelper-go/internal/downloader"
+	"github.com/PBH-BTN/peerbanhelper-go/internal/ipdb"
+	"github.com/PBH-BTN/peerbanhelper-go/internal/module/rule"
 	"github.com/PBH-BTN/peerbanhelper-go/internal/nat"
 	"github.com/PBH-BTN/peerbanhelper-go/internal/lab"
 	"github.com/PBH-BTN/peerbanhelper-go/internal/plus"
@@ -114,6 +119,8 @@ type OptionalServices struct {
 	Plus       *plus.Manager
 	Lab        *lab.Laboratory
 	Tasks      *task.Manager
+	IPDB       *ipdb.Manager
+	IPSubRule  *rule.IPBlackRuleList
 	Profile    *config.ProfileConfig
 	OnReload   func() error
 	OnShutdown func()
@@ -134,6 +141,7 @@ type Server struct {
 	globalPaused  bool
 	autoStunCfg   map[string]any
 	powChallenges map[string]*pow.Server
+	btnComments   []map[string]any
 }
 
 func NewServer(
@@ -342,8 +350,10 @@ func (s *Server) handleOOBEInit(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errResp("Token is required"))
 		return
 	}
-	s.cfg.Server.Token = strings.TrimSpace(body.Token)
+	tok := strings.TrimSpace(body.Token)
+	s.cfg.Server.Token = tok
 	s.mu.Unlock()
+	s.persistTokenToConfig(tok)
 	writeJSON(w, http.StatusOK, okMsgResp("Initialized", nil))
 }
 
@@ -578,6 +588,8 @@ func (s *Server) handleDismissAllAlerts(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleCounter(w http.ResponseWriter, r *http.Request) {
 	m := s.engine.Metrics()
 	totalHist, _ := s.store.TotalBanHistoryCount(r.Context())
+	trackedSwarm, _ := s.store.CountTrackedSwarm(r.Context())
+	weeklySessions, _ := s.store.CountWeeklySessions(r.Context())
 	var blockRate float64
 	if m.PeersChecked > 0 {
 		blockRate = float64(m.SessionBans) / float64(m.PeersChecked)
@@ -589,16 +601,15 @@ func (s *Server) handleCounter(w http.ResponseWriter, r *http.Request) {
 		"banlistCounter":    m.ActiveBans,
 		"bannedIpCounter":   m.ActiveBans,
 		"peersBlockRate":    blockRate,
-		"trackedSwarmCount": 0,
+		"trackedSwarmCount": trackedSwarm,
 		"wastedTraffic":     m.WastedTraffic,
-		"weeklySessions":    0,
+		"weeklySessions":    weeklySessions,
 		"banCounter":        totalHist,
 	}))
 }
 
 func (s *Server) handleBanTrends(w http.ResponseWriter, r *http.Request) {
-	end := time.Now()
-	start := end.AddDate(0, 0, -14)
+	start, end := parseTimeRange(r, 14*24*time.Hour)
 	pts, err := s.store.QueryBanTrends(r.Context(), start, end)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errResp(err.Error()))
@@ -620,10 +631,19 @@ func (s *Server) handleTrafficChart(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleBTNStatus(w http.ResponseWriter, _ *http.Request) {
 	if s.opt.BTN == nil {
-		writeJSON(w, http.StatusOK, okResp(btn.Status{Enabled: false}))
+		writeJSON(w, http.StatusOK, okResp(map[string]any{
+			"enabled":   false,
+			"abilities": []any{},
+		}))
 		return
 	}
-	writeJSON(w, http.StatusOK, okResp(s.opt.BTN.Status()))
+	writeJSON(w, http.StatusOK, okResp(struct {
+		btn.Status
+		Abilities []btn.AbilityStatus `json:"abilities"`
+	}{
+		Status:    s.opt.BTN.Status(),
+		Abilities: s.opt.BTN.Abilities(),
+	}))
 }
 
 func (s *Server) handlePlusStatus(w http.ResponseWriter, _ *http.Request) {
@@ -715,4 +735,43 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func parseTimeRange(r *http.Request, defaultWindow time.Duration) (time.Time, time.Time) {
+	end := time.Now()
+	start := end.Add(-defaultWindow)
+	if v := r.URL.Query().Get("endAt"); v != "" {
+		if ms, err := strconv.ParseInt(v, 10, 64); err == nil && ms > 0 {
+			end = time.UnixMilli(ms)
+		}
+	}
+	if v := r.URL.Query().Get("startAt"); v != "" {
+		if ms, err := strconv.ParseInt(v, 10, 64); err == nil && ms > 0 {
+			start = time.UnixMilli(ms)
+		}
+	}
+	return start, end
+}
+
+var tokenLineRe = regexp.MustCompile(`(?m)^([ 	]*token:[ 	]*).*$`)
+
+func (s *Server) persistTokenToConfig(token string) {
+	if s.cfgDir == "" || token == "" {
+		return
+	}
+	candidates := []string{
+		filepath.Join(s.cfgDir, "config", "config.yml"),
+		filepath.Join(s.cfgDir, "config.yml"),
+	}
+	for _, p := range candidates {
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		if tokenLineRe.Match(raw) {
+			updated := tokenLineRe.ReplaceAll(raw, []byte(`${1}`+strconv.Quote(token)))
+			_ = os.WriteFile(p, updated, 0o644)
+		}
+		return
+	}
 }

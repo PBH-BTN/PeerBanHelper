@@ -469,3 +469,163 @@ func (s *Store) UpsertTorrent(ctx context.Context, t domain.Torrent) (int64, err
 	err = s.db.QueryRowContext(ctx, `SELECT id FROM torrents WHERE info_hash=?`, t.Hash).Scan(&id)
 	return id, err
 }
+
+// --- Targeted SQL Queries for Peer/Torrent/Chart/Counter Controllers ---
+
+type PeerIPSummary struct {
+	Found         bool  `json:"found"`
+	AccessCount   int64 `json:"accessCount"`
+	BanCount      int64 `json:"banCount"`
+	FirstTimeSeen int64 `json:"firstTimeSeen"`
+	LastTimeSeen  int64 `json:"lastTimeSeen"`
+	Uploaded      int64 `json:"uploaded"`
+	Downloaded    int64 `json:"downloaded"`
+}
+
+func (s *Store) GetPeerSummaryByIP(ctx context.Context, ip string) (PeerIPSummary, error) {
+	var out PeerIPSummary
+	err := s.db.QueryRowContext(ctx, `
+		SELECT COUNT(*), COALESCE(MIN(first_time_seen), 0), COALESCE(MAX(last_time_seen), 0),
+			COALESCE(SUM(uploaded), 0), COALESCE(SUM(downloaded), 0)
+		FROM peer_records WHERE address=?`, ip).
+		Scan(&out.AccessCount, &out.FirstTimeSeen, &out.LastTimeSeen, &out.Uploaded, &out.Downloaded)
+	if err != nil {
+		return out, err
+	}
+	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM history WHERE ip=?`, ip).Scan(&out.BanCount)
+	out.Found = out.AccessCount > 0 || out.BanCount > 0
+	return out, nil
+}
+
+func (s *Store) QueryBanLogsByIP(ctx context.Context, ip string, limit, offset int) ([]domain.BanLogEntry, int64, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	var total int64
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM history WHERE ip=?`, ip).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT h.ban_at, h.unban_at, h.ip, h.port,
+		       COALESCE(h.peer_id, ''), COALESCE(h.peer_client_name, ''),
+		       COALESCE(h.peer_uploaded, 0), COALESCE(h.peer_downloaded, 0),
+		       h.peer_progress, h.downloader_progress,
+		       COALESCE(t.info_hash, ''), COALESCE(t.name, ''), COALESCE(t.size, 0),
+		       COALESCE(h.module_name, ''), COALESCE(h.rule_name, ''), COALESCE(h.description, ''), COALESCE(h.flags, ''), COALESCE(h.downloader, '')
+		FROM history h
+		LEFT JOIN torrents t ON h.torrent_id = t.id
+		WHERE h.ip=? ORDER BY h.ban_at DESC LIMIT ? OFFSET ?`, ip, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	out := make([]domain.BanLogEntry, 0)
+	for rows.Next() {
+		var e domain.BanLogEntry
+		var dlID string
+		if err := rows.Scan(&e.BanAt, &e.UnbanAt, &e.IP, &e.Port, &e.PeerID, &e.PeerClientName,
+			&e.PeerUploaded, &e.PeerDownloaded, &e.PeerProgress, &e.DownloaderProgress,
+			&e.TorrentInfoHash, &e.TorrentName, &e.TorrentSize,
+			&e.ModuleName, &e.RuleName, &e.Description, &e.Flags, &dlID); err != nil {
+			return nil, 0, err
+		}
+		e.Downloader = domain.DownloaderRef{ID: dlID, Name: dlID}
+		out = append(out, e)
+	}
+	return out, total, rows.Err()
+}
+
+func (s *Store) QueryBanLogsByTorrentHash(ctx context.Context, infoHash string, limit, offset int) ([]domain.BanLogEntry, int64, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	var total int64
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM history h JOIN torrents t ON h.torrent_id = t.id WHERE t.info_hash=?`, infoHash).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT h.ban_at, h.unban_at, h.ip, h.port,
+		       COALESCE(h.peer_id, ''), COALESCE(h.peer_client_name, ''),
+		       COALESCE(h.peer_uploaded, 0), COALESCE(h.peer_downloaded, 0),
+		       h.peer_progress, h.downloader_progress,
+		       COALESCE(t.info_hash, ''), COALESCE(t.name, ''), COALESCE(t.size, 0),
+		       COALESCE(h.module_name, ''), COALESCE(h.rule_name, ''), COALESCE(h.description, ''), COALESCE(h.flags, ''), COALESCE(h.downloader, '')
+		FROM history h
+		JOIN torrents t ON h.torrent_id = t.id
+		WHERE t.info_hash=? ORDER BY h.ban_at DESC LIMIT ? OFFSET ?`, infoHash, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	out := make([]domain.BanLogEntry, 0)
+	for rows.Next() {
+		var e domain.BanLogEntry
+		var dlID string
+		if err := rows.Scan(&e.BanAt, &e.UnbanAt, &e.IP, &e.Port, &e.PeerID, &e.PeerClientName,
+			&e.PeerUploaded, &e.PeerDownloaded, &e.PeerProgress, &e.DownloaderProgress,
+			&e.TorrentInfoHash, &e.TorrentName, &e.TorrentSize,
+			&e.ModuleName, &e.RuleName, &e.Description, &e.Flags, &dlID); err != nil {
+			return nil, 0, err
+		}
+		e.Downloader = domain.DownloaderRef{ID: dlID, Name: dlID}
+		out = append(out, e)
+	}
+	return out, total, rows.Err()
+}
+
+func (s *Store) ListPeerRecordsByTorrentHash(ctx context.Context, infoHash string, limit, offset int) ([]PeerRecord, int64, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	var total int64
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM peer_records pr JOIN torrents t ON pr.torrent_id = t.id WHERE t.info_hash=?`, infoHash).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT pr.id, pr.address, pr.torrent_id, pr.downloader, COALESCE(pr.peer_id,''), COALESCE(pr.client_name,''),
+			pr.uploaded, pr.downloaded, COALESCE(pr.last_flags,''), pr.first_time_seen, pr.last_time_seen
+		FROM peer_records pr
+		JOIN torrents t ON pr.torrent_id = t.id
+		WHERE t.info_hash=? ORDER BY pr.last_time_seen DESC LIMIT ? OFFSET ?`, infoHash, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	out := make([]PeerRecord, 0)
+	for rows.Next() {
+		var r PeerRecord
+		if err := rows.Scan(&r.ID, &r.Address, &r.TorrentID, &r.Downloader, &r.PeerID, &r.ClientName,
+			&r.Uploaded, &r.Downloaded, &r.LastFlags, &r.FirstTimeSeen, &r.LastTimeSeen); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, r)
+	}
+	return out, total, rows.Err()
+}
+
+func (s *Store) CountWeeklySessions(ctx context.Context) (int64, error) {
+	since := time.Now().Add(-7 * 24 * time.Hour).UnixMilli()
+	var n int64
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(total_connections), 0) FROM peer_connection_metrics WHERE timeframe_at >= ?`, since).Scan(&n)
+	return n, err
+}
+
+func (s *Store) ListDistinctPeerIPs(ctx context.Context, limit int) ([]string, error) {
+	if limit <= 0 {
+		limit = 500
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT address FROM peer_records LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]string, 0)
+	for rows.Next() {
+		var ip string
+		if err := rows.Scan(&ip); err != nil {
+			return nil, err
+		}
+		out = append(out, ip)
+	}
+	return out, rows.Err()
+}

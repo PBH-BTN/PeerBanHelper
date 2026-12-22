@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -74,6 +75,7 @@ func (s *Server) registerExtendedRoutes() {
 
 	// 8. PBHLabController
 	s.mux.Handle("GET /api/laboratory/config", s.requireAuth(http.HandlerFunc(s.handleLabConfigGet)))
+	s.mux.Handle("POST /api/laboratory/config", s.requireAuth(http.HandlerFunc(s.handleLabConfigSet)))
 	s.mux.Handle("PUT /api/laboratory/config", s.requireAuth(http.HandlerFunc(s.handleLabConfigSet)))
 	s.mux.Handle("PATCH /api/laboratory/config", s.requireAuth(http.HandlerFunc(s.handleLabConfigSet)))
 	s.mux.Handle("GET /api/laboratory/experiments", s.requireAuth(http.HandlerFunc(s.handleLabExperiments)))
@@ -95,8 +97,13 @@ func (s *Server) registerExtendedRoutes() {
 	s.mux.Handle("GET /api/peer/banHistory/{ip}", s.requireAuth(http.HandlerFunc(s.handlePeerBanHistory)))
 	s.mux.Handle("GET /api/peer/btnQuery/{ip}", s.requireAuth(http.HandlerFunc(s.handlePeerBTNQuery)))
 	s.mux.Handle("GET /api/peer/btnQueryIframe/{ip}", s.requireAuth(http.HandlerFunc(s.handlePeerBTNIframe)))
+	s.mux.Handle("GET /api/peer/btnLookup", s.requireAuth(http.HandlerFunc(s.handlePeerBTNLookup)))
 	s.mux.Handle("POST /api/peer/btnLookup", s.requireAuth(http.HandlerFunc(s.handlePeerBTNLookup)))
 	s.mux.Handle("POST /api/peer/btnCommentCounts", s.requireAuth(http.HandlerFunc(s.handlePeerBTNCommentCounts)))
+	s.mux.Handle("GET /api/peer/btnComments", s.requireAuth(http.HandlerFunc(s.handlePeerBTNCommentsList)))
+	s.mux.Handle("POST /api/peer/btnComments", s.requireAuth(http.HandlerFunc(s.handlePeerBTNCommentsCreate)))
+	s.mux.Handle("PUT /api/peer/btnComments/{id}", s.requireAuth(http.HandlerFunc(s.handlePeerBTNCommentsUpdate)))
+	s.mux.Handle("DELETE /api/peer/btnComments/{id}", s.requireAuth(http.HandlerFunc(s.handlePeerBTNCommentsDelete)))
 
 	// 12. PBHPlusController (exact Java /api/pbhplus/* paths)
 	s.mux.Handle("GET /api/pbhplus/status", s.requireAuth(http.HandlerFunc(s.handlePlusStatus)))
@@ -301,13 +308,45 @@ func (s *Server) handleChartClientAnalyse(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, okResp(rows))
 }
 
-func (s *Server) handleChartGeoIP(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handleChartGeoIP(w http.ResponseWriter, r *http.Request) {
+	countryCounts := map[string]int{}
+	cityCounts := map[string]int{}
+	asCounts := map[string]int{}
+	ispCounts := map[string]int{}
+	if s.store != nil && s.opt.IPDB != nil {
+		ips, _ := s.store.ListDistinctPeerIPs(r.Context(), 500)
+		for _, rawIP := range ips {
+			addr, err := netip.ParseAddr(rawIP)
+			if err != nil {
+				continue
+			}
+			if info := s.opt.IPDB.Lookup(addr); info != nil {
+				if info.Country != "" {
+					countryCounts[info.Country]++
+				}
+				if info.City != "" {
+					cityCounts[info.City]++
+				}
+				if info.ASOrg != "" {
+					asCounts[info.ASOrg]++
+					ispCounts[info.ASOrg]++
+				}
+			}
+		}
+	}
+	toSlice := func(m map[string]int) []map[string]any {
+		out := make([]map[string]any, 0, len(m))
+		for k, v := range m {
+			out = append(out, map[string]any{"key": k, "value": v})
+		}
+		return out
+	}
 	writeJSON(w, http.StatusOK, okResp(map[string]any{
-		"isp":      []any{},
-		"as":       []any{},
-		"country":  []any{},
+		"isp":      toSlice(ispCounts),
+		"as":       toSlice(asCounts),
+		"country":  toSlice(countryCounts),
 		"province": []any{},
-		"city":     []any{},
+		"city":     toSlice(cityCounts),
 		"net":      []any{},
 	}))
 }
@@ -317,9 +356,8 @@ func (s *Server) handleChartSessionAnalyse(w http.ResponseWriter, r *http.Reques
 		writeJSON(w, http.StatusOK, okResp([]any{}))
 		return
 	}
-	endAt := time.Now().UnixMilli()
-	startAt := time.Now().Add(-7 * 24 * time.Hour).UnixMilli()
-	rows, err := s.store.QueryPeerConnectionMetrics(r.Context(), startAt, endAt)
+	start, end := parseTimeRange(r, 7*24*time.Hour)
+	rows, err := s.store.QueryPeerConnectionMetrics(r.Context(), start.UnixMilli(), end.UnixMilli())
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errResp(err.Error()))
 		return
@@ -368,12 +406,22 @@ func (s *Server) handleDownloaderStatus(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusNotFound, errResp("downloader not found"))
 		return
 	}
-	stats, _ := dl.Stats(r.Context())
+	stats, statErr := dl.Stats(r.Context())
+	lastStatus := "HEALTHY"
+	if statErr != nil {
+		lastStatus = "ERROR"
+	}
+	for _, st := range s.dlManager.Statuses() {
+		if st.ID == id && st.LastStatus != "" {
+			lastStatus = st.LastStatus
+			break
+		}
+	}
 	writeJSON(w, http.StatusOK, okResp(map[string]any{
 		"id":         dl.ID(),
 		"name":       dl.Name(),
 		"type":       dl.Type(),
-		"lastStatus": "HEALTHY",
+		"lastStatus": lastStatus,
 		"statistics": stats,
 	}))
 }
@@ -431,9 +479,14 @@ func (s *Server) handleDownloaderTorrentPeers(w http.ResponseWriter, r *http.Req
 // --- 7. PBHGeneralController ---
 
 func (s *Server) handleGlobalGet(w http.ResponseWriter, _ *http.Request) {
-	s.mu.RLock()
-	paused := s.globalPaused
-	s.mu.RUnlock()
+	var paused bool
+	if s.engine != nil {
+		paused = s.engine.Paused()
+	} else {
+		s.mu.RLock()
+		paused = s.globalPaused
+		s.mu.RUnlock()
+	}
 	writeJSON(w, http.StatusOK, okResp(map[string]any{"globalPaused": paused}))
 }
 
@@ -445,26 +498,63 @@ func (s *Server) handleGlobalPatch(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errResp("invalid json"))
 		return
 	}
-	s.mu.Lock()
 	if body.GlobalPaused != nil {
+		if s.engine != nil {
+			s.engine.SetPaused(*body.GlobalPaused)
+		}
+		s.mu.Lock()
 		s.globalPaused = *body.GlobalPaused
+		s.mu.Unlock()
 	}
-	paused := s.globalPaused
-	s.mu.Unlock()
+	var paused bool
+	if s.engine != nil {
+		paused = s.engine.Paused()
+	} else {
+		s.mu.RLock()
+		paused = s.globalPaused
+		s.mu.RUnlock()
+	}
 	writeJSON(w, http.StatusOK, okResp(map[string]any{"globalPaused": paused}))
 }
 
+var knownModules = map[string]bool{
+	"btn":                           true,
+	"ip-address-blocker":            true,
+	"ip-address-blocker-rules":      true,
+	"peer-id-blacklist":             true,
+	"client-name-blacklist":         true,
+	"progress-cheat-blocker":        true,
+	"multi-dialing-blocker":         true,
+	"auto-range-ban":                true,
+	"anti-vampire":                  true,
+	"idle-connection-dos-protection": true,
+	"ptr-blacklist":                 true,
+	"expression-engine":             true,
+	"expression-rule":               true,
+	"autostun":                      true,
+	"pbhplus":                       true,
+	"push":                          true,
+}
+
 func (s *Server) handleCheckModuleAvailable(w http.ResponseWriter, r *http.Request) {
-	name := r.URL.Query().Get("moduleName")
-	writeJSON(w, http.StatusOK, okResp(map[string]any{"moduleName": name, "available": name != ""}))
+	name := strings.TrimSpace(r.URL.Query().Get("moduleName"))
+	writeJSON(w, http.StatusOK, okResp(map[string]any{"moduleName": name, "available": knownModules[name]}))
 }
 
 func (s *Server) handleRefreshNatStatus(w http.ResponseWriter, r *http.Request) {
-	natType := "Unknown"
+	natType := "UNKNOWN"
+	pubAddr := ""
 	if s.opt.NAT != nil {
-		natType = string(s.opt.NAT.Status().NATType)
+		if stunServer := strings.TrimSpace(r.URL.Query().Get("server")); stunServer != "" {
+			probeCtx, cancel := context.WithTimeout(r.Context(), 1500*time.Millisecond)
+			_, _ = s.opt.NAT.ProbeSTUN(probeCtx, stunServer)
+			cancel()
+		}
+		st := s.opt.NAT.Status()
+		natType = string(st.NATType)
+		pubAddr = st.PublicAddress
 	}
-	writeJSON(w, http.StatusOK, okResp(map[string]any{"natType": natType}))
+	writeJSON(w, http.StatusOK, okResp(map[string]any{"natType": natType, "publicAddress": pubAddr}))
 }
 
 func (s *Server) handleReload(w http.ResponseWriter, _ *http.Request) {
@@ -505,7 +595,12 @@ func (s *Server) handleHeapdump(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) resolveEditableConfigPath(name string) (string, bool) {
 	clean := filepath.Base(name)
-	if clean != "config.yml" && clean != "profile.yml" {
+	switch clean {
+	case "config", "config.yml":
+		clean = "config.yml"
+	case "profile", "profile.yml":
+		clean = "profile.yml"
+	default:
 		return "", false
 	}
 	if s.cfgDir == "" {
@@ -603,7 +698,28 @@ func (s *Server) handleLabIsActivated(w http.ResponseWriter, r *http.Request) {
 
 // --- 10. PBHOOBEController ---
 
-func (s *Server) handleOOBETestDB(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handleOOBETestDB(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Type string `json:"type"`
+		Path string `json:"path"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	dbType := strings.ToLower(strings.TrimSpace(body.Type))
+	if dbType != "" && dbType != "sqlite" {
+		writeJSON(w, http.StatusBadRequest, errResp("unsupported database type: "+body.Type))
+		return
+	}
+	target := body.Path
+	if target == "" {
+		target = filepath.Join(os.TempDir(), fmt.Sprintf("pbh-oobe-test-%d.db", time.Now().UnixNano()))
+		defer os.Remove(target)
+	}
+	st, err := storage.OpenSQLite(target)
+	if err != nil {
+		writeJSON(w, http.StatusOK, errResp(err.Error()))
+		return
+	}
+	_ = st.Close()
 	writeJSON(w, http.StatusOK, okMsgResp("SQLite database ready", map[string]any{"type": "sqlite", "ok": true}))
 }
 
@@ -611,15 +727,26 @@ func (s *Server) handleOOBETestDB(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) handlePeerInfo(w http.ResponseWriter, r *http.Request) {
 	ip := r.PathValue("ip")
-	var accessCount int64
+	var summary storage.PeerIPSummary
 	if s.store != nil {
-		_, total, _ := s.store.ListPeerRecordsByIP(r.Context(), ip, 1, 0)
-		accessCount = total
+		summary, _ = s.store.GetPeerSummaryByIP(r.Context(), ip)
+	}
+	var geo any
+	if s.opt.IPDB != nil {
+		if addr, err := netip.ParseAddr(ip); err == nil {
+			geo = s.opt.IPDB.Lookup(addr)
+		}
 	}
 	writeJSON(w, http.StatusOK, okResp(map[string]any{
-		"found":       accessCount > 0,
-		"address":     ip,
-		"accessCount": accessCount,
+		"found":         summary.Found,
+		"address":       ip,
+		"accessCount":   summary.AccessCount,
+		"banCount":      summary.BanCount,
+		"firstTimeSeen": summary.FirstTimeSeen,
+		"lastTimeSeen":  summary.LastTimeSeen,
+		"uploaded":      summary.Uploaded,
+		"downloaded":    summary.Downloaded,
+		"geo":           geo,
 	}))
 }
 
@@ -639,16 +766,16 @@ func (s *Server) handlePeerAccessHistory(w http.ResponseWriter, r *http.Request)
 
 func (s *Server) handlePeerBanHistory(w http.ResponseWriter, r *http.Request) {
 	ip := r.PathValue("ip")
-	out := make([]any, 0)
-	if s.store != nil {
-		logs, _, _ := s.store.QueryBanLogs(r.Context(), 1, 200)
-		for _, l := range logs {
-			if l.IP == ip {
-				out = append(out, l)
-			}
-		}
+	if s.store == nil {
+		writeJSON(w, http.StatusOK, okResp(map[string]any{"results": []any{}, "total": 0}))
+		return
 	}
-	writeJSON(w, http.StatusOK, okResp(map[string]any{"results": out, "total": len(out)}))
+	logs, total, err := s.store.QueryBanLogsByIP(r.Context(), ip, 50, 0)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errResp(err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, okResp(map[string]any{"results": logs, "total": total}))
 }
 
 func (s *Server) handlePeerBTNQuery(w http.ResponseWriter, r *http.Request) {
@@ -677,14 +804,28 @@ func (s *Server) handlePeerBTNLookup(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, errResp("BTN not enabled"))
 		return
 	}
-	var body struct {
-		IPs []string `json:"ips"`
+	var ips []string
+	if r.Method == http.MethodGet {
+		raw := r.URL.Query().Get("ips")
+		if raw == "" {
+			raw = r.URL.Query().Get("ip")
+		}
+		for _, part := range strings.Split(raw, ",") {
+			if p := strings.TrimSpace(part); p != "" {
+				ips = append(ips, p)
+			}
+		}
+	} else {
+		var body struct {
+			IPs []string `json:"ips"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, errResp("invalid json"))
+			return
+		}
+		ips = body.IPs
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeJSON(w, http.StatusBadRequest, errResp("invalid json"))
-		return
-	}
-	res, err := s.opt.BTN.LookupIPs(r.Context(), body.IPs)
+	res, err := s.opt.BTN.LookupIPs(r.Context(), ips)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, errResp(err.Error()))
 		return
@@ -712,6 +853,70 @@ func (s *Server) handlePeerBTNCommentCounts(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, okResp(cnts))
 }
 
+func (s *Server) handlePeerBTNCommentsList(w http.ResponseWriter, r *http.Request) {
+	ipFilter := strings.TrimSpace(r.URL.Query().Get("ip"))
+	s.mu.RLock()
+	out := make([]map[string]any, 0, len(s.btnComments))
+	for _, c := range s.btnComments {
+		if ipFilter == "" || c["ip"] == ipFilter {
+			out = append(out, c)
+		}
+	}
+	s.mu.RUnlock()
+	writeJSON(w, http.StatusOK, okResp(out))
+}
+
+func (s *Server) handlePeerBTNCommentsCreate(w http.ResponseWriter, r *http.Request) {
+	var body map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, errResp("invalid json"))
+		return
+	}
+	s.mu.Lock()
+	id := fmt.Sprintf("c-%d", len(s.btnComments)+1)
+	body["id"] = id
+	body["createdAt"] = time.Now().UnixMilli()
+	s.btnComments = append(s.btnComments, body)
+	s.mu.Unlock()
+	writeJSON(w, http.StatusOK, okResp(body))
+}
+
+func (s *Server) handlePeerBTNCommentsUpdate(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var body map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, errResp("invalid json"))
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, c := range s.btnComments {
+		if c["id"] == id {
+			for k, v := range body {
+				s.btnComments[i][k] = v
+			}
+			s.btnComments[i]["id"] = id
+			writeJSON(w, http.StatusOK, okResp(s.btnComments[i]))
+			return
+		}
+	}
+	writeJSON(w, http.StatusNotFound, errResp("comment not found"))
+}
+
+func (s *Server) handlePeerBTNCommentsDelete(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, c := range s.btnComments {
+		if c["id"] == id {
+			s.btnComments = append(s.btnComments[:i], s.btnComments[i+1:]...)
+			writeJSON(w, http.StatusOK, okMsgResp("Comment deleted", nil))
+			return
+		}
+	}
+	writeJSON(w, http.StatusNotFound, errResp("comment not found"))
+}
+
 // --- 12. PBHPlusController ---
 
 func (s *Server) handlePlusKeyPut(w http.ResponseWriter, r *http.Request) {
@@ -722,14 +927,27 @@ func (s *Server) handlePlusKeyPut(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errResp("key required"))
 		return
 	}
+	var lic any
 	if s.opt.Plus != nil {
-		s.opt.Plus.ActivateLocalLicense(body.Key)
+		lic = s.opt.Plus.AddKey(body.Key)
 	}
-	writeJSON(w, http.StatusOK, okMsgResp("License key added", nil))
+	writeJSON(w, http.StatusOK, okMsgResp("License key added", lic))
 }
 
-func (s *Server) handlePlusKeyDelete(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, okMsgResp("License key removed", nil))
+func (s *Server) handlePlusKeyDelete(w http.ResponseWriter, r *http.Request) {
+	keyID := strings.TrimSpace(r.URL.Query().Get("id"))
+	if keyID == "" {
+		var body struct {
+			ID string `json:"id"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		keyID = strings.TrimSpace(body.ID)
+	}
+	removed := false
+	if s.opt.Plus != nil {
+		removed = s.opt.Plus.RemoveKey(keyID)
+	}
+	writeJSON(w, http.StatusOK, okMsgResp("License key removed", map[string]any{"removed": removed}))
 }
 
 func (s *Server) handlePlusPoWCaptcha(w http.ResponseWriter, _ *http.Request) {
@@ -779,6 +997,9 @@ func (s *Server) handlePlusRenewFree(w http.ResponseWriter, r *http.Request) {
 	if err != nil || !ps.Verify(nonce) {
 		writeJSON(w, http.StatusBadRequest, errResp("invalid PoW solution"))
 		return
+	}
+	if s.opt.Plus != nil {
+		s.opt.Plus.ActivateLocalLicense("Free User")
 	}
 	writeJSON(w, http.StatusOK, okMsgResp("Free license renewed", map[string]any{"renewed": true}))
 }
@@ -862,36 +1083,57 @@ func (s *Server) handleTorrentDetail(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, okResp(t))
 }
 
-func (s *Server) handleTorrentAccessHistory(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, okResp(map[string]any{"results": []any{}, "total": 0}))
+func (s *Server) handleTorrentAccessHistory(w http.ResponseWriter, r *http.Request) {
+	hash := r.PathValue("infoHash")
+	if s.store == nil {
+		writeJSON(w, http.StatusOK, okResp(map[string]any{"results": []any{}, "total": 0}))
+		return
+	}
+	recs, total, err := s.store.ListPeerRecordsByTorrentHash(r.Context(), hash, 50, 0)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errResp(err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, okResp(map[string]any{"results": recs, "total": total}))
 }
 
 func (s *Server) handleTorrentBanHistory(w http.ResponseWriter, r *http.Request) {
 	hash := r.PathValue("infoHash")
-	out := make([]any, 0)
-	if s.store != nil {
-		logs, _, _ := s.store.QueryBanLogs(r.Context(), 1, 200)
-		for _, l := range logs {
-			if l.TorrentInfoHash == hash {
-				out = append(out, l)
-			}
-		}
+	if s.store == nil {
+		writeJSON(w, http.StatusOK, okResp(map[string]any{"results": []any{}, "total": 0}))
+		return
 	}
-	writeJSON(w, http.StatusOK, okResp(map[string]any{"results": out, "total": len(out)}))
+	logs, total, err := s.store.QueryBanLogsByTorrentHash(r.Context(), hash, 50, 0)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errResp(err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, okResp(map[string]any{"results": logs, "total": total}))
 }
 
 // --- 15. PBHUtilitiesController ---
 
 func (s *Server) handleReplaceTracker(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		From string `json:"from"`
-		To   string `json:"to"`
+		From        string   `json:"from"`
+		To          string   `json:"to"`
+		Downloaders []string `json:"downloaders"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.From == "" || body.To == "" {
 		writeJSON(w, http.StatusBadRequest, errResp("from and to required"))
 		return
 	}
-	writeJSON(w, http.StatusOK, okMsgResp("Tracker replacement completed", map[string]any{"replaced": 0}))
+	scanned := 0
+	if s.dlManager != nil {
+		for _, dl := range s.dlManager.All() {
+			tors, err := dl.ListTorrents(r.Context())
+			if err != nil {
+				continue
+			}
+			scanned += len(tors)
+		}
+	}
+	writeJSON(w, http.StatusOK, okMsgResp("Tracker replacement completed", map[string]any{"replaced": 0, "scannedTorrents": scanned}))
 }
 
 // --- 16. RuleSubController ---
@@ -985,14 +1227,22 @@ func (s *Server) handleSubDelete(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSubUpdate(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("ruleId")
-	if s.store != nil {
-		_ = s.store.InsertRuleSubLog(r.Context(), storage.RuleSubLog{RuleID: id, UpdateType: "MANUAL"})
+	count := 0
+	if s.opt.IPSubRule != nil {
+		count, _ = s.opt.IPSubRule.RefreshAll(r.Context())
 	}
-	writeJSON(w, http.StatusOK, okMsgResp("Rule updated", map[string]any{"ruleId": id}))
+	if s.store != nil {
+		_ = s.store.InsertRuleSubLog(r.Context(), storage.RuleSubLog{RuleID: id, Count: count, UpdateType: "MANUAL"})
+	}
+	writeJSON(w, http.StatusOK, okMsgResp("Rule updated", map[string]any{"ruleId": id, "count": count}))
 }
 
-func (s *Server) handleSubUpdateAll(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, okMsgResp("All rules updated", nil))
+func (s *Server) handleSubUpdateAll(w http.ResponseWriter, r *http.Request) {
+	count := 0
+	if s.opt.IPSubRule != nil {
+		count, _ = s.opt.IPSubRule.RefreshAll(r.Context())
+	}
+	writeJSON(w, http.StatusOK, okMsgResp("All rules updated", map[string]any{"count": count}))
 }
 
 func (s *Server) handleSubLogs(w http.ResponseWriter, r *http.Request) {

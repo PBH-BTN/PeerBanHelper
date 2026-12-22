@@ -85,3 +85,39 @@ func (m *Manager) Status() Status {
 		Licenses:  copied,
 	}
 }
+
+// AddKey adds a donation license key to the manager.
+func (m *Manager) AddKey(key string) LicenseInfo {
+	k := strings.TrimSpace(key)
+	sum := sha256.Sum256([]byte(k))
+	lic := LicenseInfo{
+		KeyID:     hex.EncodeToString(sum[:8]),
+		Type:      "DONATION",
+		Holder:    "Supporter",
+		Activated: true,
+	}
+	m.mu.Lock()
+	m.licenses = append(m.licenses, lic)
+	m.mu.Unlock()
+	return lic
+}
+
+// RemoveKey removes a license by keyId (or removes all keys if keyID is empty).
+func (m *Manager) RemoveKey(keyID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if strings.TrimSpace(keyID) == "" {
+		if len(m.licenses) == 0 {
+			return false
+		}
+		m.licenses = nil
+		return true
+	}
+	for i, l := range m.licenses {
+		if l.KeyID == keyID {
+			m.licenses = append(m.licenses[:i], m.licenses[i+1:]...)
+			return true
+		}
+	}
+	return false
+}
