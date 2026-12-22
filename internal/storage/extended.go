@@ -44,9 +44,15 @@ CREATE TABLE IF NOT EXISTS tracked_swarm (
 	downloader_progress REAL NOT NULL DEFAULT 0,
 	peer_id             TEXT NOT NULL DEFAULT '',
 	client_name         TEXT NOT NULL DEFAULT '',
-	peer_progress       REAL NOT NULL DEFAULT 0,
+	peer_progress       TEXT NOT NULL DEFAULT '0',
 	uploaded            INTEGER NOT NULL DEFAULT 0,
+	uploaded_offset     INTEGER NOT NULL DEFAULT 0,
+	upload_speed        INTEGER NOT NULL DEFAULT 0,
+	upload_speed_max    INTEGER NOT NULL DEFAULT 0,
 	downloaded          INTEGER NOT NULL DEFAULT 0,
+	downloaded_offset   INTEGER NOT NULL DEFAULT 0,
+	download_speed      INTEGER NOT NULL DEFAULT 0,
+	download_speed_max  INTEGER NOT NULL DEFAULT 0,
 	last_flags          TEXT NOT NULL DEFAULT '',
 	first_time_seen     INTEGER NOT NULL,
 	last_time_seen      INTEGER NOT NULL,
@@ -82,6 +88,9 @@ CREATE TABLE IF NOT EXISTS pcb_range (
 	progress_difference_counter      INTEGER NOT NULL DEFAULT 0,
 	first_time_seen                  INTEGER NOT NULL DEFAULT 0,
 	last_time_seen                   INTEGER NOT NULL DEFAULT 0,
+	ban_delay_window_end_at          INTEGER NOT NULL DEFAULT 0,
+	fast_pcb_test_execute_at         INTEGER NOT NULL DEFAULT 0,
+	last_torrent_completed_size      INTEGER NOT NULL DEFAULT 0,
 	UNIQUE(range, torrent_id, downloader)
 );
 
@@ -89,8 +98,13 @@ CREATE TABLE IF NOT EXISTS peer_connection_metrics_track (
 	id           INTEGER PRIMARY KEY AUTOINCREMENT,
 	timeframe_at INTEGER NOT NULL,
 	downloader   TEXT NOT NULL,
-	peer_id      INTEGER NOT NULL,
-	UNIQUE(timeframe_at, downloader, peer_id)
+	torrent_id   INTEGER NOT NULL DEFAULT 0,
+	address      TEXT NOT NULL DEFAULT '',
+	port         INTEGER NOT NULL DEFAULT 0,
+	peer_id      TEXT NOT NULL DEFAULT '',
+	client_name  TEXT NOT NULL DEFAULT '',
+	last_flags   TEXT NOT NULL DEFAULT '',
+	UNIQUE(timeframe_at, downloader, torrent_id, address, port)
 );
 `
 
@@ -176,7 +190,7 @@ func (s *Store) ListPeerRecordsByIP(ctx context.Context, ip string, limit, offse
 		return nil, 0, err
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, address, torrent_id, downloader, peer_id, client_name, uploaded, downloaded, last_flags, first_time_seen, last_time_seen
+		SELECT id, address, port, torrent_id, downloader, peer_id, client_name, uploaded, uploaded_offset, upload_speed, downloaded, downloaded_offset, download_speed, last_flags, first_time_seen, last_time_seen
 		FROM peer_records WHERE address=? ORDER BY last_time_seen DESC LIMIT ? OFFSET ?`, ip, limit, offset)
 	if err != nil {
 		return nil, 0, err
@@ -185,7 +199,7 @@ func (s *Store) ListPeerRecordsByIP(ctx context.Context, ip string, limit, offse
 	out := make([]PeerRecord, 0)
 	for rows.Next() {
 		var r PeerRecord
-		if err := rows.Scan(&r.ID, &r.Address, &r.TorrentID, &r.Downloader, &r.PeerID, &r.ClientName, &r.Uploaded, &r.Downloaded, &r.LastFlags, &r.FirstTimeSeen, &r.LastTimeSeen); err != nil {
+		if err := rows.Scan(&r.ID, &r.Address, &r.Port, &r.TorrentID, &r.Downloader, &r.PeerID, &r.ClientName, &r.Uploaded, &r.UploadedOffset, &r.UploadSpeed, &r.Downloaded, &r.DownloadedOffset, &r.DownloadSpeed, &r.LastFlags, &r.FirstTimeSeen, &r.LastTimeSeen); err != nil {
 			return nil, 0, err
 		}
 		out = append(out, r)
@@ -739,4 +753,74 @@ func (s *Store) AnalyseBanHistoryByField(ctx context.Context, field string, limi
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// Vacuum runs SQLite VACUUM to reclaim unused space.
+func (s *Store) Vacuum(ctx context.Context) error {
+	_, err := s.db.ExecContext(ctx, `VACUUM`)
+	return err
+}
+
+type PCBRangeRecord struct {
+	Range                       string
+	TorrentID                   string
+	Downloader                  string
+	LastReportProgress          float64
+	LastReportUploaded          int64
+	TrackingUploadedIncrease    int64
+	RewindCounter               int
+	ProgressDifferenceCounter   int
+	FirstTimeSeen               int64
+	LastTimeSeen                int64
+	BanDelayWindowEndAt         int64
+	FastPCBTestExecuteAt        int64
+	LastTorrentCompletedSize    int64
+}
+
+func (s *Store) UpsertPCBRange(ctx context.Context, r PCBRangeRecord) error {
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO pcb_range(
+			range, torrent_id, downloader, last_report_progress, last_report_uploaded,
+			tracking_uploaded_increase_total, rewind_counter, progress_difference_counter,
+			first_time_seen, last_time_seen, ban_delay_window_end_at, fast_pcb_test_execute_at,
+			last_torrent_completed_size
+		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(range, torrent_id, downloader) DO UPDATE SET
+			last_report_progress=excluded.last_report_progress,
+			last_report_uploaded=excluded.last_report_uploaded,
+			tracking_uploaded_increase_total=excluded.tracking_uploaded_increase_total,
+			rewind_counter=excluded.rewind_counter,
+			progress_difference_counter=excluded.progress_difference_counter,
+			last_time_seen=excluded.last_time_seen,
+			ban_delay_window_end_at=excluded.ban_delay_window_end_at,
+			fast_pcb_test_execute_at=excluded.fast_pcb_test_execute_at,
+			last_torrent_completed_size=excluded.last_torrent_completed_size
+	`, r.Range, r.TorrentID, r.Downloader, r.LastReportProgress, r.LastReportUploaded,
+		r.TrackingUploadedIncrease, r.RewindCounter, r.ProgressDifferenceCounter,
+		r.FirstTimeSeen, r.LastTimeSeen, r.BanDelayWindowEndAt, r.FastPCBTestExecuteAt,
+		r.LastTorrentCompletedSize)
+	return err
+}
+
+func (s *Store) GetPCBRange(ctx context.Context, rng, torrentID, downloader string) (*PCBRangeRecord, error) {
+	var r PCBRangeRecord
+	err := s.db.QueryRowContext(ctx, `
+		SELECT range, torrent_id, downloader, last_report_progress, last_report_uploaded,
+			tracking_uploaded_increase_total, rewind_counter, progress_difference_counter,
+			first_time_seen, last_time_seen, ban_delay_window_end_at, fast_pcb_test_execute_at,
+			last_torrent_completed_size
+		FROM pcb_range WHERE range=? AND torrent_id=? AND downloader=?
+	`, rng, torrentID, downloader).Scan(
+		&r.Range, &r.TorrentID, &r.Downloader, &r.LastReportProgress, &r.LastReportUploaded,
+		&r.TrackingUploadedIncrease, &r.RewindCounter, &r.ProgressDifferenceCounter,
+		&r.FirstTimeSeen, &r.LastTimeSeen, &r.BanDelayWindowEndAt, &r.FastPCBTestExecuteAt,
+		&r.LastTorrentCompletedSize,
+	)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &r, nil
 }

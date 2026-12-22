@@ -168,7 +168,25 @@ func (c *Client) SetBanList(ctx context.Context, full []netip.Prefix, added, rem
 }
 
 func (c *Client) Stats(ctx context.Context) (domain.DownloaderStats, error) {
-	return domain.DownloaderStats{}, nil
+	body, err := c.do(ctx, http.MethodGet, "/statistics", nil)
+	if err != nil {
+		return domain.DownloaderStats{}, err
+	}
+	var payload struct {
+		OverallDataBytesSent     int64 `json:"overallDataBytesSent"`
+		OverallDataBytesReceived int64 `json:"overallDataBytesReceived"`
+		DataSendRate             int64 `json:"dataSendRate"`
+		DataReceiveRate          int64 `json:"dataReceiveRate"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return domain.DownloaderStats{}, nil
+	}
+	return domain.DownloaderStats{
+		TotalUploaded:   payload.OverallDataBytesSent,
+		TotalDownloaded: payload.OverallDataBytesReceived,
+		UploadSpeed:   payload.DataSendRate,
+		DownloadSpeed: payload.DataReceiveRate,
+	}, nil
 }
 
 func (c *Client) fetchSnapshot(ctx context.Context) ([]snapshotEntry, error) {

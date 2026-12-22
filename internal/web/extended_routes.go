@@ -12,9 +12,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/pprof"
 	"strconv"
 	"strings"
 	"time"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/PBH-BTN/peerbanhelper-go/internal/config"
 	"github.com/PBH-BTN/peerbanhelper-go/internal/discovery"
@@ -177,11 +180,15 @@ func (s *Server) handleBlocklistEmule(w http.ResponseWriter, _ *http.Request) {
 	_, prefixes := s.engine.BanList().Snapshot()
 	var sb strings.Builder
 	for _, p := range prefixes {
-		addr := p.Addr().Unmap()
-		if addr.Is4() {
-			b := addr.As4()
-			ipStr := fmt.Sprintf("%03d.%03d.%03d.%03d", b[0], b[1], b[2], b[3])
-			sb.WriteString(fmt.Sprintf("%s - %s , 000 , PeerBanHelper\n", ipStr, ipStr))
+		p = p.Masked()
+		start := p.Addr().Unmap()
+		if start.Is4() {
+			sStr, eStr := prefixBounds(p)
+			sa := start.As4()
+			ea := netip.MustParseAddr(eStr).As4()
+			_ = sStr
+			fmt.Fprintf(&sb, "%03d.%03d.%03d.%03d - %03d.%03d.%03d.%03d , 000 , PeerBanHelper\n",
+				sa[0], sa[1], sa[2], sa[3], ea[0], ea[1], ea[2], ea[3])
 		}
 	}
 	_, _ = w.Write([]byte(sb.String()))
@@ -595,15 +602,10 @@ func (s *Server) handleStacktrace(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleHeapdump(w http.ResponseWriter, _ *http.Request) {
-	var ms runtime.MemStats
-	runtime.ReadMemStats(&ms)
-	writeJSON(w, http.StatusOK, okResp(map[string]any{
-		"allocBytes":      ms.Alloc,
-		"totalAllocBytes": ms.TotalAlloc,
-		"sysBytes":        ms.Sys,
-		"numGC":           ms.NumGC,
-		"goroutines":      runtime.NumGoroutine(),
-	}))
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", `attachment; filename="heap.pprof"`)
+	w.WriteHeader(http.StatusOK)
+	_ = pprof.WriteHeapProfile(w)
 }
 
 func (s *Server) resolveEditableConfigPath(name string) (string, bool) {
@@ -651,13 +653,29 @@ func (s *Server) handlePutRawConfig(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errResp(err.Error()))
 		return
 	}
+	var yamlCheck any
+	if err := yaml.Unmarshal(raw, &yamlCheck); err != nil {
+		writeJSON(w, http.StatusBadRequest, errResp("invalid YAML: "+err.Error()))
+		return
+	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		writeJSON(w, http.StatusInternalServerError, errResp(err.Error()))
 		return
 	}
-	if err := os.WriteFile(p, raw, 0o644); err != nil {
+	if err := os.WriteFile(p, raw, 0o600); err != nil {
 		writeJSON(w, http.StatusInternalServerError, errResp(err.Error()))
 		return
+	}
+	if filepath.Base(p) == "config.yml" {
+		var updated config.MainConfig
+		if err := yaml.Unmarshal(raw, &updated); err == nil && updated.Server.Token != "" {
+			s.mu.Lock()
+			s.cfg.Server.Token = updated.Server.Token
+			s.mu.Unlock()
+		}
+	}
+	if s.opt.OnReload != nil {
+		_ = s.opt.OnReload()
 	}
 	writeJSON(w, http.StatusOK, okMsgResp("Config saved", nil))
 }
@@ -722,12 +740,12 @@ func (s *Server) handleOOBETestDB(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errResp("unsupported database type: "+body.Type))
 		return
 	}
-	target := body.Path
-	if target == "" {
-		target = filepath.Join(os.TempDir(), fmt.Sprintf("pbh-oobe-test-%d.db", time.Now().UnixNano()))
-		defer os.Remove(target)
+	if strings.Contains(body.Path, "..") {
+		writeJSON(w, http.StatusBadRequest, errResp("invalid database path"))
+		return
 	}
-	st, err := storage.OpenSQLite(target)
+	// Always test SQLite engine readiness in-memory to avoid arbitrary filesystem writes during OOBE.
+	st, err := storage.OpenSQLite(":memory:")
 	if err != nil {
 		writeJSON(w, http.StatusOK, errResp(err.Error()))
 		return
@@ -942,7 +960,12 @@ func (s *Server) handlePlusKeyPut(w http.ResponseWriter, r *http.Request) {
 	}
 	var lic any
 	if s.opt.Plus != nil {
-		lic = s.opt.Plus.AddKey(body.Key)
+		var err error
+		lic, err = s.opt.Plus.AddKey(body.Key)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, errResp(err.Error()))
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, okMsgResp("License key added", lic))
 }
@@ -1064,6 +1087,7 @@ func (s *Server) handlePushDelete(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, errResp("push provider not found"))
 		return
 	}
+	s.persistMainConfig()
 	writeJSON(w, http.StatusOK, okMsgResp("Push provider deleted", nil))
 }
 

@@ -20,6 +20,7 @@ type MultiDialingBlocker struct {
 
 	mu      sync.Mutex
 	buckets map[mdKey]map[netip.Addr]time.Time
+	hunted  map[netip.Prefix]time.Time
 }
 
 type mdKey struct {
@@ -32,6 +33,7 @@ func NewMultiDialingBlocker(cfg config.MultiDialingBlockerConfig, fallback time.
 		cfg:      cfg,
 		duration: config.ParseDurationOrDefault(cfg.BanDuration, fallback),
 		buckets:  make(map[mdKey]map[netip.Addr]time.Time),
+		hunted:   make(map[netip.Prefix]time.Time),
 	}
 }
 
@@ -75,6 +77,21 @@ func (m *MultiDialingBlocker) Check(_ context.Context, _ string, torrent domain.
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	if m.cfg.KeepHunting {
+		if exp, ok := m.hunted[subnet]; ok {
+			if now.Before(exp) {
+				return domain.CheckResult{
+					ModuleName:  m.Name(),
+					RuleName:    fmt.Sprintf("multi-dial-hunting:%s", subnet),
+					Action:      domain.ActionBan,
+					Duration:    m.duration,
+					Description: fmt.Sprintf("Subnet %s is under active multi-dial hunting", subnet),
+				}
+			}
+			delete(m.hunted, subnet)
+		}
+	}
+
 	seen := m.buckets[key]
 	if seen == nil {
 		seen = make(map[netip.Addr]time.Time)
@@ -89,6 +106,13 @@ func (m *MultiDialingBlocker) Check(_ context.Context, _ string, torrent domain.
 	seen[addr] = now
 
 	if len(seen) > threshold {
+		if m.cfg.KeepHunting {
+			huntSec := m.cfg.KeepHuntingTimeSec
+			if huntSec <= 0 {
+				huntSec = 3600
+			}
+			m.hunted[subnet] = now.Add(time.Duration(huntSec) * time.Second)
+		}
 		return domain.CheckResult{
 			ModuleName:  m.Name(),
 			RuleName:    fmt.Sprintf("multi-dial:%s", subnet),
@@ -135,7 +159,7 @@ func (m *AutoRangeBan) Check(_ context.Context, _ string, _ domain.Torrent, peer
 	}
 	threshold := m.cfg.Threshold
 	if threshold <= 0 {
-		threshold = 3
+		threshold = 1
 	}
 
 	addr := peer.Address.Unmap()

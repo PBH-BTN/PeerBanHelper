@@ -81,3 +81,11 @@ func TestManagerLoadGeoCNAndLookup(t *testing.T) {
 	}
 	mgr.Close()
 }
+
+func TestManagerLoadGeoCNNotFound(t *testing.T) {
+	m := NewManager("")
+	if err := m.LoadGeoCN(filepath.Join(t.TempDir(), "missing.mmdb")); err == nil {
+		t.Fatal("expected error for missing geocn mmdb")
+	}
+	m.Close()
+}

@@ -217,6 +217,12 @@ func TestRemainingDownloaderAdapters(t *testing.T) {
 	// 3. BitComet
 	bcSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/api/webui/login":
+			_, _ = w.Write([]byte(`{"error_code":"ok","invite_token":"inv-1","version":"2.20"}`))
+		case "/api/task/peers/unban_peers":
+			_, _ = w.Write([]byte(`{"error_code":"ok"}`))
+		case "/api/statistics_list/get":
+			_, _ = w.Write([]byte(`{"error_code":"ok","statistics":{"download_rate":100,"upload_rate":200}}`))
 		case "/api/device_token/get":
 			_ = json.NewEncoder(w).Encode(map[string]any{"error_code": "ok", "device_token": "bc-tok"})
 		case "/api_v2/task_list/get":

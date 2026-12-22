@@ -103,20 +103,20 @@ func TestRunLifecycleAndBuildRules(t *testing.T) {
 	// buildRules error paths
 	badProf := config.DefaultProfileConfig()
 	badProf.Module.PeerIDBlacklist.BannedPeerID = []string{`{"method":"REGEX","content":"["}`}
-	if _, _, err := buildRules(badProf, nil, btn.NewClient(btn.Config{}), nil); err == nil {
+	if _, _, _, err := buildRules("", badProf, nil, btn.NewClient(btn.Config{}), nil, nil); err == nil {
 		t.Fatal("expected PeerID regex error")
 	}
 
 	badProf2 := config.DefaultProfileConfig()
 	badProf2.Module.ClientNameBlacklist.BannedClientName = []string{`{"method":"REGEX","content":"["}`}
-	if _, _, err := buildRules(badProf2, nil, btn.NewClient(btn.Config{}), nil); err == nil {
+	if _, _, _, err := buildRules("", badProf2, nil, btn.NewClient(btn.Config{}), nil, nil); err == nil {
 		t.Fatal("expected ClientName regex error")
 	}
 
 	badProf3 := config.DefaultProfileConfig()
 	badProf3.Module.ExpressionRule.Enabled = true
 	badProf3.Module.ExpressionRule.Scripts = []config.ExpressionScript{{Name: "bad", Enabled: true, Source: "1 +"}}
-	if _, _, err := buildRules(badProf3, nil, btn.NewClient(btn.Config{}), nil); err == nil {
+	if _, _, _, err := buildRules("", badProf3, nil, btn.NewClient(btn.Config{}), nil, nil); err == nil {
 		t.Fatal("expected ExpressionRule compile error")
 	}
 
@@ -170,7 +170,7 @@ func TestBuildRulesWithPTREnabled(t *testing.T) {
 	prof := config.DefaultProfileConfig()
 	prof.Module.PTRBlacklist.Enabled = true
 	prof.Module.PTRBlacklist.PTRRules = []string{`{"method":"ENDS_WITH","content":".bad.example.com"}`}
-	mods, sub, err := buildRules(prof, nil, btn.NewClient(btn.Config{}), nil)
+	mods, sub, _, err := buildRules("", prof, nil, btn.NewClient(btn.Config{}), nil, nil)
 	if err != nil || sub == nil || len(mods) < 11 {
 		t.Fatalf("expected >=11 rules with PTR enabled, got len=%d err=%v", len(mods), err)
 	}

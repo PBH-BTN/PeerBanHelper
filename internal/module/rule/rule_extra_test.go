@@ -40,8 +40,8 @@ func TestBehavioralAndRuleEdgeCases(t *testing.T) {
 	if res := arbDef.Check(ctx, "dl", tor, domain.Peer{Address: netip.MustParseAddr("1.2.3.4")}); res.Action != domain.ActionNoAction {
 		t.Fatal("IPv4 below default threshold should not ban")
 	}
-	if res := arbDef.Check(ctx, "dl", tor, domain.Peer{Address: netip.MustParseAddr("2001:db8::1")}); res.Action != domain.ActionNoAction {
-		t.Fatal("IPv6 below default threshold should not ban")
+	if res := arbDef.Check(ctx, "dl", tor, domain.Peer{Address: netip.MustParseAddr("2001:db8::1")}); res.Action != domain.ActionBan {
+		t.Fatal("IPv6 with 1 banned peer in /64 should ban under Java default threshold=1")
 	}
 
 	// 3. IdleConnectionDosProtection: disabled, completed seeder, default minSpeed/maxIdle, second check before maxIdle

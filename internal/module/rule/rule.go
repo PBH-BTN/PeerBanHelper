@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -313,10 +315,17 @@ func (m *IPBlackList) Check(_ context.Context, _ string, _ domain.Torrent, peer 
 	return domain.CheckResult{Action: domain.ActionNoAction}
 }
 
-// ProgressCheatBlocker detects fake progress, progress rewinds, and excessive upload consumption.
+// PCBStore is an optional persistence backend (backed by storage.Store pcb_range table).
+type PCBStore interface {
+	SavePCBState(ctx context.Context, rng, torrentID, downloader string, progress float64, uploaded, tracking int64, rewind, diff int, firstSeen, lastSeen, banDelayEnd, fastTestAt, completed int64) error
+}
+
+// ProgressCheatBlocker detects fake progress, progress rewinds, excessive upload consumption,
+// cold-start anomalies, fast-PCB disconnect testing, and supports ban-delay windows & persistence.
 type ProgressCheatBlocker struct {
 	cfg      config.ProgressCheatBlockerConfig
 	duration time.Duration
+	store    PCBStore
 
 	mu       sync.Mutex
 	trackers map[pcbKey]*pcbState
@@ -329,13 +338,16 @@ type pcbKey struct {
 }
 
 type pcbState struct {
-	lastReportProgress float64
-	lastReportUploaded int64
-	trackingUploaded   int64
-	rewindCount        int
-	diffCount          int
-	firstSeen          time.Time
-	lastSeen           time.Time
+	lastReportProgress  float64
+	lastReportUploaded  int64
+	trackingUploaded    int64
+	rewindCount         int
+	diffCount           int
+	firstSeen           time.Time
+	lastSeen            time.Time
+	banDelayWindowEndAt time.Time
+	fastPCBTested       bool
+	fastPCBTestAt       time.Time
 }
 
 func NewProgressCheatBlocker(cfg config.ProgressCheatBlockerConfig, fallback time.Duration) *ProgressCheatBlocker {
@@ -346,10 +358,33 @@ func NewProgressCheatBlocker(cfg config.ProgressCheatBlockerConfig, fallback tim
 	}
 }
 
+func (m *ProgressCheatBlocker) SetStore(st PCBStore) {
+	m.mu.Lock()
+	m.store = st
+	m.mu.Unlock()
+}
+
 func (m *ProgressCheatBlocker) Name() string  { return "ProgressCheatBlocker" }
 func (m *ProgressCheatBlocker) Enabled() bool { return m.cfg.Enabled }
 
-func (m *ProgressCheatBlocker) Check(_ context.Context, downloaderID string, torrent domain.Torrent, peer domain.Peer) domain.CheckResult {
+func (m *ProgressCheatBlocker) persistLocked(ctx context.Context, key pcbKey, st *pcbState, torrent domain.Torrent) {
+	if !m.cfg.EnablePersist || m.store == nil {
+		return
+	}
+	var delayEnd, fastAt int64
+	if !st.banDelayWindowEndAt.IsZero() {
+		delayEnd = st.banDelayWindowEndAt.UnixMilli()
+	}
+	if !st.fastPCBTestAt.IsZero() {
+		fastAt = st.fastPCBTestAt.UnixMilli()
+	}
+	_ = m.store.SavePCBState(ctx, key.prefix.String(), key.torrentHash, key.downloaderID,
+		st.lastReportProgress, st.lastReportUploaded, st.trackingUploaded,
+		st.rewindCount, st.diffCount, st.firstSeen.UnixMilli(), st.lastSeen.UnixMilli(),
+		delayEnd, fastAt, torrent.CompletedSize)
+}
+
+func (m *ProgressCheatBlocker) Check(ctx context.Context, downloaderID string, torrent domain.Torrent, peer domain.Peer) domain.CheckResult {
 	if !m.cfg.Enabled || !peer.Address.IsValid() {
 		return domain.CheckResult{Action: domain.ActionNoAction}
 	}
@@ -395,8 +430,26 @@ func (m *ProgressCheatBlocker) Check(_ context.Context, downloaderID string, tor
 		st.lastReportProgress = peer.Progress
 		st.lastSeen = now
 	}
+	defer m.persistLocked(ctx, key, st, torrent)
 
 	actualUploadedRatio := float64(st.trackingUploaded) / float64(torrent.Size)
+
+	// 0. Abnormal cold-start client detection on large torrents.
+	if m.cfg.BlockAbnormalColdStartClient && m.cfg.BlockAbnormalColdStartClientThreshold > 0 {
+		minSize := m.cfg.BlockAbnormalColdStartClientMinSize
+		if minSize <= 0 {
+			minSize = m.cfg.MinimumSize
+		}
+		if torrent.Size >= minSize && peer.Progress == 0 && actualUploadedRatio >= m.cfg.BlockAbnormalColdStartClientThreshold {
+			return domain.CheckResult{
+				ModuleName:  m.Name(),
+				RuleName:    "pcb:cold-start",
+				Action:      domain.ActionBan,
+				Duration:    m.duration,
+				Description: fmt.Sprintf("Cold-start peer reported 0%% progress after %.1f%% uploaded", actualUploadedRatio*100),
+			}
+		}
+	}
 
 	// 1. Excessive upload check (peer downloaded far more than 100% of the torrent from us alone).
 	if m.cfg.BlockExcessiveClients && m.cfg.ExcessiveThreshold > 0 && actualUploadedRatio >= m.cfg.ExcessiveThreshold {
@@ -420,9 +473,35 @@ func (m *ProgressCheatBlocker) Check(_ context.Context, downloaderID string, tor
 		}
 	}
 
-	// 3. Fake progress difference check (actual uploaded ratio exceeds reported progress by > maximum-difference).
+	// 3. Fast PCB disconnect test (temporary disconnect to force peer progress refresh).
+	if m.cfg.FastPCBTestPercentage > 0 && !st.fastPCBTested && actualUploadedRatio >= m.cfg.FastPCBTestPercentage && peer.Progress < m.cfg.FastPCBTestPercentage {
+		st.fastPCBTested = true
+		st.fastPCBTestAt = now
+		dur := time.Duration(m.cfg.FastPCBTestBlockDuration) * time.Millisecond
+		if dur <= 0 {
+			dur = 15 * time.Second
+		}
+		return domain.CheckResult{
+			ModuleName:  m.Name(),
+			RuleName:    "pcb:fast-disconnect-test",
+			Action:      domain.ActionBanForDisconnect,
+			Duration:    dur,
+			Description: fmt.Sprintf("Fast PCB disconnect test at %.1f%% uploaded", actualUploadedRatio*100),
+		}
+	}
+
+	// 4. Fake progress difference check (with optional ban-delay-window).
 	if m.cfg.MaximumDifference > 0 && actualUploadedRatio-peer.Progress > m.cfg.MaximumDifference {
 		st.diffCount++
+		if m.cfg.BanDelayWindowMillis > 0 {
+			if st.banDelayWindowEndAt.IsZero() {
+				st.banDelayWindowEndAt = now.Add(time.Duration(m.cfg.BanDelayWindowMillis) * time.Millisecond)
+				return domain.CheckResult{Action: domain.ActionNoAction}
+			}
+			if now.Before(st.banDelayWindowEndAt) {
+				return domain.CheckResult{Action: domain.ActionNoAction}
+			}
+		}
 		return domain.CheckResult{
 			ModuleName:  m.Name(),
 			RuleName:    "pcb:fake-progress",
@@ -431,6 +510,7 @@ func (m *ProgressCheatBlocker) Check(_ context.Context, downloaderID string, tor
 			Description: fmt.Sprintf("Uploaded ratio %.1f%% vs reported progress %.1f%% (diff > %.1f%%)", actualUploadedRatio*100, peer.Progress*100, m.cfg.MaximumDifference*100),
 		}
 	}
+	st.banDelayWindowEndAt = time.Time{}
 
 	return domain.CheckResult{Action: domain.ActionNoAction}
 }
@@ -501,4 +581,38 @@ func (m *ExpressionRule) Check(_ context.Context, downloaderID string, torrent d
 		}
 	}
 	return domain.CheckResult{Action: domain.ActionNoAction}
+}
+
+// LoadScriptsFromDir loads additional expression scripts from `<data>/scripts/*.av` or `*.expr`.
+func (m *ExpressionRule) LoadScriptsFromDir(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		ext := strings.ToLower(filepath.Ext(e.Name()))
+		if ext != ".av" && ext != ".expr" {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			continue
+		}
+		source := strings.TrimSpace(string(raw))
+		if source == "" {
+			continue
+		}
+		prog, err := expr.Compile(source, expr.Env(ExprEnv{}), expr.AsBool())
+		if err != nil {
+			continue
+		}
+		m.programs = append(m.programs, compiledScript{name: e.Name(), program: prog})
+	}
+	return nil
 }

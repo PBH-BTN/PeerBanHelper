@@ -252,7 +252,11 @@ func (c *Client) SetBanList(ctx context.Context, full []netip.Prefix, added, rem
 		if len(peers) > 0 {
 			form := url.Values{}
 			form.Set("peers", strings.Join(peers, "|"))
-			if err := c.doPostForm(ctx, "/api/v2/transfer/banPeers", form); err == nil {
+			endpoint := "/api/v2/transfer/banPeers"
+			if c.useShadowBan() {
+				endpoint = "/api/v2/transfer/shadowbanPeers"
+			}
+			if err := c.doPostForm(ctx, endpoint, form); err == nil {
 				return nil
 			}
 		}
@@ -272,8 +276,12 @@ func (c *Client) SetBanList(ctx context.Context, full []netip.Prefix, added, rem
 			lines = append(lines, p.String())
 		}
 	}
+	prefKey := "banned_IPs"
+	if c.useShadowBan() {
+		prefKey = "shadow_banned_IPs"
+	}
 	prefs, err := json.Marshal(map[string]any{
-		"banned_IPs": strings.Join(lines, "\n"),
+		prefKey: strings.Join(lines, "\n"),
 	})
 	if err != nil {
 		return err
@@ -393,4 +401,8 @@ func (c *Client) applyBasicAuth(req *http.Request) {
 	if c.cfg.BasicAuthUser != "" {
 		req.SetBasicAuth(c.cfg.BasicAuthUser, c.cfg.BasicAuthPass)
 	}
+}
+
+func (c *Client) useShadowBan() bool {
+	return c.cfg.UseShadowBan && strings.EqualFold(c.cfg.Type, "qbittorrentee")
 }

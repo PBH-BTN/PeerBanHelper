@@ -314,6 +314,11 @@ func (e *Engine) RunBanWave(ctx context.Context) {
 	}
 	_ = g.Wait()
 
+	e.mu.RLock()
+	activeRules := append([]rule.RuleModule(nil), e.rules...)
+	globalBanDur := e.profile.GlobalBanDuration()
+	e.mu.RUnlock()
+
 	var added []domain.BanMetadata
 	for _, snap := range snapshots {
 		for _, t := range snap.torrents {
@@ -321,7 +326,7 @@ func (e *Engine) RunBanWave(ctx context.Context) {
 			if e.onPeersRetrieved != nil && len(peers) > 0 {
 				e.onPeersRetrieved(ctx, snap.dl.ID(), t, peers)
 			}
-			for _, r := range e.rules {
+			for _, r := range activeRules {
 				if obs, ok := r.(interface{ OnPeersRetrieved([]domain.Peer) }); ok {
 					obs.OnPeersRetrieved(peers)
 				}
@@ -331,13 +336,13 @@ func (e *Engine) RunBanWave(ctx context.Context) {
 				if !p.Address.IsValid() || e.isIgnored(p.Address) || e.banList.Contains(p.Address) {
 					continue
 				}
-				res := e.evaluateRules(ctx, snap.dl.ID(), t, p)
+				res := e.evaluateRulesWith(ctx, activeRules, snap.dl.ID(), t, p)
 				if res.Action != domain.ActionBan && res.Action != domain.ActionBanForDisconnect {
 					continue
 				}
 				dur := res.Duration
 				if dur <= 0 {
-					dur = e.profile.GlobalBanDuration()
+					dur = globalBanDur
 				}
 				prefix := netip.PrefixFrom(p.Address.Unmap(), p.Address.Unmap().BitLen())
 				meta := domain.BanMetadata{
@@ -423,7 +428,11 @@ func (e *Engine) RunBanWave(ctx context.Context) {
 				syncRemoved = []domain.BanMetadata{{}}
 			}
 			if err := dl.SetBanList(sctx, fullPrefixes, syncAdded, syncRemoved); err != nil {
-				e.dlManager.UpdateStatus(dl.ID(), "ERROR", "sync banlist: "+err.Error(), len(snap.torrents), 0, true)
+				snapPeers := 0
+				for _, pl := range snap.peers {
+					snapPeers += len(pl)
+				}
+				e.dlManager.UpdateStatus(dl.ID(), "ERROR", "sync banlist: "+err.Error(), len(snap.torrents), snapPeers, true)
 				e.emitLog("WARN", fmt.Sprintf("Failed to sync banlist to %s: %v", dl.Name(), err))
 			}
 			return nil
@@ -441,7 +450,13 @@ func (e *Engine) ManualBan(ctx context.Context, rawAddr, reason string, duration
 		return err
 	}
 	if duration <= 0 {
+		e.mu.RLock()
 		duration = e.profile.GlobalBanDuration()
+		e.mu.RUnlock()
+	}
+	ipText := prefix.Addr().String()
+	if prefix.Bits() != prefix.Addr().BitLen() {
+		ipText = prefix.String()
 	}
 	now := time.Now()
 	meta := domain.BanMetadata{
@@ -451,7 +466,7 @@ func (e *Engine) ManualBan(ctx context.Context, rawAddr, reason string, duration
 		RuleName:    "manual",
 		Description: domain.FlexText(reason),
 		Peer: domain.PeerSummary{
-			Address: domain.PeerAddressRef{IP: prefix.Addr().String()},
+			Address: domain.PeerAddressRef{IP: ipText},
 		},
 	}
 	e.banList.Add(prefix, meta)
@@ -496,8 +511,15 @@ func (e *Engine) SyncAll(ctx context.Context, added, removed []domain.BanMetadat
 }
 
 func (e *Engine) evaluateRules(ctx context.Context, downloaderID string, t domain.Torrent, p domain.Peer) domain.CheckResult {
+	e.mu.RLock()
+	rules := append([]rule.RuleModule(nil), e.rules...)
+	e.mu.RUnlock()
+	return e.evaluateRulesWith(ctx, rules, downloaderID, t, p)
+}
+
+func (e *Engine) evaluateRulesWith(ctx context.Context, rules []rule.RuleModule, downloaderID string, t domain.Torrent, p domain.Peer) domain.CheckResult {
 	best := domain.CheckResult{Action: domain.ActionNoAction}
-	for _, r := range e.rules {
+	for _, r := range rules {
 		if !r.Enabled() {
 			continue
 		}
@@ -513,6 +535,8 @@ func (e *Engine) evaluateRules(ctx context.Context, downloaderID string, t domai
 }
 
 func (e *Engine) isIgnored(addr netip.Addr) bool {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
 	for _, p := range e.ignoreCIDRs {
 		if p.Contains(addr) {
 			return true

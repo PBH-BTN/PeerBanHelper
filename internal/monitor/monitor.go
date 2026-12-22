@@ -42,6 +42,7 @@ func (s *Service) OnPeersRetrieved(ctx context.Context, downloaderID string, tor
 		TimeframeAt: bucket,
 		Downloader:  downloaderID,
 	}
+	torrentID, _ := s.store.UpsertTorrent(ctx, torrent)
 
 	for _, p := range peers {
 		if !p.Address.IsValid() {
@@ -52,6 +53,8 @@ func (s *Service) OnPeersRetrieved(ctx context.Context, downloaderID string, tor
 		// 1. PeerRecordingServiceModule
 		_ = s.store.UpsertPeerRecord(ctx, storage.PeerRecord{
 			Address:       ip,
+			Port:          p.Port,
+			TorrentID:     torrentID,
 			Downloader:    downloaderID,
 			PeerID:        p.PeerID,
 			ClientName:    p.ClientName,

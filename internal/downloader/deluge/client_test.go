@@ -40,6 +40,8 @@ func TestDelugeClientFullFlow(t *testing.T) {
 			return
 		}
 		switch req.Method {
+		case "core.get_session_status":
+			_, _ = w.Write([]byte(`{"result":{"payload_download_rate":100,"payload_upload_rate":200,"total_download":1000,"total_upload":2000},"error":null}`))
 		case "auth.login":
 			_ = json.NewEncoder(w).Encode(map[string]any{"id": req.ID, "result": !loginFalse, "error": nil})
 		case "peerbanhelperadapter.get_active_torrents_info":

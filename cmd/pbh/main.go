@@ -118,7 +118,7 @@ func run(ctx context.Context, dataDir, webUIDir string, logger *slog.Logger) err
 		return prefixes
 	}
 
-	rules, ipSubRule, err := buildRules(profileCfg, activePrefixes, btnClient, ipdbMgr)
+	rules, ipSubRule, peerNameSubRule, err := buildRules(dataDir, profileCfg, activePrefixes, btnClient, ipdbMgr, store)
 	if err != nil {
 		return fmt.Errorf("build rule modules: %w", err)
 	}
@@ -184,6 +184,50 @@ func run(ctx context.Context, dataDir, webUIDir string, logger *slog.Logger) err
 		}()
 	}
 
+	if peerNameSubRule != nil && peerNameSubRule.Enabled() && len(profileCfg.Module.PeerNameBlackRuleList.Rules) > 0 {
+		go func() {
+			count, errs := peerNameSubRule.RefreshAll(ctx)
+			logger.Info("PeerName rule subscription initial refresh", "entries", count, "errors", len(errs))
+			interval := time.Duration(profileCfg.Module.PeerNameBlackRuleList.CheckInterval) * time.Millisecond
+			if interval <= 0 {
+				interval = 4 * time.Hour
+			}
+			ticker := time.NewTicker(interval)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					c, e := peerNameSubRule.RefreshAll(ctx)
+					logger.Info("PeerName rule subscription refreshed", "entries", c, "errors", len(e))
+				}
+			}
+		}()
+	}
+
+	if mainCfg.Persist.BanLogsKeepDays > 0 || mainCfg.Persist.VacuumIntervalDay > 0 {
+		go func() {
+			ticker := time.NewTicker(24 * time.Hour)
+			defer ticker.Stop()
+			lastVacuum := time.Now()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if mainCfg.Persist.BanLogsKeepDays > 0 {
+						_ = store.CleanupOldRecords(ctx, time.Duration(mainCfg.Persist.BanLogsKeepDays)*24*time.Hour)
+					}
+					if mainCfg.Persist.VacuumIntervalDay > 0 && time.Since(lastVacuum) >= time.Duration(mainCfg.Persist.VacuumIntervalDay)*24*time.Hour {
+						_ = store.Vacuum(ctx)
+						lastVacuum = time.Now()
+					}
+				}
+			}
+		}()
+	}
+
 	if mainCfg.BTN.Enabled {
 		go func() {
 			if err := btnClient.SyncConfigAndRules(ctx); err != nil {
@@ -230,11 +274,17 @@ func run(ctx context.Context, dataDir, webUIDir string, logger *slog.Logger) err
 		IPSubRule: ipSubRule,
 		Profile:   profileCfg,
 		OnReload: func() error {
+			if newMain, err := config.LoadOrCreateMain(dataDir); err == nil {
+				*mainCfg = *newMain
+			}
 			if newProf, err := config.LoadOrCreateProfile(dataDir); err == nil {
-				if newRules, newSub, rerr := buildRules(newProf, activePrefixes, btnClient, ipdbMgr); rerr == nil {
+				if newRules, newSub, newPeerSub, rerr := buildRules(dataDir, newProf, activePrefixes, btnClient, ipdbMgr, store); rerr == nil {
 					engine.ReloadProfile(newProf, newRules)
 					if newSub != nil && newSub.Enabled() {
 						_, _ = newSub.RefreshAll(ctx)
+					}
+					if newPeerSub != nil && newPeerSub.Enabled() {
+						_, _ = newPeerSub.RefreshAll(ctx)
 					}
 				}
 			}
@@ -274,28 +324,59 @@ func run(ctx context.Context, dataDir, webUIDir string, logger *slog.Logger) err
 	}
 }
 
-func buildRules(profile *config.ProfileConfig, activePrefixes func() []netip.Prefix, btnClient *btn.Client, ipdbMgr *ipdb.Manager) ([]rule.RuleModule, *rule.IPBlackRuleList, error) {
+type pcbStoreAdapter struct {
+	store *storage.Store
+}
+
+func (a pcbStoreAdapter) SavePCBState(ctx context.Context, rng, torrentID, downloader string, progress float64, uploaded, tracking int64, rewind, diff int, firstSeen, lastSeen, banDelayEnd, fastTestAt, completed int64) error {
+	if a.store == nil {
+		return nil
+	}
+	return a.store.UpsertPCBRange(ctx, storage.PCBRangeRecord{
+		Range:                    rng,
+		TorrentID:                torrentID,
+		Downloader:               downloader,
+		LastReportProgress:       progress,
+		LastReportUploaded:       uploaded,
+		TrackingUploadedIncrease: tracking,
+		RewindCounter:            rewind,
+		ProgressDifferenceCounter: diff,
+		FirstTimeSeen:            firstSeen,
+		LastTimeSeen:             lastSeen,
+		BanDelayWindowEndAt:      banDelayEnd,
+		FastPCBTestExecuteAt:     fastTestAt,
+		LastTorrentCompletedSize: completed,
+	})
+}
+
+func buildRules(dataDir string, profile *config.ProfileConfig, activePrefixes func() []netip.Prefix, btnClient *btn.Client, ipdbMgr *ipdb.Manager, store *storage.Store) ([]rule.RuleModule, *rule.IPBlackRuleList, *rule.PeerNameBlackRuleList, error) {
 	globalDur := profile.GlobalBanDuration()
 	peerID, err := rule.NewPeerIDBlacklist(profile.Module.PeerIDBlacklist, globalDur)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	clientName, err := rule.NewClientNameBlacklist(profile.Module.ClientNameBlacklist, globalDur)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	ipBlack := rule.NewIPBlackList(profile.Module.IPBlackList, globalDur)
 	ipBlack.SetIPDB(ipdbMgr)
 	peerNameSub := rule.NewPeerNameBlackRuleList(profile.Module.PeerNameBlackRuleList, globalDur)
 	ipSub := rule.NewIPBlackRuleList(profile.Module.IPBlackRuleList, globalDur)
 	pcb := rule.NewProgressCheatBlocker(profile.Module.ProgressCheatBlocker, globalDur)
+	if store != nil {
+		pcb.SetStore(pcbStoreAdapter{store: store})
+	}
 	multiDial := rule.NewMultiDialingBlocker(profile.Module.MultiDialingBlocker, globalDur)
 	autoRange := rule.NewAutoRangeBan(profile.Module.AutoRangeBan, globalDur, activePrefixes)
 	idleDos := rule.NewIdleConnectionDosProtection(profile.Module.IdleConnectionDosProtection, globalDur)
 	antiVampire := rule.NewAntiVampire(profile.Module.AntiVampire, globalDur)
 	exprRule, err := rule.NewExpressionRule(profile.Module.ExpressionRule, globalDur)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
+	}
+	if dataDir != "" {
+		_ = exprRule.LoadScriptsFromDir(filepath.Join(dataDir, "scripts"))
 	}
 	btnRule := btn.NewOnlineRule(btnClient, globalDur)
 
@@ -316,9 +397,9 @@ func buildRules(profile *config.ProfileConfig, activePrefixes func() []netip.Pre
 	if profile.Module.PTRBlacklist.Enabled {
 		ptrRule, err := rule.NewPTRBlacklist(profile.Module.PTRBlacklist, globalDur, nil)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		mods = append(mods, ptrRule)
 	}
-	return mods, ipSub, nil
+	return mods, ipSub, peerNameSub, nil
 }

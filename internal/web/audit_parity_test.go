@@ -82,9 +82,10 @@ func TestAuditParityFixesWebAPI(t *testing.T) {
 	mainCfg.Server.Token = ""
 	dlMgr := downloader.NewManager()
 	eng := banpipeline.NewEngine(slog.Default(), dlMgr, st, prof, nil, false, nil)
+	plusMgr := plus.NewManager(nil)
 	srv := NewServer(mainCfg, tmpDir, dlMgr, eng, st, NewLogBroker(10), OptionalServices{
 		BTN:       btnClient,
-		Plus:      plus.NewManager(nil),
+		Plus:      plusMgr,
 		NAT:       nat.NewManager(true),
 		IPDB:      ipdb.NewManager(tmpDir),
 		IPSubRule: ipSubRule,
@@ -222,7 +223,11 @@ func TestAuditParityFixesWebAPI(t *testing.T) {
 	}
 
 	// 10. Plus AddKey & RemoveKey
-	if w := req(http.MethodPut, "/api/pbhplus/key", `{"key":"MY-PLUS-KEY"}`, tok); w.Code != http.StatusOK {
+	if w := req(http.MethodPut, "/api/pbhplus/key", `{"key":"FORGED-KEY"}`, tok); w.Code != http.StatusBadRequest {
+		t.Fatalf("expected forged key 400, got %d", w.Code)
+	}
+	signedPlusKey, _ := plusMgr.IssueLocalSignedKey("WebTester", time.Now().Add(time.Hour))
+	if w := req(http.MethodPut, "/api/pbhplus/key", `{"key":"`+signedPlusKey+`"}`, tok); w.Code != http.StatusOK {
 		t.Fatalf("PUT pbhplus/key: %d", w.Code)
 	}
 	if !srv.opt.Plus.Status().Activated {

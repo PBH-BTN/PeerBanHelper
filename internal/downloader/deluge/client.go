@@ -203,7 +203,22 @@ func (c *Client) SetBanList(ctx context.Context, full []netip.Prefix, added, rem
 }
 
 func (c *Client) Stats(ctx context.Context) (domain.DownloaderStats, error) {
-	return domain.DownloaderStats{}, nil
+	raw, err := c.call(ctx, "core.get_session_status", []any{[]string{
+		"payload_download_rate", "payload_upload_rate", "total_download", "total_upload",
+	}})
+	if err != nil {
+		return domain.DownloaderStats{}, err
+	}
+	var m map[string]float64
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return domain.DownloaderStats{}, nil
+	}
+	return domain.DownloaderStats{
+		DownloadSpeed: int64(m["payload_download_rate"]),
+		UploadSpeed:   int64(m["payload_upload_rate"]),
+		TotalDownloaded: int64(m["total_download"]),
+		TotalUploaded:   int64(m["total_upload"]),
+	}, nil
 }
 
 func (c *Client) call(ctx context.Context, method string, params []any) (json.RawMessage, error) {

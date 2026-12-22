@@ -31,19 +31,79 @@ type BasicAuthConfig struct {
 
 // MainConfig mirrors PeerBanHelper's config/config.yml (including Java's `client:` map).
 type MainConfig struct {
-	ConfigVersion int                           `yaml:"config-version" json:"configVersion"`
-	Language      string                        `yaml:"language" json:"language"`
-	GUI           string                        `yaml:"gui" json:"gui"`
-	PBHPlusKey    []string                      `yaml:"pbh-plus-key" json:"pbhPlusKey"`
-	Server        ServerConfig                  `yaml:"server" json:"server"`
-	Logger        LoggerConfig                  `yaml:"logger" json:"logger"`
-	Persist       PersistConfig                 `yaml:"persist" json:"persist"`
-	Database      DatabaseConfig                `yaml:"database" json:"database"`
-	BTN           btn.Config                    `yaml:"btn" json:"btn"`
-	Push          []push.ChannelConfig          `yaml:"push" json:"push"`
-	AutoSTUN      AutoSTUNConfig                `yaml:"auto-stun" json:"autoStun"`
-	Clients       map[string]DownloaderSettings `yaml:"client,omitempty" json:"client,omitempty"`
-	Downloaders   []DownloaderSettings          `yaml:"downloaders,omitempty" json:"downloaders,omitempty"`
+	ConfigVersion    int                           `yaml:"config-version" json:"configVersion"`
+	Language         string                        `yaml:"language" json:"language"`
+	GUI              string                        `yaml:"gui" json:"gui"`
+	PBHPlusKey       []string                      `yaml:"pbh-plus-key" json:"pbhPlusKey"`
+	Server           ServerConfig                  `yaml:"server" json:"server"`
+	Logger           LoggerConfig                  `yaml:"logger" json:"logger"`
+	Lookup           LookupConfig                  `yaml:"lookup" json:"lookup"`
+	Persist          PersistConfig                 `yaml:"persist" json:"persist"`
+	IPDatabase       IPDatabaseConfig              `yaml:"ip-database" json:"ipDatabase"`
+	Proxy            ProxyConfig                   `yaml:"proxy" json:"proxy"`
+	Performance      PerformanceConfig             `yaml:"performance" json:"performance"`
+	STUN             STUNConfig                    `yaml:"stun" json:"stun"`
+	Database         DatabaseConfig                `yaml:"database" json:"database"`
+	BTN              btn.Config                    `yaml:"btn" json:"btn"`
+	Push             []push.ChannelConfig          `yaml:"push" json:"push"`
+	AutoSTUN         AutoSTUNConfig                `yaml:"auto-stun" json:"autoStun"`
+	BanlistRemapping BanlistRemappingConfig        `yaml:"banlist-remapping" json:"banlistRemapping"`
+	Privacy          PrivacyConfig                 `yaml:"privacy" json:"privacy"`
+	IPRemapping      IPRemappingConfig             `yaml:"ip-remapping" json:"ipRemapping"`
+	Clients          map[string]DownloaderSettings `yaml:"client,omitempty" json:"client,omitempty"`
+	Downloaders      []DownloaderSettings          `yaml:"downloaders,omitempty" json:"downloaders,omitempty"`
+}
+
+type LookupConfig struct {
+	DNSReverseLookup bool `yaml:"dns-reverse-lookup" json:"dnsReverseLookup"`
+}
+
+type IPDatabaseConfig struct {
+	AutoUpdate    bool   `yaml:"auto-update" json:"autoUpdate"`
+	DatabaseCity  string `yaml:"database-city" json:"databaseCity"`
+	DatabaseASN   string `yaml:"database-asn" json:"databaseAsn"`
+	DatabaseGeoCN string `yaml:"database-geocn" json:"databaseGeocn"`
+}
+
+type ProxyConfig struct {
+	Setting       int    `yaml:"setting" json:"setting"`
+	Host          string `yaml:"host" json:"host"`
+	Port          int    `yaml:"port" json:"port"`
+	NonProxyHosts string `yaml:"non-proxy-hosts" json:"nonProxyHosts"`
+}
+
+type PerformanceConfig struct {
+	WindowsEcoQosAPI bool `yaml:"windows-ecoqos-api" json:"windowsEcoqosApi"`
+}
+
+type STUNConfig struct {
+	TCPServers    []string `yaml:"tcp-servers" json:"tcpServers"`
+	UDPServers    []string `yaml:"udp-servers" json:"udpServers"`
+	AvailableTest bool     `yaml:"available-test" json:"availableTest"`
+}
+
+type BanlistRemappingConfig struct {
+	IPv4 BanlistRemappingRule `yaml:"ipv4" json:"ipv4"`
+	IPv6 BanlistRemappingRule `yaml:"ipv6" json:"ipv6"`
+}
+
+type BanlistRemappingRule struct {
+	Enabled      bool `yaml:"enabled" json:"enabled"`
+	RemapRange   int  `yaml:"remap-range" json:"remapRange"`
+}
+
+type PrivacyConfig struct {
+	Analytics bool `yaml:"analytics" json:"analytics"`
+}
+
+type IPRemappingConfig struct {
+	Teredo bool           `yaml:"teredo" json:"teredo"`
+	NAT64  NAT64RemapRule `yaml:"nat64" json:"nat64"`
+}
+
+type NAT64RemapRule struct {
+	Enabled bool     `yaml:"enabled" json:"enabled"`
+	Prefix  []string `yaml:"prefix" json:"prefix"`
 }
 
 // EffectiveDownloaders merges Java PBH's `client:` map and optional `downloaders:` slice.
@@ -102,14 +162,19 @@ type PersistConfig struct {
 	VacuumIntervalDay int  `yaml:"vacuum-interval-days" json:"vacuumIntervalDays"`
 }
 
+type SQLiteConfig struct {
+	ReadPoolSize int `yaml:"read-pool-size" json:"readPoolSize"`
+}
+
 type DatabaseConfig struct {
-	Type     string `yaml:"type" json:"type"` // sqlite, postgresql, mysql
-	Path     string `yaml:"path,omitempty" json:"path,omitempty"`
-	Host     string `yaml:"host,omitempty" json:"host,omitempty"`
-	Port     int    `yaml:"port,omitempty" json:"port,omitempty"`
-	Database string `yaml:"database,omitempty" json:"database,omitempty"`
-	Username string `yaml:"username,omitempty" json:"username,omitempty"`
-	Password string `yaml:"password,omitempty" json:"password,omitempty"`
+	Type     string       `yaml:"type" json:"type"` // sqlite, postgresql, mysql
+	Path     string       `yaml:"path,omitempty" json:"path,omitempty"`
+	Host     string       `yaml:"host,omitempty" json:"host,omitempty"`
+	Port     int          `yaml:"port,omitempty" json:"port,omitempty"`
+	Database string       `yaml:"database,omitempty" json:"database,omitempty"`
+	Username string       `yaml:"username,omitempty" json:"username,omitempty"`
+	Password string       `yaml:"password,omitempty" json:"password,omitempty"`
+	SQLite   SQLiteConfig `yaml:"sqlite,omitempty" json:"sqlite,omitempty"`
 }
 
 type DownloaderSettings struct {
@@ -125,6 +190,7 @@ type DownloaderSettings struct {
 	BasicAuthPass string          `yaml:"basic-auth-pass,omitempty" json:"basicAuthPass,omitempty"`
 	VerifySSL     bool            `yaml:"verify-ssl" json:"verifySsl"`
 	IncrementBan  bool            `yaml:"increment-ban" json:"incrementBan"`
+	UseShadowBan  bool            `yaml:"use-shadow-ban,omitempty" json:"useShadowBan,omitempty"`
 	IgnorePrivate bool            `yaml:"ignore-private" json:"ignorePrivate"`
 	TimeoutMillis int             `yaml:"timeout-millis,omitempty" json:"timeoutMillis,omitempty"`
 	Paused        bool            `yaml:"paused,omitempty" json:"paused,omitempty"`
@@ -216,9 +282,22 @@ type BTNModuleConfig struct {
 }
 
 type ActiveMonitoringConfig struct {
-	Enabled                  bool  `yaml:"enabled" json:"enabled"`
-	DataRetentionTimeMillis  int64 `yaml:"data-retention-time" json:"dataRetentionTime"`
-	DataCleanupIntervalMillis int64 `yaml:"data-cleanup-interval" json:"dataCleanupInterval"`
+	Enabled                   bool                        `yaml:"enabled" json:"enabled"`
+	DataRetentionTimeMillis   int64                       `yaml:"data-retention-time,omitempty" json:"dataRetentionTime,omitempty"`
+	DataCleanupIntervalMillis int64                       `yaml:"data-cleanup-interval,omitempty" json:"dataCleanupInterval,omitempty"`
+	TrafficMonitoring         TrafficMonitoringConfig     `yaml:"traffic-monitoring,omitempty" json:"trafficMonitoring,omitempty"`
+	TrafficSlidingCapping     TrafficSlidingCappingConfig `yaml:"traffic-sliding-capping,omitempty" json:"trafficSlidingCapping,omitempty"`
+}
+
+type TrafficMonitoringConfig struct {
+	Daily int64 `yaml:"daily" json:"daily"`
+}
+
+type TrafficSlidingCappingConfig struct {
+	Enabled                 bool  `yaml:"enabled" json:"enabled"`
+	MaxAllowedUploadTraffic int64 `yaml:"max-allowed-upload-traffic" json:"maxAllowedUploadTraffic"`
+	MaxSpeed                int64 `yaml:"max-speed" json:"maxSpeed"`
+	MinSpeed                int64 `yaml:"min-speed" json:"minSpeed"`
 }
 
 type PeerAnalyseServiceConfig struct {
@@ -295,7 +374,10 @@ type ProgressCheatBlockerConfig struct {
 	BanDelayWindowMillis     int64   `yaml:"ban-delay-window" json:"banDelayWindow"`
 	EnablePersist            bool    `yaml:"enable-persist" json:"enablePersist"`
 	PersistDurationMillis    int64   `yaml:"persist-duration" json:"persistDuration"`
-	FastPCBTestBlockDuration int64   `yaml:"fast-pcb-test-block-duration" json:"fastPcbTestBlockDuration"`
+	FastPCBTestBlockDuration                 int64   `yaml:"fast-pcb-test-block-duration" json:"fastPcbTestBlockDuration"`
+	BlockAbnormalColdStartClient             bool    `yaml:"block-abnormal-cold-start-client" json:"blockAbnormalColdStartClient"`
+	BlockAbnormalColdStartClientThreshold    float64 `yaml:"block-abnormal-cold-start-client-threshold" json:"blockAbnormalColdStartClientThreshold"`
+	BlockAbnormalColdStartClientMinSize      int64   `yaml:"block-abnormal-cold-start-client-min-torrent-size" json:"blockAbnormalColdStartClientMinTorrentSize"`
 }
 
 type MultiDialingBlockerConfig struct {
@@ -366,7 +448,7 @@ func DefaultMainConfig() *MainConfig {
 	return &MainConfig{
 		ConfigVersion: CurrentConfigVersion,
 		Language:      "default",
-		GUI:           "disable",
+		GUI:           "auto",
 		Server: ServerConfig{
 			HTTP:    9898,
 			Address: "0.0.0.0",
@@ -449,7 +531,7 @@ func DefaultProfileConfig() *ProfileConfig {
 			},
 			ProgressCheatBlocker: ProgressCheatBlockerConfig{
 				Enabled:                 true,
-				BanDuration:             "default",
+				BanDuration:             "2592000000",
 				MinimumSize:             50_000_000,
 				MaximumDifference:       0.1,
 				RewindMaximumDifference: 0.07,
@@ -585,4 +667,34 @@ func SaveYAML(path string, v any) error {
 		return err
 	}
 	return os.WriteFile(path, out, 0o644)
+}
+
+// SaveMainConfig marshals and writes MainConfig to disk atomically.
+func SaveMainConfig(path string, cfg *MainConfig) error {
+	if path == "" || cfg == nil {
+		return nil
+	}
+	b, err := yaml.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, b, 0o600)
+}
+
+// SaveProfileConfig marshals and writes ProfileConfig to disk atomically.
+func SaveProfileConfig(path string, cfg *ProfileConfig) error {
+	if path == "" || cfg == nil {
+		return nil
+	}
+	b, err := yaml.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, b, 0o600)
 }

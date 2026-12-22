@@ -2,9 +2,11 @@ package web
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -261,7 +263,7 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 			writeJSON(w, http.StatusForbidden, errResp("OOBE initialization required"))
 			return
 		}
-		if extractToken(r) != expected {
+		if !constantTimeTokenEq(extractToken(r), expected) {
 			writeJSON(w, http.StatusForbidden, errResp("Operation failed, you are not logged in"))
 			return
 		}
@@ -324,7 +326,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	s.mu.RLock()
 	expected := s.cfg.Server.Token
 	s.mu.RUnlock()
-	if expected == "" || body.Token != expected {
+	if expected == "" || !constantTimeTokenEq(body.Token, expected) {
 		writeJSON(w, http.StatusUnauthorized, errResp("Invalid token"))
 		return
 	}
@@ -332,7 +334,9 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		Name:     "pbh_token",
 		Value:    expected,
 		Path:     "/",
+		MaxAge:   86400 * 30,
 		HttpOnly: true,
+		Secure:   r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"),
 		SameSite: http.SameSiteLaxMode,
 	})
 	writeJSON(w, http.StatusOK, okMsgResp("Login successful", nil))
@@ -740,10 +744,10 @@ func (s *Server) handleBlocklistPlain(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	_, prefixes := s.engine.BanList().Snapshot()
 	for _, p := range prefixes {
-		addr := p.Addr().Unmap()
-		_, _ = fmt.Fprintf(w, "PeerBanHelper:%s-%s\n", addr.String(), addr.String())
-		if addr.Is4() {
-			b := addr.As4()
+		start, end := prefixBounds(p)
+		_, _ = fmt.Fprintf(w, "PeerBanHelper:%s-%s\n", start, end)
+		if p.IsSingleIP() && p.Addr().Unmap().Is4() {
+			b := p.Addr().Unmap().As4()
 			mapped := fmt.Sprintf("::ffff:%x:%x", uint16(b[0])<<8|uint16(b[1]), uint16(b[2])<<8|uint16(b[3]))
 			_, _ = fmt.Fprintf(w, "PeerBanHelper:%s-%s\n", mapped, mapped)
 		}
@@ -793,4 +797,72 @@ func (s *Server) persistTokenToConfig(token string) {
 		}
 		return
 	}
+}
+
+func constantTimeTokenEq(a, b string) bool {
+	if len(a) != len(b) || len(b) == 0 {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
+}
+
+func formatPrefix(p netip.Prefix) string {
+	if p.IsSingleIP() {
+		return p.Addr().String()
+	}
+	return p.Masked().String()
+}
+
+func prefixBounds(p netip.Prefix) (string, string) {
+	p = p.Masked()
+	start := p.Addr().Unmap()
+	if p.IsSingleIP() {
+		return start.String(), start.String()
+	}
+	if start.Is4() {
+		b := start.As4()
+		hostBits := 32 - p.Bits()
+		var mask uint32
+		if hostBits >= 32 {
+			mask = ^uint32(0)
+		} else {
+			mask = (uint32(1) << hostBits) - 1
+		}
+		v := (uint32(b[0])<<24 | uint32(b[1])<<16 | uint32(b[2])<<8 | uint32(b[3])) | mask
+		end := netip.AddrFrom4([4]byte{byte(v >> 24), byte(v >> 16), byte(v >> 8), byte(v)})
+		return start.String(), end.String()
+	}
+	b := start.As16()
+	for i := p.Bits(); i < 128; i++ {
+		b[i/8] |= 1 << (7 - uint(i%8))
+	}
+	return start.String(), netip.AddrFrom16(b).String()
+}
+
+func (s *Server) persistMainConfig() {
+	if s.cfgDir == "" || s.cfg == nil {
+		return
+	}
+	p, ok := s.resolveEditableConfigPath("config.yml")
+	if !ok {
+		return
+	}
+	s.mu.RLock()
+	cfgCopy := *s.cfg
+	s.mu.RUnlock()
+	_ = config.SaveMainConfig(p, &cfgCopy)
+}
+
+func (s *Server) persistProfileConfig() {
+	if s.cfgDir == "" || s.opt.Profile == nil {
+		return
+	}
+	p, ok := s.resolveEditableConfigPath("profile.yml")
+	if !ok {
+		return
+	}
+	s.mu.RLock()
+	profCopy := *s.opt.Profile
+	s.mu.RUnlock()
+	_ = config.SaveProfileConfig(p, &profCopy)
 }

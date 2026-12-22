@@ -186,9 +186,14 @@ func (c *Client) SetBanList(ctx context.Context, _ []netip.Prefix, _, _ []domain
 	if c.blockURL == "" {
 		return nil
 	}
+	sep := "?"
+	if strings.Contains(c.blockURL, "?") {
+		sep = "&"
+	}
+	blockURL := fmt.Sprintf("%s%st=%d", c.blockURL, sep, time.Now().UnixMilli())
 	if _, err := c.call(ctx, "session-set", map[string]any{
 		"blocklist-enabled": true,
-		"blocklist-url":     c.blockURL,
+		"blocklist-url":     blockURL,
 	}); err != nil {
 		return err
 	}
