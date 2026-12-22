@@ -346,6 +346,8 @@ jobs:
         with:
           name: gradle-dist
           path: build
+      - name: Keep only Linux SQLite natives
+        run: find build/libraries -name 'sqlite-jdbc-*-natives-*.jar' ! -name '*-natives-linux.jar' -delete
       - name: Set Up QEMU
         uses: docker/setup-qemu-action@v4
       - name: Set Up Buildx
