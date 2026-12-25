@@ -518,3 +518,39 @@ module:
       # B) 下载状态下，仅放行迅雷 0.0.1.9 客户端，因为此类客户端在任务下载过程中正常参与 Swarm 分享数据
       xunlei:
         enabled: true
+
+  # 智能行为评分（机器学习）- Peer Scoring ML Module
+  # 使用由 Sparkle3-PeerML 训练导出的轻量级决策树模型，基于本地观测到的流量、进度、连接标志等行为特征识别可疑/吸血 Peer
+  # Uses a lightweight GBDT model exported by Sparkle3-PeerML to detect suspicious/leeching peers from local behavioral features
+  peer-scoring-ml:
+    # 默认关闭；放置模型文件后可先使用 shadow 模式观察，确认误报率后再切换为 enforce
+    # Disabled by default; start with `shadow` mode after placing the model file, then switch to `enforce`
+    enabled: false
+    # 运行模式：shadow（仅打分并记录日志，不封禁） / enforce（达到阈值时执行封禁）
+    # Mode: `shadow` (score and log only, no ban) / `enforce` (ban peers reaching enforce threshold)
+    mode: "shadow"
+    # 封禁时长（毫秒），0 表示跟随全局设置
+    # Ban duration in ms; 0 uses global ban-duration
+    ban-duration: 0
+    # 模型文件路径（支持绝对路径，或相对于 PBH data 目录的相对路径）
+    # Model file path (absolute or relative to PBH data directory)
+    model-path: "ml/peer-scoring-model.json.gz"
+    # 可选 SHA-256 校验值（留空跳过校验）
+    # Optional expected SHA-256 checksum (leave empty to skip verification)
+    expected-sha256: ""
+    # 跳过私有种子（PT）
+    # Skip private torrents
+    skip-private-torrents: true
+    # 冷启动最小流量门槛（字节，默认 1 MiB）
+    # Minimum observed traffic (bytes) before scoring (default 1 MiB)
+    min-traffic-bytes: 1048576
+    # 冷启动最小观测时长（秒）
+    # Minimum observation duration (seconds) before scoring
+    min-observation-seconds: 30
+    # 阈值覆写（< 0 表示使用模型内置的校准阈值）
+    # Threshold overrides (< 0 uses calibrated thresholds bundled in the model)
+    shadow-threshold: -1.0
+    enforce-threshold: -1.0
+    # 我方判定为正在做种的进度阈值
+    # Local torrent progress threshold considered as seeding
+    seeding-progress-threshold: 0.999

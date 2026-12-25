@@ -1,0 +1,230 @@
+package com.ghostchu.peerbanhelper.util.ml;
+
+import com.ghostchu.peerbanhelper.banpipeline.PipelineTask;
+import com.ghostchu.peerbanhelper.bittorrent.peer.Peer;
+import com.ghostchu.peerbanhelper.bittorrent.peer.PeerFlag;
+import com.ghostchu.peerbanhelper.bittorrent.peer.PeerImpl;
+import com.ghostchu.peerbanhelper.bittorrent.torrent.Torrent;
+import com.ghostchu.peerbanhelper.downloader.Downloader;
+import com.ghostchu.peerbanhelper.module.CheckResult;
+import com.ghostchu.peerbanhelper.module.PeerAction;
+import com.ghostchu.peerbanhelper.module.impl.rule.PeerScoringML;
+import com.ghostchu.peerbanhelper.util.ipdb.IPGeoData;
+import com.ghostchu.peerbanhelper.wrapper.PeerAddress;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import org.jetbrains.annotations.NotNull;
+import org.junit.jupiter.api.Test;
+
+import java.io.File;
+import java.io.IOException;
+import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class PeerScoringMLTest {
+
+    private static final File TESTDATA_DIR = new File("src/test/resources/testdata/ml");
+
+    @Test
+    void goldenVectorsMatchPythonInferenceWithin1e6() throws IOException {
+        File modelFile = new File(TESTDATA_DIR, "model.json.gz");
+        File shaFile = new File(TESTDATA_DIR, "model.json.gz.sha256");
+        File goldenFile = new File(TESTDATA_DIR, "golden_vectors.json");
+
+        String expectedSha = Files.readString(shaFile.toPath(), StandardCharsets.UTF_8)
+                .trim()
+                .split("\\s+")[0];
+
+        PeerScoringModel model = PeerScoringModel.loadFromFile(modelFile, expectedSha);
+        assertEquals(PeerFeatureExtractor.FEATURE_NAMES, model.getFeatureNames());
+        assertTrue(model.getNumTrees() > 0);
+
+        JsonObject goldenRoot = JsonParser.parseString(
+                Files.readString(goldenFile.toPath(), StandardCharsets.UTF_8)
+        ).getAsJsonObject();
+        double maxAllowedError = goldenRoot.get("max_abs_error").getAsDouble();
+        JsonArray vectors = goldenRoot.getAsJsonArray("vectors");
+        assertTrue(vectors.size() >= 10);
+
+        double maxObservedDiff = 0.0;
+        for (JsonElement el : vectors) {
+            JsonObject vec = el.getAsJsonObject();
+            JsonArray featArr = vec.getAsJsonArray("features");
+            float[] features = new float[featArr.size()];
+            for (int i = 0; i < featArr.size(); i++) {
+                JsonElement v = featArr.get(i);
+                features[i] = v.isJsonNull() ? Float.NaN : v.getAsFloat();
+            }
+            double expectedScore = vec.get("expected_score").getAsDouble();
+            double actualScore = model.predictProba(features);
+            double diff = Math.abs(actualScore - expectedScore);
+            maxObservedDiff = Math.max(maxObservedDiff, diff);
+            assertTrue(diff <= maxAllowedError,
+                    "Inference mismatch: expected=" + expectedScore + ", actual=" + actualScore + ", diff=" + diff);
+        }
+        assertTrue(maxObservedDiff < 1e-6);
+    }
+
+    @Test
+    void placeholderIdentitiesAndNegativeTrafficAreNormalized() {
+        assertEquals("", PeerFeatureExtractor.normalizeIdentity(null));
+        assertEquals("", PeerFeatureExtractor.normalizeIdentity(""));
+        assertEquals("", PeerFeatureExtractor.normalizeIdentity("  N/A "));
+        assertEquals("", PeerFeatureExtractor.normalizeIdentity("Unknown"));
+        assertEquals("", PeerFeatureExtractor.normalizeIdentity("未知"));
+        assertEquals("-qB4650-1234", PeerFeatureExtractor.normalizeIdentity("-qB4650-1234"));
+
+        Torrent torrent = stubTorrent("hash1", 1_000_000_000L, 1.0, false);
+        // Simulate Transmission returning -1 for unknown traffic and placeholder N/A peerId/clientName
+        Peer peer = new PeerImpl(
+                new PeerAddress("2001:db8::1", 51413, "2001:db8::1"),
+                "N/A".getBytes(StandardCharsets.ISO_8859_1),
+                "Unknown",
+                -1L,
+                -1L,
+                -1L,
+                -1L,
+                0.0,
+                null,
+                false
+        );
+
+        IPGeoData geo = new IPGeoData();
+        geo.setNetwork(new IPGeoData.NetworkData("CloudISP", "datacenter"));
+
+        float[] features = PeerFeatureExtractor.extract(torrent, peer, -1L, -1L, 0L, 1, geo, 0.999);
+        assertEquals(PeerFeatureExtractor.FEATURE_NAMES.size(), features.length);
+        for (float f : features) {
+            assertFalse(Float.isNaN(f));
+            assertFalse(Float.isInfinite(f));
+        }
+        assertEquals(1.0f, features[PeerFeatureExtractor.FEATURE_NAMES.indexOf("is_seeding")]);
+        assertEquals(1.0f, features[PeerFeatureExtractor.FEATURE_NAMES.indexOf("is_ipv6")]);
+        assertEquals(1.0f, features[PeerFeatureExtractor.FEATURE_NAMES.indexOf("is_datacenter_net")]);
+        assertEquals(0.0f, features[PeerFeatureExtractor.FEATURE_NAMES.indexOf("peer_id_len")]);
+        assertEquals(0.0f, features[PeerFeatureExtractor.FEATURE_NAMES.indexOf("peer_id_entropy")]);
+        assertEquals(0.0f, features[PeerFeatureExtractor.FEATURE_NAMES.indexOf("peer_id_client_match")]);
+    }
+
+    @Test
+    void checkModuleShadowEnforceAndGuardrails() throws IOException {
+        PeerScoringModel model = PeerScoringModel.loadFromFile(new File(TESTDATA_DIR, "model.json.gz"), null);
+        PeerScoringML module = new PeerScoringML();
+        module.setActiveModelForTesting(model);
+
+        Downloader downloader = stubDownloader("dl-1");
+        PipelineTask<Object> task = new PipelineTask<>(CompletableFuture.completedFuture(null), null, "test");
+
+        // Obvious leecher profile matching synthetic training distribution:
+        // huge to_peer_traffic (2x torrent size), 0 progress, 0 upload back, mismatched peer_id/client
+        Torrent publicTorrent = stubTorrent("pub-hash", 500_000_000L, 0.5, false);
+        Peer leecher = new PeerImpl(
+                new PeerAddress("198.51.100.22", 45000, "198.51.100.22"),
+                "-qB4600-999988887777".getBytes(StandardCharsets.ISO_8859_1),
+                "UnknownClient 0.1",
+                0L,
+                0L,
+                500_000L,
+                900_000_000L,
+                0.0,
+                new PeerFlag("d E"),
+                false
+        );
+
+        // 1. Private torrent must be skipped when skipPrivateTorrents=true
+        module.configureForTesting("enforce", 3600_000L, true, 1_048_576L, 0L, -1.0, -1.0, null);
+        Torrent privateTorrent = stubTorrent("priv-hash", 500_000_000L, 0.5, true);
+        CheckResult privRes = module.shouldBanPeer(privateTorrent, leecher, downloader, task);
+        assertEquals(PeerAction.NO_ACTION, privRes.action());
+
+        // 2. Shadow mode must NOT ban even on high score, but records shadowWouldBan=true
+        module.configureForTesting("shadow", 3600_000L, true, 1_048_576L, 0L, -1.0, -1.0, null);
+        CheckResult shadowRes = module.shouldBanPeer(publicTorrent, leecher, downloader, task);
+        assertEquals(PeerAction.NO_ACTION, shadowRes.action());
+        assertEquals(Boolean.TRUE, shadowRes.structuredData().get("shadowWouldBan"));
+
+        // 3. Enforce mode must BAN the leecher and provide topReasons & modelVersion
+        module.configureForTesting("enforce", 3600_000L, true, 1_048_576L, 0L, -1.0, -1.0, null);
+        CheckResult banRes = module.shouldBanPeer(publicTorrent, leecher, downloader, task);
+        assertEquals(PeerAction.BAN, banRes.action());
+        assertEquals(3600_000L, banRes.duration());
+        assertEquals(model.getVersion(), banRes.structuredData().get("modelVersion"));
+        assertNotNull(banRes.structuredData().get("topReasons"));
+
+        // 4. Explainability produces ranked non-empty contributions
+        float[] vec = PeerFeatureExtractor.extract(publicTorrent, leecher, 900_000_000L, 0L, 600L, 1, null, 0.999);
+        List<PeerScoringModel.FeatureContribution> top = model.explainTopFeatures(vec, 3);
+        assertFalse(top.isEmpty());
+    }
+
+    private static Torrent stubTorrent(String hash, long size, double progress, boolean isPrivate) {
+        return new Torrent() {
+            @Override
+            public @NotNull String getId() {
+                return hash;
+            }
+
+            @Override
+            public @NotNull String getName() {
+                return "test-torrent";
+            }
+
+            @Override
+            public @NotNull String getHash() {
+                return hash;
+            }
+
+            @Override
+            public double getProgress() {
+                return progress;
+            }
+
+            @Override
+            public long getSize() {
+                return size;
+            }
+
+            @Override
+            public long getCompletedSize() {
+                return (long) (size * progress);
+            }
+
+            @Override
+            public long getRtUploadSpeed() {
+                return 0;
+            }
+
+            @Override
+            public long getRtDownloadSpeed() {
+                return 0;
+            }
+
+            @Override
+            public boolean isPrivate() {
+                return isPrivate;
+            }
+        };
+    }
+
+    private static Downloader stubDownloader(String id) {
+        return (Downloader) Proxy.newProxyInstance(
+                Downloader.class.getClassLoader(),
+                new Class<?>[]{Downloader.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "getId" -> id;
+                    case "getName" -> "TestDownloader";
+                    case "toString" -> "StubDownloader(" + id + ")";
+                    case "hashCode" -> id.hashCode();
+                    case "equals" -> proxy == args[0];
+                    default -> null;
+                }
+        );
+    }
+}

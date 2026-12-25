@@ -1,0 +1,248 @@
+package com.ghostchu.peerbanhelper.util.ml;
+
+import com.ghostchu.peerbanhelper.bittorrent.peer.Peer;
+import com.ghostchu.peerbanhelper.bittorrent.peer.PeerFlag;
+import com.ghostchu.peerbanhelper.bittorrent.torrent.Torrent;
+import com.ghostchu.peerbanhelper.util.ipdb.IPGeoData;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Computes the 26-feature client-local vector strictly aligned with
+ * {@code Sparkle3-PeerML/src/sparkle_ml/features.py} (schema_version = 1).
+ *
+ * <p>Handles downloader-specific quirks observed across PeerBanHelper adapters:
+ * placeholder identities ({@code "N/A"}, {@code "Unknown"}, {@code "未知"}),
+ * negative traffic/speed values from Transmission ({@code -1}), and nullable {@link PeerFlag}.
+ */
+public final class PeerFeatureExtractor {
+
+    public static final int SCHEMA_VERSION = 1;
+
+    public static final List<String> FEATURE_NAMES = List.of(
+            "torrent_size_log1p",
+            "to_peer_mb_log1p",
+            "from_peer_mb_log1p",
+            "overdownload_ratio",
+            "share_ratio",
+            "peer_progress",
+            "user_progress",
+            "is_seeding",
+            "progress_per_mb",
+            "zero_progress_download_mb",
+            "session_duration_log1p",
+            "upload_rate_kbps_log1p",
+            "download_rate_kbps_log1p",
+            "to_offset_ratio",
+            "local_torrents_per_ip",
+            "peer_port_is_standard",
+            "is_ipv6",
+            "is_datacenter_net",
+            "peer_id_len",
+            "peer_id_entropy",
+            "peer_id_client_match",
+            "flags_has_utp",
+            "flags_has_encrypted",
+            "flags_has_incoming",
+            "flags_has_interested",
+            "flags_has_choked"
+    );
+
+    private static final Set<Integer> STANDARD_BT_PORTS = Set.of(
+            6881, 6882, 6883, 6884, 6885, 6886, 6887, 6888, 6889, 51413
+    );
+
+    private static final Set<String> PLACEHOLDER_IDENTITIES = Set.of(
+            "n/a", "na", "unknown", "未知", "none", "null", "-"
+    );
+
+    private static final List<String> DATACENTER_KEYWORDS = List.of(
+            "datacenter", "hosting", "idc", "cloud", "机房", "数据中心", "服务器"
+    );
+
+    private static final Map<String, String> KNOWN_CLIENT_PREFIXES = Map.ofEntries(
+            Map.entry("-qB", "qbittorrent"),
+            Map.entry("-TR", "transmission"),
+            Map.entry("-DE", "deluge"),
+            Map.entry("-UT", "utorrent"),
+            Map.entry("-BT", "bittorrent"),
+            Map.entry("-LT", "libtorrent"),
+            Map.entry("-BC", "bitcomet"),
+            Map.entry("-AZ", "biglybt"),
+            Map.entry("-BI", "biglybt"),
+            Map.entry("-FD", "freedownloadmanager")
+    );
+
+    private PeerFeatureExtractor() {
+    }
+
+    /**
+     * Normalize missing or placeholder peer_id / client_name strings (e.g. {@code "N/A"}, {@code "Unknown"})
+     * into empty string so training and inference remain strictly consistent.
+     */
+    public static @NotNull String normalizeIdentity(@Nullable String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty()) {
+            return "";
+        }
+        if (PLACEHOLDER_IDENTITIES.contains(trimmed.toLowerCase(Locale.ROOT))) {
+            return "";
+        }
+        return trimmed;
+    }
+
+    public static float @NotNull [] extract(
+            @NotNull Torrent torrent,
+            @NotNull Peer peer,
+            long cumulativeToPeerBytes,
+            long cumulativeFromPeerBytes,
+            long sessionDurationSeconds,
+            int localTorrentsPerIp,
+            @Nullable IPGeoData geoData,
+            double seedingProgressThreshold
+    ) {
+        double torrentSize = Math.max(0.0, (double) torrent.getSize());
+        double toPeer = Math.max(0.0, (double) cumulativeToPeerBytes);
+        double fromPeer = Math.max(0.0, (double) cumulativeFromPeerBytes);
+        double toOffset = Math.max(0.0, (double) peer.getUploaded());
+
+        double peerProgress = clamp(peer.getProgress(), 0.0, 1.0);
+        double userProgress = clamp(torrent.getProgress(), 0.0, 1.0);
+        double durationSec = Math.max(1.0, (double) sessionDurationSeconds);
+
+        double toMb = toPeer / 1_048_576.0;
+        double fromMb = fromPeer / 1_048_576.0;
+
+        double overdownloadRatio = clamp(toPeer / Math.max(torrentSize, 1.0), 0.0, 100.0);
+        double shareRatio = clamp(fromPeer / (toPeer + 1024.0), 0.0, 100.0);
+        double isSeeding = userProgress >= seedingProgressThreshold ? 1.0 : 0.0;
+        double progressPerMb = clamp(peerProgress / (toMb + 0.1), 0.0, 10.0);
+        double zeroProgressDlMb = peerProgress <= 0.001 ? Math.log1p(toMb) : 0.0;
+
+        double uploadRateKbps = (toPeer / 1024.0) / durationSec;
+        double downloadRateKbps = (fromPeer / 1024.0) / durationSec;
+        double toOffsetRatio = clamp(toOffset / (toPeer + 1.0), 0.0, 1.0);
+        double localConc = Math.max(1.0, (double) localTorrentsPerIp);
+
+        int peerPort = peer.getPeerAddress().getPort();
+        double portIsStd = STANDARD_BT_PORTS.contains(peerPort) ? 1.0 : 0.0;
+
+        String ip = peer.getPeerAddress().getIp();
+        double isIpv6 = (ip != null && ip.contains(":")) ? 1.0 : 0.0;
+
+        String netType = (geoData != null && geoData.getNetwork() != null)
+                ? geoData.getNetwork().getNetType() : null;
+        double isDatacenter = isDatacenterNetType(netType) ? 1.0 : 0.0;
+
+        String peerId = normalizeIdentity(safePeerId(peer));
+        String clientName = normalizeIdentity(peer.getClientName());
+
+        double peerIdLen = peerId.length();
+        double peerIdEntropy = shannonEntropy(peerId);
+        double peerIdMatch = peerIdMatchesClient(peerId, clientName);
+
+        PeerFlag flagObj = peer.getFlags();
+        String flagsStr = flagObj == null ? "" : (flagObj.getLtStdString() == null ? "" : flagObj.getLtStdString());
+        double flagsUtp = flagsStr.indexOf('P') >= 0 ? 1.0 : 0.0;
+        double flagsEnc = flagsStr.indexOf('E') >= 0 ? 1.0 : 0.0;
+        double flagsInc = flagsStr.indexOf('I') >= 0 ? 1.0 : 0.0;
+        double flagsInt = (flagsStr.indexOf('d') >= 0 || flagsStr.indexOf('u') >= 0) ? 1.0 : 0.0;
+        double flagsChk = (flagsStr.indexOf('D') >= 0 || flagsStr.indexOf('U') >= 0) ? 1.0 : 0.0;
+
+        return new float[]{
+                (float) Math.log1p(torrentSize),
+                (float) Math.log1p(toMb),
+                (float) Math.log1p(fromMb),
+                (float) overdownloadRatio,
+                (float) shareRatio,
+                (float) peerProgress,
+                (float) userProgress,
+                (float) isSeeding,
+                (float) progressPerMb,
+                (float) zeroProgressDlMb,
+                (float) Math.log1p(durationSec),
+                (float) Math.log1p(uploadRateKbps),
+                (float) Math.log1p(downloadRateKbps),
+                (float) toOffsetRatio,
+                (float) Math.log1p(localConc),
+                (float) portIsStd,
+                (float) isIpv6,
+                (float) isDatacenter,
+                (float) peerIdLen,
+                (float) peerIdEntropy,
+                (float) peerIdMatch,
+                (float) flagsUtp,
+                (float) flagsEnc,
+                (float) flagsInc,
+                (float) flagsInt,
+                (float) flagsChk
+        };
+    }
+
+    private static @Nullable String safePeerId(@NotNull Peer peer) {
+        try {
+            return peer.getPeerId();
+        } catch (NullPointerException ignored) {
+            return null;
+        }
+    }
+
+    private static boolean isDatacenterNetType(@Nullable String netType) {
+        if (netType == null || netType.isBlank()) {
+            return false;
+        }
+        String lower = netType.toLowerCase(Locale.ROOT);
+        for (String kw : DATACENTER_KEYWORDS) {
+            if (lower.contains(kw)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static double shannonEntropy(@NotNull String text) {
+        if (text.isEmpty()) {
+            return 0.0;
+        }
+        Map<Character, Integer> counts = new HashMap<>();
+        for (int i = 0; i < text.length(); i++) {
+            counts.merge(text.charAt(i), 1, Integer::sum);
+        }
+        double len = text.length();
+        double entropy = 0.0;
+        for (int count : counts.values()) {
+            double p = count / len;
+            entropy -= p * (Math.log(p) / Math.log(2.0));
+        }
+        return entropy;
+    }
+
+    private static double peerIdMatchesClient(@NotNull String peerId, @NotNull String clientName) {
+        if (peerId.isEmpty() || clientName.isEmpty()) {
+            return 0.0;
+        }
+        String clientLower = clientName.toLowerCase(Locale.ROOT);
+        for (Map.Entry<String, String> entry : KNOWN_CLIENT_PREFIXES.entrySet()) {
+            if (peerId.startsWith(entry.getKey())) {
+                return clientLower.contains(entry.getValue()) ? 1.0 : -1.0;
+            }
+        }
+        return 0.0;
+    }
+
+    private static double clamp(double value, double min, double max) {
+        if (Double.isNaN(value)) {
+            return min;
+        }
+        return Math.max(min, Math.min(max, value));
+    }
+}

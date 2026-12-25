@@ -599,3 +599,10 @@ ALERT_BTN_VERSION_INCOMPATIABLE_DESCRIPTION: |
   The current PeerBanHelper protocol version is incompatible with the version range required by the BTN server, so the connection has been terminated.
   The BTN server requires {} - {}, while this PeerBanHelper's current protocol version is {}.
   Checking for updates and upgrading PeerBanHelper may help.
+
+MODULE_PEER_SCORING_ML_TITLE: "ML Peer Scoring"
+MODULE_PEER_SCORING_ML_BAN_DESCRIPTION: "ML model flagged leeching/malicious behavior (score={}, threshold={}, signals={})"
+MODULE_PEER_SCORING_ML_SHADOW_HIT: "[PeerScoringML Shadow] Would ban {} (score={}, threshold={}, signals={})"
+MODULE_PEER_SCORING_ML_MODEL_LOADED: "Loaded PeerScoringML model version {} ({} trees, enforce threshold={}, mode={})"
+MODULE_PEER_SCORING_ML_MODEL_MISSING: "PeerScoringML model file not found at {}; module will stay passive until a model is placed"
+MODULE_PEER_SCORING_ML_MODEL_LOAD_FAILED: "Failed to load PeerScoringML model from {}: {}"

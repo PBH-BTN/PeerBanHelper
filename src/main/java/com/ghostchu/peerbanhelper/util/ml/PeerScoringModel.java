@@ -1,0 +1,264 @@
+package com.ghostchu.peerbanhelper.util.ml;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import lombok.Getter;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+import java.io.BufferedInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.zip.GZIPInputStream;
+
+/**
+ * Pure Java, zero-JNI LightGBM GBDT inference engine for models exported by Sparkle3-PeerML
+ * ({@code sparkle3-peerml-gbdt-v1} format).
+ */
+public final class PeerScoringModel {
+    public static final String EXPECTED_FORMAT = "sparkle3-peerml-gbdt-v1";
+
+    @Getter
+    private final String version;
+    @Getter
+    private final int schemaVersion;
+    @Getter
+    private final List<String> featureNames;
+    @Getter
+    private final double shadowThreshold;
+    @Getter
+    private final double enforceThreshold;
+    @Getter
+    private final double baseScore;
+    @Getter
+    private final String sha256;
+    private final TreeNode[] trees;
+
+    private PeerScoringModel(
+            String version,
+            int schemaVersion,
+            List<String> featureNames,
+            double shadowThreshold,
+            double enforceThreshold,
+            double baseScore,
+            String sha256,
+            TreeNode[] trees
+    ) {
+        this.version = version;
+        this.schemaVersion = schemaVersion;
+        this.featureNames = List.copyOf(featureNames);
+        this.shadowThreshold = shadowThreshold;
+        this.enforceThreshold = enforceThreshold;
+        this.baseScore = baseScore;
+        this.sha256 = sha256;
+        this.trees = trees;
+    }
+
+    public int getNumTrees() {
+        return trees.length;
+    }
+
+    public static @NotNull PeerScoringModel loadFromFile(@NotNull File file, @Nullable String expectedSha256) throws IOException {
+        byte[] fileBytes;
+        try (InputStream in = new BufferedInputStream(new FileInputStream(file))) {
+            fileBytes = in.readAllBytes();
+        }
+        String actualSha256 = sha256Hex(fileBytes);
+        if (expectedSha256 != null && !expectedSha256.isBlank()
+                && !expectedSha256.trim().equalsIgnoreCase(actualSha256)) {
+            throw new IOException("Model SHA-256 mismatch: expected=" + expectedSha256.trim() + ", actual=" + actualSha256);
+        }
+        boolean isGzip = fileBytes.length >= 2
+                && (fileBytes[0] == (byte) 0x1f)
+                && (fileBytes[1] == (byte) 0x8b);
+        try (InputStream rawStream = new java.io.ByteArrayInputStream(fileBytes);
+             InputStream decoded = isGzip ? new GZIPInputStream(rawStream) : rawStream;
+             InputStreamReader reader = new InputStreamReader(decoded, StandardCharsets.UTF_8)) {
+            JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
+            return parseJson(root, actualSha256);
+        }
+    }
+
+    public static @NotNull PeerScoringModel parseJson(@NotNull JsonObject root, @NotNull String sha256) throws IOException {
+        String format = root.has("format") ? root.get("format").getAsString() : "";
+        if (!EXPECTED_FORMAT.equals(format)) {
+            throw new IOException("Unsupported model format: " + format + " (expected " + EXPECTED_FORMAT + ")");
+        }
+        String version = root.has("version") ? root.get("version").getAsString() : "unknown";
+        int schemaVersion = root.has("schema_version") ? root.get("schema_version").getAsInt() : 1;
+
+        List<String> featureNames = new ArrayList<>();
+        JsonArray featuresArr = root.getAsJsonArray("feature_names");
+        if (featuresArr == null || featuresArr.isEmpty()) {
+            throw new IOException("Model JSON missing feature_names");
+        }
+        for (JsonElement el : featuresArr) {
+            featureNames.add(el.getAsString());
+        }
+        if (!featureNames.equals(PeerFeatureExtractor.FEATURE_NAMES)) {
+            throw new IOException("Model feature contract mismatch: expected "
+                    + PeerFeatureExtractor.FEATURE_NAMES.size() + " features, got " + featureNames.size());
+        }
+
+        JsonObject thresholdsObj = root.getAsJsonObject("thresholds");
+        double shadowThr = thresholdsObj != null && thresholdsObj.has("shadow")
+                ? thresholdsObj.get("shadow").getAsDouble() : 0.65;
+        double enforceThr = thresholdsObj != null && thresholdsObj.has("enforce")
+                ? thresholdsObj.get("enforce").getAsDouble() : 0.95;
+        double baseScore = root.has("base_score") ? root.get("base_score").getAsDouble() : 0.0;
+
+        JsonArray treesArr = root.getAsJsonArray("trees");
+        if (treesArr == null || treesArr.isEmpty()) {
+            throw new IOException("Model JSON contains no trees");
+        }
+        TreeNode[] trees = new TreeNode[treesArr.size()];
+        for (int i = 0; i < treesArr.size(); i++) {
+            trees[i] = parseNode(treesArr.get(i).getAsJsonObject(), featureNames.size());
+        }
+        return new PeerScoringModel(version, schemaVersion, featureNames, shadowThr, enforceThr, baseScore, sha256, trees);
+    }
+
+    private static TreeNode parseNode(JsonObject obj, int numFeatures) throws IOException {
+        if (obj.has("v")) {
+            return TreeNode.leaf(obj.get("v").getAsDouble());
+        }
+        int featureIdx = obj.get("f").getAsInt();
+        if (featureIdx < 0 || featureIdx >= numFeatures) {
+            throw new IOException("Tree split feature index out of bounds: " + featureIdx);
+        }
+        double threshold = obj.get("t").getAsDouble();
+        boolean defaultLeft = !obj.has("d") || obj.get("d").getAsInt() == 1;
+        TreeNode left = parseNode(obj.getAsJsonObject("l"), numFeatures);
+        TreeNode right = parseNode(obj.getAsJsonObject("r"), numFeatures);
+        return TreeNode.split(featureIdx, threshold, defaultLeft, left, right);
+    }
+
+    /**
+     * Predict malicious probability in [0, 1]. Matches Python {@code predict_proba_native} and LightGBM
+     * {@code Booster.predict} within {@code < 1e-6}.
+     */
+    public double predictProba(float @NotNull [] features) {
+        if (features.length != featureNames.size()) {
+            throw new IllegalArgumentException("Expected " + featureNames.size() + " features, got " + features.length);
+        }
+        double margin = baseScore;
+        for (TreeNode tree : trees) {
+            margin += evalTree(tree, features);
+        }
+        return sigmoid(margin);
+    }
+
+    /**
+     * Lightweight path-based feature contribution ranking for human-readable ban explanations.
+     */
+    public @NotNull List<FeatureContribution> explainTopFeatures(float @NotNull [] features, int topK) {
+        double[] positiveContributions = new double[featureNames.size()];
+        for (TreeNode tree : trees) {
+            double leafVal = evalTree(tree, features);
+            if (leafVal <= 0.0) {
+                continue;
+            }
+            TreeNode curr = tree;
+            int depth = 0;
+            while (!curr.isLeaf) {
+                depth++;
+                curr = nextChild(curr, features);
+            }
+            if (depth == 0) {
+                continue;
+            }
+            double perSplitShare = leafVal / depth;
+            curr = tree;
+            while (!curr.isLeaf) {
+                positiveContributions[curr.featureIndex] += perSplitShare;
+                curr = nextChild(curr, features);
+            }
+        }
+        List<FeatureContribution> list = new ArrayList<>();
+        for (int i = 0; i < featureNames.size(); i++) {
+            if (positiveContributions[i] > 0.0) {
+                list.add(new FeatureContribution(featureNames.get(i), positiveContributions[i], features[i]));
+            }
+        }
+        list.sort(Comparator.comparingDouble(FeatureContribution::contribution).reversed());
+        return list.size() > topK ? list.subList(0, topK) : list;
+    }
+
+    private static double evalTree(TreeNode root, float[] features) {
+        TreeNode curr = root;
+        while (!curr.isLeaf) {
+            curr = nextChild(curr, features);
+        }
+        return curr.leafValue;
+    }
+
+    private static TreeNode nextChild(TreeNode node, float[] features) {
+        double val = features[node.featureIndex];
+        if (Double.isNaN(val)) {
+            return node.defaultLeft ? node.left : node.right;
+        }
+        return val <= node.threshold ? node.left : node.right;
+    }
+
+    private static double sigmoid(double x) {
+        if (x >= 0.0) {
+            double z = Math.exp(-x);
+            return 1.0 / (1.0 + z);
+        }
+        double z = Math.exp(x);
+        return z / (1.0 + z);
+    }
+
+    private static String sha256Hex(byte[] bytes) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(md.digest(bytes));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
+
+    public record FeatureContribution(String featureName, double contribution, float rawValue) {
+    }
+
+    private static final class TreeNode {
+        final boolean isLeaf;
+        final double leafValue;
+        final int featureIndex;
+        final double threshold;
+        final boolean defaultLeft;
+        final TreeNode left;
+        final TreeNode right;
+
+        private TreeNode(boolean isLeaf, double leafValue, int featureIndex, double threshold,
+                         boolean defaultLeft, TreeNode left, TreeNode right) {
+            this.isLeaf = isLeaf;
+            this.leafValue = leafValue;
+            this.featureIndex = featureIndex;
+            this.threshold = threshold;
+            this.defaultLeft = defaultLeft;
+            this.left = left;
+            this.right = right;
+        }
+
+        static TreeNode leaf(double value) {
+            return new TreeNode(true, value, -1, 0.0, true, null, null);
+        }
+
+        static TreeNode split(int featureIndex, double threshold, boolean defaultLeft, TreeNode left, TreeNode right) {
+            return new TreeNode(false, 0.0, featureIndex, threshold, defaultLeft, left, right);
+        }
+    }
+}
