@@ -74,6 +74,8 @@ public final class PeerScoringML extends AbstractRuleFeatureModule implements Re
     private boolean skipPrivateTorrents = true;
     private long minTrafficBytes = 1_048_576L;
     private long minObservationSeconds = 30L;
+    private long zeroProgressGraceBytes = 16_777_216L;
+    private double zeroProgressGraceRatio = 0.01;
     private double overrideShadowThreshold = -1.0;
     private double overrideEnforceThreshold = -1.0;
     private double seedingProgressThreshold = 0.999;
@@ -126,6 +128,8 @@ public final class PeerScoringML extends AbstractRuleFeatureModule implements Re
         this.skipPrivateTorrents = getConfig().getBoolean("skip-private-torrents", true);
         this.minTrafficBytes = Math.max(0L, getConfig().getLong("min-traffic-bytes", 1_048_576L));
         this.minObservationSeconds = Math.max(0L, getConfig().getLong("min-observation-seconds", 30L));
+        this.zeroProgressGraceBytes = Math.max(0L, getConfig().getLong("zero-progress-grace-bytes", 16_777_216L));
+        this.zeroProgressGraceRatio = Math.max(0.0, getConfig().getDouble("zero-progress-grace-ratio", 0.01));
         this.overrideShadowThreshold = getConfig().getDouble("shadow-threshold", -1.0);
         this.overrideEnforceThreshold = getConfig().getDouble("enforce-threshold", -1.0);
         this.seedingProgressThreshold = getConfig().getDouble("seeding-progress-threshold", 0.999);
@@ -259,6 +263,16 @@ public final class PeerScoringML extends AbstractRuleFeatureModule implements Re
         if (durationSec < minObservationSeconds) {
             structuredData.add("status", "below_min_observation");
             return pass(structuredData);
+        }
+        // Protect legitimate newly-joined peers downloading their first piece (0% reported progress)
+        if (peer.getProgress() <= 0.001) {
+            boolean metBytes = snapshot.totalUploaded >= zeroProgressGraceBytes;
+            boolean metRatio = torrent.getSize() > 0
+                    && ((double) snapshot.totalUploaded / torrent.getSize()) >= zeroProgressGraceRatio;
+            if (!metBytes && !metRatio) {
+                structuredData.add("status", "zero_progress_grace");
+                return pass(structuredData);
+            }
         }
 
         IPGeoData geoData = lookupGeoIp(peer);

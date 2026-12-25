@@ -158,7 +158,25 @@ class PeerScoringMLTest {
         assertEquals(model.getVersion(), banRes.structuredData().get("modelVersion"));
         assertNotNull(banRes.structuredData().get("topReasons"));
 
-        // 4. Explainability produces ranked non-empty contributions
+        // 4. Newly-joined 0% progress peer on a large 10GB torrent with only 2 MiB uploaded must be protected by grace guardrail
+        Torrent hugeTorrent = stubTorrent("huge-hash", 10_000_000_000L, 1.0, false);
+        Peer freshJoiner = new PeerImpl(
+                new PeerAddress("192.0.2.55", 51413, "192.0.2.55"),
+                "-qB4650-111122223333".getBytes(StandardCharsets.ISO_8859_1),
+                "qBittorrent/4.6.5",
+                0L,
+                0L,
+                200_000L,
+                2_097_152L,
+                0.0,
+                new PeerFlag("d E"),
+                false
+        );
+        CheckResult graceRes = module.shouldBanPeer(hugeTorrent, freshJoiner, downloader, task);
+        assertEquals(PeerAction.NO_ACTION, graceRes.action());
+        assertEquals("zero_progress_grace", graceRes.structuredData().get("status"));
+
+        // 5. Explainability produces ranked non-empty contributions
         float[] vec = PeerFeatureExtractor.extract(publicTorrent, leecher, 900_000_000L, 0L, 600L, 1, null, 0.999);
         List<PeerScoringModel.FeatureContribution> top = model.explainTopFeatures(vec, 3);
         assertFalse(top.isEmpty());

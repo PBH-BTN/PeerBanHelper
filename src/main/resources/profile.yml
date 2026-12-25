@@ -547,6 +547,10 @@ module:
     # 冷启动最小观测时长（秒）
     # Minimum observation duration (seconds) before scoring
     min-observation-seconds: 30
+    # 0% 进度新入场下载者宽限门槛：当对方进度仍为 0% 时，需达到此上传字节数（默认 16 MiB）或占种子总大小比例（默认 1%）后才介入判定，防止误伤正在下载首个分片的正常用户
+    # Grace guardrail for newly-joined peers at 0% progress (must reach either 16 MiB or 1% of torrent size before scoring)
+    zero-progress-grace-bytes: 16777216
+    zero-progress-grace-ratio: 0.01
     # 阈值覆写（< 0 表示使用模型内置的校准阈值）
     # Threshold overrides (< 0 uses calibrated thresholds bundled in the model)
     shadow-threshold: -1.0
