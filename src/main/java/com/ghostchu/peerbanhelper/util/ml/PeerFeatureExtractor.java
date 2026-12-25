@@ -66,17 +66,38 @@ public final class PeerFeatureExtractor {
             "datacenter", "hosting", "idc", "cloud", "机房", "数据中心", "服务器"
     );
 
-    private static final Map<String, String> KNOWN_CLIENT_PREFIXES = Map.ofEntries(
-            Map.entry("-qB", "qbittorrent"),
-            Map.entry("-TR", "transmission"),
-            Map.entry("-DE", "deluge"),
-            Map.entry("-UT", "utorrent"),
-            Map.entry("-BT", "bittorrent"),
-            Map.entry("-LT", "libtorrent"),
-            Map.entry("-BC", "bitcomet"),
-            Map.entry("-AZ", "biglybt"),
-            Map.entry("-BI", "biglybt"),
-            Map.entry("-FD", "freedownloadmanager")
+    private static final Map<String, List<String>> KNOWN_CLIENT_PREFIXES = Map.ofEntries(
+            Map.entry("-qB", List.of("qbittorrent")),
+            Map.entry("-TR", List.of("transmission")),
+            Map.entry("-DE", List.of("deluge")),
+            Map.entry("-UT", List.of("utorrent", "µtorrent", "μtorrent")),
+            Map.entry("-UM", List.of("utorrent", "µtorrent", "μtorrent")),
+            Map.entry("-UW", List.of("utorrent", "µtorrent", "μtorrent")),
+            Map.entry("-UE", List.of("utorrent", "µtorrent", "μtorrent")),
+            Map.entry("-BT", List.of("bittorrent")),
+            Map.entry("-BC", List.of("bitcomet")),
+            Map.entry("-AZ", List.of("vuze", "azureus", "biglybt")),
+            Map.entry("-BI", List.of("biglybt")),
+            Map.entry("-FD", List.of("freedownloadmanager", "free download manager", "fdm")),
+            Map.entry("-AL", List.of("anitorrent")),
+            Map.entry("-KT", List.of("ktorrent")),
+            Map.entry("-WW", List.of("webtorrent")),
+            Map.entry("-WD", List.of("webtorrent")),
+            Map.entry("-Lr", List.of("libretorrent")),
+            Map.entry("-GT", List.of("anacrolix", "torrent")),
+            Map.entry("-tT", List.of("ttorrent")),
+            Map.entry("-TIX", List.of("tixati")),
+            Map.entry("-GP", List.of("gopeed")),
+            Map.entry("-FW", List.of("frostwire")),
+            Map.entry("-BL", List.of("bitlord")),
+            Map.entry("-XL", List.of("xunlei", "迅雷")),
+            Map.entry("-SD", List.of("xunlei", "迅雷")),
+            Map.entry("-SP", List.of("bitspirit")),
+            Map.entry("-QD", List.of("qqdownload")),
+            Map.entry("-XF", List.of("xfplay")),
+            Map.entry("-FG", List.of("flashget")),
+            Map.entry("-MG", List.of("mediaget")),
+            Map.entry("-MO", List.of("monotorrent"))
     );
 
     private PeerFeatureExtractor() {
@@ -231,9 +252,14 @@ public final class PeerFeatureExtractor {
             return 0.0;
         }
         String clientLower = clientName.toLowerCase(Locale.ROOT);
-        for (Map.Entry<String, String> entry : KNOWN_CLIENT_PREFIXES.entrySet()) {
+        for (Map.Entry<String, List<String>> entry : KNOWN_CLIENT_PREFIXES.entrySet()) {
             if (peerId.startsWith(entry.getKey())) {
-                return clientLower.contains(entry.getValue()) ? 1.0 : -1.0;
+                for (String expected : entry.getValue()) {
+                    if (clientLower.contains(expected)) {
+                        return 1.0;
+                    }
+                }
+                return -1.0;
             }
         }
         return 0.0;
