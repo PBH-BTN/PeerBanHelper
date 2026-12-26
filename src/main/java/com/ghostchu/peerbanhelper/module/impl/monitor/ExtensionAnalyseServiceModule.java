@@ -54,9 +54,15 @@ public class ExtensionAnalyseServiceModule extends AbstractFeatureModule impleme
 
     @Override
     public void onPeersRetrieved(@NotNull Downloader downloader, Torrent torrent, List<? extends Peer> peers, @NotNull PipelineTask<?> task) {
+        List<? extends Peer> supportedPeers = peers.stream()
+                .filter(p -> !p.isHandshaking() && p.getExtensions() != null && !p.getExtensions().isEmpty())
+                .toList();
+        if (supportedPeers.isEmpty()) {
+            return;
+        }
         try {
             task.setComment(true, "Sync Peers extensions data with DB, flush to disk if needed.");
-            connectionExtensionsTrackDao.syncPeers(downloader, torrent, peers);
+            connectionExtensionsTrackDao.syncPeers(downloader, torrent, supportedPeers);
         } catch (ExecutionException e) {
             log.warn("Failed to record torrent peers for extension analyse", e);
             Sentry.captureException(e);

@@ -68,6 +68,11 @@ public class PeerConnectionExtensionsTrackServiceImpl extends AbstractCommonServ
 
     @Override
     public void syncPeers(@NotNull Downloader downloader, @NotNull Torrent torrent, @NotNull List<? extends Peer> peers) throws ExecutionException {
+        boolean hasAnyExtension = peers.stream()
+                .anyMatch(p -> !p.isHandshaking() && p.getExtensions() != null && !p.getExtensions().isEmpty());
+        if (!hasAnyExtension) {
+            return;
+        }
         TorrentEntity torrentEntity = torrentService.createIfNotExists(new TorrentEntity(
                 null,
                 torrent.getHash(),
