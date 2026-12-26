@@ -23,7 +23,7 @@ import java.util.Set;
  */
 public final class PeerFeatureExtractor {
 
-    public static final int SCHEMA_VERSION = 2;
+    public static final int SCHEMA_VERSION = 3;
 
     public static final List<String> FEATURE_NAMES = List.of(
             "torrent_size_log1p",
@@ -53,7 +53,10 @@ public final class PeerFeatureExtractor {
             "flags_has_encrypted",
             "flags_has_incoming",
             "flags_has_interested",
-            "flags_has_choked"
+            "flags_has_choked",
+            "geo_country_risk",
+            "geo_asn_risk",
+            "geo_isp_risk"
     );
 
     private static final Set<Integer> STANDARD_BT_PORTS = Set.of(
@@ -133,6 +136,21 @@ public final class PeerFeatureExtractor {
             @Nullable IPGeoData geoData,
             double seedingProgressThreshold
     ) {
+        return extract(torrent, peer, cumulativeToPeerBytes, cumulativeFromPeerBytes,
+                sessionDurationSeconds, localTorrentsPerIp, geoData, seedingProgressThreshold, null);
+    }
+
+    public static float @NotNull [] extract(
+            @NotNull Torrent torrent,
+            @NotNull Peer peer,
+            long cumulativeToPeerBytes,
+            long cumulativeFromPeerBytes,
+            long sessionDurationSeconds,
+            int localTorrentsPerIp,
+            @Nullable IPGeoData geoData,
+            double seedingProgressThreshold,
+            @Nullable PeerScoringModel.GeoRiskTables geoRiskTables
+    ) {
         double torrentSize = Math.max(0.0, (double) torrent.getSize());
         double toPeer = Math.max(0.0, (double) cumulativeToPeerBytes);
         double fromPeer = Math.max(0.0, (double) cumulativeFromPeerBytes);
@@ -183,6 +201,15 @@ public final class PeerFeatureExtractor {
         double flagsInt = (flagsStr.indexOf('d') >= 0 || flagsStr.indexOf('u') >= 0) ? 1.0 : 0.0;
         double flagsChk = (flagsStr.indexOf('D') >= 0 || flagsStr.indexOf('U') >= 0) ? 1.0 : 0.0;
 
+        PeerScoringModel.GeoRiskTables tables = geoRiskTables != null ? geoRiskTables : PeerScoringModel.GeoRiskTables.empty();
+        String geoCountry = (geoData != null && geoData.getCountry() != null) ? geoData.getCountry().getIso() : null;
+        String geoAsn = (geoData != null && geoData.getAs() != null && geoData.getAs().getNumber() != null)
+                ? String.valueOf(geoData.getAs().getNumber()) : null;
+        String geoIsp = (geoData != null && geoData.getNetwork() != null) ? geoData.getNetwork().getIsp() : null;
+        double geoCountryRisk = tables.countryRisk(geoCountry);
+        double geoAsnRisk = tables.asnRisk(geoAsn);
+        double geoIspRisk = tables.ispRisk(geoIsp);
+
         return new float[]{
                 (float) Math.log1p(torrentSize),
                 (float) Math.log1p(toMb),
@@ -211,7 +238,10 @@ public final class PeerFeatureExtractor {
                 (float) flagsEnc,
                 (float) flagsInc,
                 (float) flagsInt,
-                (float) flagsChk
+                (float) flagsChk,
+                (float) geoCountryRisk,
+                (float) geoAsnRisk,
+                (float) geoIspRisk
         };
     }
 

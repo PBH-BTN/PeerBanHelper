@@ -284,7 +284,8 @@ public final class PeerScoringML extends AbstractRuleFeatureModule implements Re
                 Math.max(1L, durationSec),
                 localTorrentsPerIp,
                 geoData,
-                seedingProgressThreshold
+                seedingProgressThreshold,
+                model.getGeoRiskTables()
         );
 
         double score = model.predictProba(features);

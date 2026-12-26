@@ -19,8 +19,11 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.zip.GZIPInputStream;
 
 /**
@@ -44,7 +47,35 @@ public final class PeerScoringModel {
     private final double baseScore;
     @Getter
     private final String sha256;
+    @Getter
+    private final GeoRiskTables geoRiskTables;
     private final TreeNode[] trees;
+
+    public record GeoRiskTables(
+            double defaultPrior,
+            Map<String, Double> country,
+            Map<String, Double> asn,
+            Map<String, Double> isp
+    ) {
+        public static GeoRiskTables empty() {
+            return new GeoRiskTables(0.05, Map.of(), Map.of(), Map.of());
+        }
+
+        public double countryRisk(@Nullable String countryIso) {
+            if (countryIso == null || countryIso.isBlank()) return defaultPrior;
+            return country.getOrDefault(countryIso.trim().toUpperCase(Locale.ROOT), defaultPrior);
+        }
+
+        public double asnRisk(@Nullable String asnStr) {
+            if (asnStr == null || asnStr.isBlank()) return defaultPrior;
+            return asn.getOrDefault(asnStr.trim(), defaultPrior);
+        }
+
+        public double ispRisk(@Nullable String ispStr) {
+            if (ispStr == null || ispStr.isBlank()) return defaultPrior;
+            return isp.getOrDefault(ispStr.trim(), defaultPrior);
+        }
+    }
 
     private PeerScoringModel(
             String version,
@@ -54,6 +85,7 @@ public final class PeerScoringModel {
             double enforceThreshold,
             double baseScore,
             String sha256,
+            GeoRiskTables geoRiskTables,
             TreeNode[] trees
     ) {
         this.version = version;
@@ -63,6 +95,7 @@ public final class PeerScoringModel {
         this.enforceThreshold = enforceThreshold;
         this.baseScore = baseScore;
         this.sha256 = sha256;
+        this.geoRiskTables = geoRiskTables;
         this.trees = trees;
     }
 
@@ -119,6 +152,8 @@ public final class PeerScoringModel {
                 ? thresholdsObj.get("enforce").getAsDouble() : 0.95;
         double baseScore = root.has("base_score") ? root.get("base_score").getAsDouble() : 0.0;
 
+        GeoRiskTables geoRiskTables = parseGeoRiskTables(root.getAsJsonObject("geo_risk_tables"));
+
         JsonArray treesArr = root.getAsJsonArray("trees");
         if (treesArr == null || treesArr.isEmpty()) {
             throw new IOException("Model JSON contains no trees");
@@ -127,7 +162,31 @@ public final class PeerScoringModel {
         for (int i = 0; i < treesArr.size(); i++) {
             trees[i] = parseNode(treesArr.get(i).getAsJsonObject(), featureNames.size());
         }
-        return new PeerScoringModel(version, schemaVersion, featureNames, shadowThr, enforceThr, baseScore, sha256, trees);
+        return new PeerScoringModel(version, schemaVersion, featureNames, shadowThr, enforceThr, baseScore, sha256, geoRiskTables, trees);
+    }
+
+    private static GeoRiskTables parseGeoRiskTables(@Nullable JsonObject obj) {
+        if (obj == null) {
+            return GeoRiskTables.empty();
+        }
+        double prior = obj.has("default_prior") ? obj.get("default_prior").getAsDouble() : 0.05;
+        return new GeoRiskTables(
+                prior,
+                parseDoubleMap(obj.getAsJsonObject("country")),
+                parseDoubleMap(obj.getAsJsonObject("asn")),
+                parseDoubleMap(obj.getAsJsonObject("isp"))
+        );
+    }
+
+    private static Map<String, Double> parseDoubleMap(@Nullable JsonObject obj) {
+        if (obj == null) {
+            return Map.of();
+        }
+        Map<String, Double> map = new HashMap<>();
+        for (Map.Entry<String, JsonElement> e : obj.entrySet()) {
+            map.put(e.getKey(), e.getValue().getAsDouble());
+        }
+        return Map.copyOf(map);
     }
 
     private static TreeNode parseNode(JsonObject obj, int numFeatures) throws IOException {
