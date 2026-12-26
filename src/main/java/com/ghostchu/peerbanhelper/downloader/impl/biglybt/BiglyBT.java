@@ -501,6 +501,7 @@ public final class BiglyBT extends AbstractDownloader {
             if (ip.isBlank()) {
                 continue;
             }
+            System.out.println(peer.getPeerSupportedMessages());
             peersList.add(new PeerImpl(
                     addressTranslate(new PeerAddress(ip, peer.getPort(), ip)),
                     peerId,

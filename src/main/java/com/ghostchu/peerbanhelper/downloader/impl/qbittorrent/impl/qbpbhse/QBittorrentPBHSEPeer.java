@@ -2,13 +2,18 @@ package com.ghostchu.peerbanhelper.downloader.impl.qbittorrent.impl.qbpbhse;
 
 import com.ghostchu.peerbanhelper.downloader.impl.qbittorrent.impl.QBittorrentPeer;
 import com.ghostchu.peerbanhelper.util.json.JsonUtil;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import lombok.Getter;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
+import java.util.List;
 
 @Getter
 public final class QBittorrentPBHSEPeer extends QBittorrentPeer {
@@ -17,6 +22,7 @@ public final class QBittorrentPBHSEPeer extends QBittorrentPeer {
     private transient byte[] rawPeerId;
     private transient String peerId;
     private transient String rawClientName;
+    private transient List<String> extensions = Collections.emptyList();
 
     static QBittorrentPBHSEPeer parse(JsonObject json) {
         var peer = JsonUtil.getGson().fromJson(json, QBittorrentPBHSEPeer.class);
@@ -27,6 +33,15 @@ public final class QBittorrentPBHSEPeer extends QBittorrentPeer {
         }
         if (json.get("ext_se_socialext_info") instanceof JsonObject info) {
             peer.socialExtInfo = info;
+        }
+        if (json.get("ext_peer_extensions") instanceof JsonArray arr) {
+            List<String> list = new ArrayList<>(arr.size());
+            for (JsonElement element : arr) {
+                if (element != null && element.isJsonPrimitive()) {
+                    list.add(element.getAsString());
+                }
+            }
+            peer.extensions = list;
         }
         byte[] id = decode(json, "ext_raw_peer_id_client");
         if (id.length == 20) {
@@ -68,5 +83,10 @@ public final class QBittorrentPBHSEPeer extends QBittorrentPeer {
     @Override
     public String getClientName() {
         return rawClientName != null ? rawClientName : super.getClientName();
+    }
+
+    @Override
+    public List<String> getExtensions() {
+        return extensions != null ? extensions : Collections.emptyList();
     }
 }

@@ -44,7 +44,7 @@ public final class QBittorrentPBHSE extends AbstractQbittorrent {
 
     @Override
     public @NotNull String getType() {
-        return "qbpbhse";
+        return "qBittorrent-ShieldEdition";
     }
 
     @Override

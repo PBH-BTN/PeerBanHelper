@@ -187,7 +187,8 @@ public final class Deluge extends AbstractDownloader {
                         peer.getTotalUpload(),
                         peer.getPayloadUpSpeed(),
                         peer.getProgressPpm() != null ? peer.getProgressPpm() / 1_000_000.0d : peer.getProgress(),
-                        parsePeerFlag(peer.getFlags(), peer.getSource())
+                        parsePeerFlag(peer.getFlags(), peer.getSource()),
+                        peer.getExtensions()
                 );
                 peers.add(delugePeer);
             }
