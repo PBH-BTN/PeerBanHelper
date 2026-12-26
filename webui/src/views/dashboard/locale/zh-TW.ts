@@ -58,6 +58,9 @@ export default {
   'page.dashboard.editModal.label.useBasicAuth': '使用 Basic Auth',
   'page.dashboard.editModal.label.httpVersion': 'HTTP 版本',
   'page.dashboard.editModal.label.httpVersion.description': '2.0性能更好，1.1相容性更好',
+  'page.dashboard.editModal.label.syncRules': '同步反吸血規則',
+  'page.dashboard.editModal.label.syncRules.description':
+    '同步 Peer ID 和用戶端名稱黑名單，略過含有 if、hit 或 miss 的規則。遠端在交握時拒絕連線，不受 PBH 白名單和排除條件約束，也不會產生 PBH 封鎖紀錄。關閉後，下次掃描會清除遠端備註為 PEERBANHELPER-PUSH-RULE 的規則。',
   'page.dashboard.editModal.label.incrementBan': '增量封禁',
   'page.dashboard.editModal.label.incrementBan.description':
     '有助於紓解儲存封禁列表時的下載器壓力，但在部分下載器上可能會導致無法封禁 Peers',

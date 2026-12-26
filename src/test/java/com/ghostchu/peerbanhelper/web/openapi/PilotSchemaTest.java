@@ -55,7 +55,7 @@ class PilotSchemaTest {
 
         List<JsonObject> variants = body.getAsJsonObject("properties").getAsJsonObject("config")
                 .getAsJsonArray("oneOf").asList().stream().map(JsonElement::getAsJsonObject).toList();
-        assertEquals(7, variants.size());
+        assertEquals(8, variants.size());
         for (JsonObject variant : variants) {
             assertTrue(variant.getAsJsonArray("required").contains(new JsonPrimitive("type")));
             assertDescribedFields(variant.get("title").getAsString(), variant);
@@ -64,6 +64,7 @@ class PilotSchemaTest {
         Map<String, String> selectors = Map.of(
                 "qBittorrent", "qBittorrent",
                 "qBittorrentEE", "qBittorrent Enhanced Edition",
+                "qbpbhse", "qBittorrent Shield Edition",
                 "Transmission", "Transmission",
                 "BiglyBT", "BiglyBT",
                 "DELUGE", "Deluge",

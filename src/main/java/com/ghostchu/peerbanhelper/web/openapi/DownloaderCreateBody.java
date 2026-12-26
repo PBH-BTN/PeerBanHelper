@@ -6,6 +6,7 @@ import com.ghostchu.peerbanhelper.downloader.impl.bitcomet.BitComet;
 import com.ghostchu.peerbanhelper.downloader.impl.deluge.Deluge;
 import com.ghostchu.peerbanhelper.downloader.impl.qbittorrent.impl.QBittorrentConfigImpl;
 import com.ghostchu.peerbanhelper.downloader.impl.qbittorrent.impl.enhanced.QBittorrentEEConfigImpl;
+import com.ghostchu.peerbanhelper.downloader.impl.qbittorrent.impl.qbpbhse.QBittorrentPBHSEConfigImpl;
 import com.ghostchu.peerbanhelper.downloader.impl.transmission.Transmission;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -24,6 +25,7 @@ public final class DownloaderCreateBody {
         JsonArray variants = new JsonArray();
         variants.add(config(schemas, QBittorrentConfigImpl.class, "qBittorrent", "qbittorrent"));
         variants.add(config(schemas, QBittorrentEEConfigImpl.class, "qBittorrent Enhanced Edition", "qbittorrentee"));
+        variants.add(config(schemas, QBittorrentPBHSEConfigImpl.class, "qBittorrent Shield Edition", "qbpbhse"));
         variants.add(config(schemas, Transmission.Config.class, "Transmission", "transmission"));
         variants.add(config(schemas, BiglyBT.Config.class, "BiglyBT", "biglybt"));
         variants.add(config(schemas, Deluge.Config.class, "Deluge", "deluge", "raccoonfink/deluge"));
