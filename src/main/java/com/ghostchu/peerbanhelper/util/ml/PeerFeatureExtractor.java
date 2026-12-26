@@ -23,7 +23,7 @@ import java.util.Set;
  */
 public final class PeerFeatureExtractor {
 
-    public static final int SCHEMA_VERSION = 1;
+    public static final int SCHEMA_VERSION = 2;
 
     public static final List<String> FEATURE_NAMES = List.of(
             "torrent_size_log1p",
@@ -34,7 +34,9 @@ public final class PeerFeatureExtractor {
             "peer_progress",
             "user_progress",
             "is_seeding",
-            "progress_per_mb",
+            "user_remaining_progress",
+            "peer_progress_advantage",
+            "progress_traffic_ratio",
             "zero_progress_download_mb",
             "session_duration_log1p",
             "upload_rate_kbps_log1p",
@@ -146,7 +148,9 @@ public final class PeerFeatureExtractor {
         double overdownloadRatio = clamp(toPeer / Math.max(torrentSize, 1.0), 0.0, 100.0);
         double shareRatio = clamp(fromPeer / (toPeer + 1024.0), 0.0, 100.0);
         double isSeeding = userProgress >= seedingProgressThreshold ? 1.0 : 0.0;
-        double progressPerMb = clamp(peerProgress / (toMb + 0.1), 0.0, 10.0);
+        double userRemainingProgress = clamp(1.0 - userProgress, 0.0, 1.0);
+        double peerProgressAdvantage = Math.max(0.0, peerProgress - userProgress);
+        double progressTrafficRatio = clamp((peerProgress * torrentSize) / (toPeer + 1_048_576.0), 0.0, 100.0);
         double zeroProgressDlMb = peerProgress <= 0.001 ? Math.log1p(toMb) : 0.0;
 
         double uploadRateKbps = (toPeer / 1024.0) / durationSec;
@@ -188,7 +192,9 @@ public final class PeerFeatureExtractor {
                 (float) peerProgress,
                 (float) userProgress,
                 (float) isSeeding,
-                (float) progressPerMb,
+                (float) userRemainingProgress,
+                (float) peerProgressAdvantage,
+                (float) progressTrafficRatio,
                 (float) zeroProgressDlMb,
                 (float) Math.log1p(durationSec),
                 (float) Math.log1p(uploadRateKbps),
