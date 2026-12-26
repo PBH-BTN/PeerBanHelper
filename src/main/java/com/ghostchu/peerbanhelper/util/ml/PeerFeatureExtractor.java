@@ -7,11 +7,15 @@ import com.ghostchu.peerbanhelper.util.ipdb.IPGeoData;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.net.InetAddress;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Computes the 26-feature client-local vector strictly aligned with
@@ -23,7 +27,7 @@ import java.util.Set;
  */
 public final class PeerFeatureExtractor {
 
-    public static final int SCHEMA_VERSION = 4;
+    public static final int SCHEMA_VERSION = 5;
 
     public static final List<String> FEATURE_NAMES = List.of(
             "torrent_size_log1p",
@@ -46,7 +50,15 @@ public final class PeerFeatureExtractor {
             "reconnect_excess_mb_log1p",
             "local_torrents_per_ip",
             "local_ports_per_ip",
+            "local_subnet_peers_per_torrent",
+            "to_peer_ratio_vs_torrent_median",
+            "upload_rate_vs_torrent_median",
+            "peer_progress_vs_torrent_median",
+            "local_ip_total_share_ratio",
+            "local_ip_distinct_identities",
+            "local_ip_zero_progress_torrents",
             "peer_port_is_standard",
+            "peer_port_is_ephemeral",
             "is_ipv6",
             "is_datacenter_net",
             "downloader_is_qbittorrent",
@@ -55,6 +67,8 @@ public final class PeerFeatureExtractor {
             "peer_id_is_azureus_format",
             "peer_id_non_printable_ratio",
             "peer_id_client_match",
+            "peer_id_version_matches_client",
+            "client_name_len",
             "flags_has_utp",
             "flags_has_encrypted",
             "flags_has_plain_enc",
@@ -70,6 +84,30 @@ public final class PeerFeatureExtractor {
             "geo_asn_risk",
             "geo_isp_risk"
     );
+
+    private static final Pattern CLIENT_VER_PATTERN = Pattern.compile("(\\d+)\\.(\\d+)(?:\\.(\\d+))?");
+
+    public record LocalContext(
+            int localSubnetPeersPerTorrent,
+            double torrentMedianToBytes,
+            double torrentMedianUploadRateKbps,
+            double torrentMedianProgress,
+            double localIpTotalShareRatio,
+            int localIpDistinctIdentities,
+            int localIpZeroProgressTorrents
+    ) {
+        public static LocalContext defaults(double shareRatio, double peerProgress, long toPeerBytes) {
+            return new LocalContext(
+                    1,
+                    Math.max(1_048_576.0, (double) toPeerBytes),
+                    1.0,
+                    peerProgress,
+                    shareRatio,
+                    1,
+                    (peerProgress <= 0.001 && toPeerBytes >= 16_777_216L) ? 1 : 0
+            );
+        }
+    }
 
     private static final Set<Integer> STANDARD_BT_PORTS = Set.of(
             6881, 6882, 6883, 6884, 6885, 6886, 6887, 6888, 6889, 51413
@@ -180,6 +218,27 @@ public final class PeerFeatureExtractor {
             double seedingProgressThreshold,
             @Nullable PeerScoringModel.GeoRiskTables geoRiskTables
     ) {
+        return extract(
+                torrent, peer, cumulativeToPeerBytes, cumulativeFromPeerBytes,
+                sessionDurationSeconds, localTorrentsPerIp, localPortsPerIp,
+                downloaderType, geoData, seedingProgressThreshold, geoRiskTables, null
+        );
+    }
+
+    public static float @NotNull [] extract(
+            @NotNull Torrent torrent,
+            @NotNull Peer peer,
+            long cumulativeToPeerBytes,
+            long cumulativeFromPeerBytes,
+            long sessionDurationSeconds,
+            int localTorrentsPerIp,
+            int localPortsPerIp,
+            @Nullable String downloaderType,
+            @Nullable IPGeoData geoData,
+            double seedingProgressThreshold,
+            @Nullable PeerScoringModel.GeoRiskTables geoRiskTables,
+            @Nullable LocalContext localContext
+    ) {
         double torrentSize = Math.max(0.0, (double) torrent.getSize());
         double toPeer = Math.max(0.0, (double) cumulativeToPeerBytes);
         double fromPeer = Math.max(0.0, (double) cumulativeFromPeerBytes);
@@ -209,8 +268,20 @@ public final class PeerFeatureExtractor {
         double localConc = Math.max(1.0, (double) localTorrentsPerIp);
         double localPorts = Math.max(1.0, (double) localPortsPerIp);
 
+        LocalContext ctx = localContext != null
+                ? localContext
+                : LocalContext.defaults(shareRatio, peerProgress, cumulativeToPeerBytes);
+        double localSubnetPeers = Math.max(1.0, (double) ctx.localSubnetPeersPerTorrent());
+        double toRatioVsMed = clamp(toPeer / Math.max(ctx.torrentMedianToBytes(), 1_048_576.0), 0.0, 50.0);
+        double rateRatioVsMed = clamp(uploadRateKbps / Math.max(ctx.torrentMedianUploadRateKbps(), 1.0), 0.0, 50.0);
+        double progVsMed = clamp(peerProgress - ctx.torrentMedianProgress(), -1.0, 1.0);
+        double localIpTotalShare = clamp(ctx.localIpTotalShareRatio(), 0.0, 100.0);
+        double localIpIdentities = Math.max(1.0, (double) ctx.localIpDistinctIdentities());
+        double localIpZeroTorrents = Math.max(0.0, (double) ctx.localIpZeroProgressTorrents());
+
         int peerPort = peer.getPeerAddress().getPort();
         double portIsStd = STANDARD_BT_PORTS.contains(peerPort) ? 1.0 : 0.0;
+        double portIsEphemeral = peerPort >= 49152 ? 1.0 : 0.0;
 
         String ip = peer.getPeerAddress().getIp();
         double isIpv6 = (ip != null && ip.contains(":")) ? 1.0 : 0.0;
@@ -229,6 +300,8 @@ public final class PeerFeatureExtractor {
         double peerIdAzureus = isAzureusFormat(peerId) ? 1.0 : 0.0;
         double peerIdNonPrint = nonPrintableRatio(peerId);
         double peerIdMatch = peerIdMatchesClient(peerId, clientName);
+        double peerIdVerMatch = peerIdVersionMatchesClient(peerId, clientName);
+        double clientNameLen = Math.min(clientName.length(), 64);
 
         PeerFlag flagObj = peer.getFlags();
         String flagsStr = flagObj == null ? "" : (flagObj.getLtStdString() == null ? "" : flagObj.getLtStdString());
@@ -274,7 +347,15 @@ public final class PeerFeatureExtractor {
                 (float) Math.log1p(reconnectExcessMb),
                 (float) Math.log1p(localConc),
                 (float) Math.log1p(localPorts),
+                (float) Math.log1p(localSubnetPeers),
+                (float) toRatioVsMed,
+                (float) rateRatioVsMed,
+                (float) progVsMed,
+                (float) localIpTotalShare,
+                (float) Math.log1p(localIpIdentities),
+                (float) Math.log1p(localIpZeroTorrents),
                 (float) portIsStd,
+                (float) portIsEphemeral,
                 (float) isIpv6,
                 (float) isDatacenter,
                 (float) downloaderIsQb,
@@ -283,6 +364,8 @@ public final class PeerFeatureExtractor {
                 (float) peerIdAzureus,
                 (float) peerIdNonPrint,
                 (float) peerIdMatch,
+                (float) peerIdVerMatch,
+                (float) clientNameLen,
                 (float) flagsUtp,
                 (float) flagsEnc,
                 (float) flagsPlainEnc,
@@ -298,6 +381,54 @@ public final class PeerFeatureExtractor {
                 (float) geoAsnRisk,
                 (float) geoIspRisk
         };
+    }
+
+    public static @NotNull String subnetKey(@Nullable String ip) {
+        if (ip == null || ip.isBlank()) {
+            return "";
+        }
+        String s = ip.trim();
+        int slash = s.indexOf('/');
+        if (slash > 0) {
+            s = s.substring(0, slash);
+        }
+        try {
+            byte[] raw = InetAddress.getByName(s).getAddress();
+            int len = raw.length == 4 ? 3 : Math.min(7, raw.length);
+            return HexFormat.of().formatHex(raw, 0, len);
+        } catch (Exception ignored) {
+            return s;
+        }
+    }
+
+    private static int parseBase36(char ch) {
+        if (ch >= '0' && ch <= '9') return ch - '0';
+        if (ch >= 'A' && ch <= 'Z') return 10 + (ch - 'A');
+        if (ch >= 'a' && ch <= 'z') return 10 + (ch - 'a');
+        return -1;
+    }
+
+    private static double peerIdVersionMatchesClient(@NotNull String peerId, @NotNull String clientName) {
+        if (!isAzureusFormat(peerId) || clientName.isEmpty()) {
+            return 0.0;
+        }
+        Matcher m = CLIENT_VER_PATTERN.matcher(clientName);
+        if (!m.find()) {
+            return 0.0;
+        }
+        int major = Integer.parseInt(m.group(1));
+        int minor = Integer.parseInt(m.group(2));
+        Integer patch = m.group(3) != null ? Integer.parseInt(m.group(3)) : null;
+        int d0 = parseBase36(peerId.charAt(3));
+        int d1 = parseBase36(peerId.charAt(4));
+        int d2 = parseBase36(peerId.charAt(5));
+        if (d0 < 0 || d1 < 0 || d2 < 0) {
+            return 0.0;
+        }
+        if (d0 == major && d1 == minor && (patch == null || d2 == patch)) {
+            return 1.0;
+        }
+        return -1.0;
     }
 
     private static boolean isAzureusFormat(@NotNull String peerId) {
