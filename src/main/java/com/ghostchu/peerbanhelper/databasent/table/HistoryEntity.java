@@ -17,6 +17,7 @@ import java.io.Serial;
 import java.io.Serializable;
 import java.net.InetAddress;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Map;
 
 @AllArgsConstructor
@@ -66,4 +67,6 @@ public final class HistoryEntity implements Serializable {
     private Map<String, Object> structuredData;
     @TableField(value = "peer_geoip", typeHandler = JsonTypeHandlerForwarder.class)
     private IPGeoData peerGeoIp;
+    @TableField(value = "extensions", typeHandler = JsonTypeHandlerForwarder.class)
+    private List<String> extensions;
 }

@@ -1,4 +1,4 @@
-config-version: 44
+config-version: 45
 # Check interval (Timeunit: ms)
 # 检查频率（单位：毫秒）
 check-interval: 5000
@@ -481,6 +481,17 @@ module:
     # 记录在统计周期内的 Peer 状态数据，生成统计数据报表
     # Record the peer status data in the analyse interval, generate statistical report
     session-analyse:
+      enabled: true
+      # 数据刷写间隔时间
+      data-flush-interval: 3600000
+      # 数据汇总和清理间隔时间
+      cleanup-interval: 3600000
+      # 旧数据轮转删除时间
+      data-retention-time: 15552000000
+    # 扩展协议统计与分析服务 - Extension Analyse Service
+    # 记录在统计周期内的 Peer 扩展协议支持情况，生成统计数据报表
+    # Record the peer extension support data in the analyse interval, generate statistical report
+    extension-analyse:
       enabled: true
       # 数据刷写间隔时间
       data-flush-interval: 3600000

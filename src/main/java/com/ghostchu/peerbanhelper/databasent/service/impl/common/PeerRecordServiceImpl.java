@@ -89,7 +89,8 @@ public class PeerRecordServiceImpl extends AbstractCommonService<PeerRecordMappe
                 peer.getFlags(),
                 timestamp,
                 timestamp,
-                peerGeoIp
+                peerGeoIp,
+                peer.getExtensions()
         ));
         t.setDirty(false);
     }

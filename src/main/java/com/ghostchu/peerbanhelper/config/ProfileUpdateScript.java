@@ -25,6 +25,11 @@ public final class ProfileUpdateScript {
         this.conf = conf;
     }
 
+    @UpdateScript(version = 45)
+    public void addExtensionAnalyseConfig(YamlConfiguration bundled) {
+        conf.set("module.peer-analyse-service.extension-analyse", bundled.get("module.peer-analyse-service.extension-analyse"));
+    }
+
     @UpdateScript(version = 44)
     public void addPcdnFillerIdentity(YamlConfiguration bundled) {
         List<String> bannedClientNames = conf.getStringList("module.client-name-blacklist.banned-client-name");

@@ -9,6 +9,7 @@ import lombok.NoArgsConstructor;
 
 import java.net.InetAddress;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.function.Function;
 
 @Data
@@ -60,6 +61,8 @@ public class BtnSwarm {
     private long downloadSpeedMax;
     @SerializedName("upload_speed_max")
     private long uploadSpeedMax;
+    @SerializedName("extensions")
+    private List<String> extensions;
 
     public static BtnSwarm from(TrackedSwarmEntity entity, Function<String, String> downloaderId2TypeMapper) {
         BtnSwarm btnSwarm = new BtnSwarm();
@@ -86,6 +89,7 @@ public class BtnSwarm {
         btnSwarm.setDownloadSpeedMax(entity.getDownloadSpeedMax());
         btnSwarm.setUploadSpeedMax(entity.getUploadSpeedMax());
         btnSwarm.setDownloaderType(downloaderId2TypeMapper.apply(entity.getDownloader()));
+        btnSwarm.setExtensions(entity.getExtensions());
         return btnSwarm;
     }
 }

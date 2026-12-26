@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.ghostchu.peerbanhelper.databasent.driver.common.JsonTypeHandlerForwarder;
 import com.ghostchu.peerbanhelper.databasent.table.AbstractCanDirtyEntity;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -14,13 +15,14 @@ import lombok.experimental.Accessors;
 import java.io.Serializable;
 import java.net.InetAddress;
 import java.time.OffsetDateTime;
+import java.util.List;
 
 @EqualsAndHashCode(callSuper = true)
 @AllArgsConstructor
 @NoArgsConstructor
 @Data
 @Accessors(chain = true)
-@TableName("tracked_swarm")
+@TableName(value = "tracked_swarm", autoResultMap = true)
 public final class TrackedSwarmEntity extends AbstractCanDirtyEntity implements Serializable { // 需要创建为临时表
     @TableId(value = "id", type = IdType.AUTO)
     private Long id;
@@ -66,6 +68,8 @@ public final class TrackedSwarmEntity extends AbstractCanDirtyEntity implements 
     private long downloadSpeedMax;
     @TableField(value = "upload_speed_max")
     private long uploadSpeedMax;
+    @TableField(value = "extensions", typeHandler = JsonTypeHandlerForwarder.class)
+    private List<String> extensions;
 
 
     public void setId(Long id) {
@@ -175,6 +179,11 @@ public final class TrackedSwarmEntity extends AbstractCanDirtyEntity implements 
 
     public void setUploadSpeedMax(long uploadSpeedMax) {
         this.uploadSpeedMax = uploadSpeedMax;
+        setDirty(true);
+    }
+
+    public void setExtensions(List<String> extensions) {
+        this.extensions = extensions;
         setDirty(true);
     }
 }

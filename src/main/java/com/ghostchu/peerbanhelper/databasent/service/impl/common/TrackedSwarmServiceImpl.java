@@ -94,7 +94,8 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
                     OffsetDateTime.now(),
                     OffsetDateTime.now(),
                     peer.getDownloadSpeed(),
-                    peer.getUploadSpeed()
+                    peer.getUploadSpeed(),
+                    peer.getExtensions()
             );
             entity.setDirty(true);
             return entity;
@@ -115,6 +116,7 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
         cachedEntity.setLastTimeSeen(OffsetDateTime.now());
         cachedEntity.setDownloadSpeedMax(Math.max(peer.getDownloadSpeed(), cachedEntity.getDownloadSpeedMax()));
         cachedEntity.setUploadSpeedMax(Math.max(peer.getUploadSpeed(), cachedEntity.getUploadSpeedMax()));
+        cachedEntity.setExtensions(peer.getExtensions());
     }
 
     @Override

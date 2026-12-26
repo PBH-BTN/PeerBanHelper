@@ -6,6 +6,8 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.util.List;
+
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
@@ -30,6 +32,8 @@ public final class PeerWrapper {
     private double progress;
     @ApiField(value = "Connection flags in libtorrent notation, if available", nullable = true)
     private String flags;
+    @ApiField(value = "Supported BitTorrent extensions reported by the downloader", nullable = true)
+    private List<String> extensions;
 
     public PeerWrapper(Peer peer) {
         this.id = peer.getPeerId();
@@ -42,6 +46,7 @@ public final class PeerWrapper {
         this.uploadSpeed = peer.getUploadSpeed();
         this.progress = peer.getProgress();
         this.flags = peer.getFlags() == null ? null : peer.getFlags().getLtStdString();
+        this.extensions = peer.getExtensions();
     }
 
     public PeerAddress toPeerAddress() {

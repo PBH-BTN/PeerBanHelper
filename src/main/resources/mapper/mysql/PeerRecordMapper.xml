@@ -80,7 +80,7 @@
         uploaded, uploaded_offset, upload_speed,
         downloaded, downloaded_offset, download_speed,
         last_flags, first_time_seen, last_time_seen,
-        peer_geoip
+        peer_geoip, extensions
         )
         VALUES (
         #{e.address}, #{e.port}, #{e.torrentId}, #{e.downloader},
@@ -88,7 +88,8 @@
         #{e.uploaded}, #{e.uploadedOffset}, #{e.uploadSpeed},
         #{e.downloaded}, #{e.downloadedOffset}, #{e.downloadSpeed},
         #{e.lastFlags}, #{e.firstTimeSeen}, #{e.lastTimeSeen},
-        #{e.peerGeoIp, typeHandler=com.ghostchu.peerbanhelper.databasent.driver.common.JsonTypeHandlerForwarder}
+        #{e.peerGeoIp, typeHandler=com.ghostchu.peerbanhelper.databasent.driver.common.JsonTypeHandlerForwarder},
+        #{e.extensions, typeHandler=com.ghostchu.peerbanhelper.databasent.driver.common.JsonTypeHandlerForwarder}
         )
         ON DUPLICATE KEY UPDATE
 
@@ -158,6 +159,12 @@
         WHEN #{e.lastTimeSeen} &lt; last_time_seen
         THEN last_time_seen
         ELSE #{e.lastTimeSeen}
+        END,
+
+        extensions = CASE
+        WHEN #{e.lastTimeSeen} &lt; last_time_seen
+        THEN extensions
+        ELSE #{e.extensions, typeHandler=com.ghostchu.peerbanhelper.databasent.driver.common.JsonTypeHandlerForwarder}
         END;
     </insert>
 </mapper>

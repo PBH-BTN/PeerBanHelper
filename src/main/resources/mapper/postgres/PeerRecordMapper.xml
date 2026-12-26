@@ -80,7 +80,7 @@
         uploaded, uploaded_offset, upload_speed,
         downloaded, downloaded_offset, download_speed,
         last_flags, first_time_seen, last_time_seen,
-        peer_geoip
+        peer_geoip, extensions
         )
         VALUES (
         #{e.address}, #{e.port}, #{e.torrentId}, #{e.downloader},
@@ -88,7 +88,8 @@
         #{e.uploaded}, #{e.uploadedOffset}, #{e.uploadSpeed},
         #{e.downloaded}, #{e.downloadedOffset}, #{e.downloadSpeed},
         #{e.lastFlags}, #{e.firstTimeSeen}, #{e.lastTimeSeen},
-        #{e.peerGeoIp, typeHandler=com.ghostchu.peerbanhelper.databasent.driver.common.JsonTypeHandlerForwarder}
+        #{e.peerGeoIp, typeHandler=com.ghostchu.peerbanhelper.databasent.driver.common.JsonTypeHandlerForwarder},
+        #{e.extensions, typeHandler=com.ghostchu.peerbanhelper.databasent.driver.common.JsonTypeHandlerForwarder}
         )
         ON CONFLICT (address, torrent_id, downloader) DO UPDATE SET
             uploaded = CASE
@@ -109,7 +110,8 @@
             peer_id = excluded.peer_id,
             client_name = excluded.client_name,
             last_flags = excluded.last_flags,
-            last_time_seen = excluded.last_time_seen
+            last_time_seen = excluded.last_time_seen,
+            extensions = excluded.extensions
         WHERE excluded.last_time_seen >= peer_records.last_time_seen;
     </insert>
 </mapper>
