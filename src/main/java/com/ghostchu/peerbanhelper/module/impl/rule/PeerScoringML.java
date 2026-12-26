@@ -63,6 +63,11 @@ public final class PeerScoringML extends AbstractRuleFeatureModule implements Re
             .maximumSize(20_000)
             .build();
 
+    private final Cache<String, Set<Integer>> ipPortsCache = CacheBuilder.newBuilder()
+            .expireAfterAccess(Duration.ofMinutes(15))
+            .maximumSize(20_000)
+            .build();
+
     private volatile @Nullable PeerScoringModel activeModel;
     private volatile long lastLoadedModelMtime = -1L;
     private volatile boolean missingModelWarned = false;
@@ -255,6 +260,14 @@ public final class PeerScoringML extends AbstractRuleFeatureModule implements Re
         activeTorrents.add(torrentHash);
         int localTorrentsPerIp = activeTorrents.size();
 
+        Set<Integer> activePorts = ipPortsCache.getIfPresent(ipKey);
+        if (activePorts == null) {
+            activePorts = ConcurrentHashMap.newKeySet();
+            ipPortsCache.put(ipKey, activePorts);
+        }
+        activePorts.add(port);
+        int localPortsPerIp = activePorts.size();
+
         long durationSec = Math.max(0L, (nowMs - snapshot.firstSeenMs) / 1000L);
         if (snapshot.totalUploaded < minTrafficBytes && snapshot.totalDownloaded < minTrafficBytes) {
             structuredData.add("status", "below_min_traffic");
@@ -283,6 +296,8 @@ public final class PeerScoringML extends AbstractRuleFeatureModule implements Re
                 snapshot.totalDownloaded,
                 Math.max(1L, durationSec),
                 localTorrentsPerIp,
+                localPortsPerIp,
+                downloader.getType(),
                 geoData,
                 seedingProgressThreshold,
                 model.getGeoRiskTables()
