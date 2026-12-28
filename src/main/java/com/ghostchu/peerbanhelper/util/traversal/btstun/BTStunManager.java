@@ -105,6 +105,7 @@ public class BTStunManager implements AutoCloseable, Reloadable {
         var instance = new BTStunInstance(banList, pBHPortMapper, downloader, this, laboratory, iPDBManager);
         perDownloaderStun.put(downloader, instance);
         natAddressProviderRegistry.add(instance);
+        instance.start();
         return true;
     }
 

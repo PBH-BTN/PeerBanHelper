@@ -495,6 +495,7 @@ public class TCPForwarderImpl implements AutoCloseable, Forwarder, NatAddressPro
 
     @Override
     public void close() {
+        Main.getEventBus().unregister(this);
         sched.shutdown();
         if (serverChannel != null) {
             serverChannel.close().syncUninterruptibly();

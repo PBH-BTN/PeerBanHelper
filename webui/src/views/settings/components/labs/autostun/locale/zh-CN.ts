@@ -1,4 +1,7 @@
 export default {
+  'page.settings.tab.autostun.direct': '直连',
+  'page.settings.tab.autostun.direct_check':
+    '通过 TCP 检测下载器监听端口和映射地址。映射检测需要路由器支持 NAT 回环。',
   'page.settings.tab.autostun': 'AutoSTUN',
   'page.settings.tab.autostun.title': 'AutoSTUN',
   'page.settings.tab.autostun.description':

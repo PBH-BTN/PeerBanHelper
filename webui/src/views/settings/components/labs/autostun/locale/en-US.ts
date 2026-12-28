@@ -1,4 +1,7 @@
 export default {
+  'page.settings.tab.autostun.direct': 'Direct',
+  'page.settings.tab.autostun.direct_check':
+    'TCP checks cover the downloader port and mapped address. The mapped address check requires NAT loopback.',
   'page.settings.tab.autostun': 'AutoSTUN',
   'page.settings.tab.autostun.title': 'AutoSTUN',
   'page.settings.tab.autostun.description':

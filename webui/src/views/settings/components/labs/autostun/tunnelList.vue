@@ -27,7 +27,18 @@
               </a-space>
             </template>
 
-            <a-space direction="vertical" fill>
+            <a-space v-if="item.tunnel.direct" direction="vertical" fill>
+              <a-space>
+                <a-tag>{{ t('page.settings.tab.autostun.direct') }}</a-tag>
+                <a-typography-text code>
+                  {{ item.tunnel.upstreamHost }}:{{ item.tunnel.upstreamPort }}
+                </a-typography-text>
+              </a-space>
+              <a-typography-text type="secondary">
+                {{ item.tunnel.shutdownReason || t('page.settings.tab.autostun.direct_check') }}
+              </a-typography-text>
+            </a-space>
+            <a-space v-else direction="vertical" fill>
               <!-- 连接信息 -->
               <div style="display: flex; justify-content: center; align-items: center; gap: 8px">
                 <a-typography-text code size="mini">
@@ -96,7 +107,7 @@
               </a-grid>
             </a-space>
 
-            <template #actions>
+            <template v-if="!item.tunnel.direct" #actions>
               <a-button
                 type="primary"
                 size="small"

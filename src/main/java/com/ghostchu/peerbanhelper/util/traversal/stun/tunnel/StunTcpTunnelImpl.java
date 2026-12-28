@@ -7,6 +7,7 @@ import com.ghostchu.peerbanhelper.text.TranslationComponent;
 import com.ghostchu.peerbanhelper.util.MiscUtil;
 import com.ghostchu.peerbanhelper.util.portmapper.PBHPortMapper;
 import com.ghostchu.peerbanhelper.util.portmapper.Protocol;
+import com.ghostchu.peerbanhelper.util.traversal.stun.MappingResult;
 import com.ghostchu.peerbanhelper.util.traversal.stun.StunListener;
 import com.ghostchu.peerbanhelper.util.traversal.stun.StunSocketTool;
 import com.ghostchu.peerbanhelper.util.traversal.stun.TcpStunClient;
@@ -33,7 +34,7 @@ public class StunTcpTunnelImpl implements StunTcpTunnel {
     private final String testHost;
     private Socket keepAliveSocket;
     private long startedAt;
-    private long lastSuccessHeartbeatAt;
+    private volatile long lastSuccessHeartbeatAt;
     private int keepAliveConsecutiveFailures = 0;
     private int localPort;
 
@@ -57,16 +58,26 @@ public class StunTcpTunnelImpl implements StunTcpTunnel {
         var outerResult = mappingResult.outerAddress();
         log.debug("STUN CreateMapping: Inter address: {}, Outer address: {}", interResult, outerResult);
         try {
-            if (Main.getMainConfig().getBoolean("stun.available-test", true)) {
+            boolean direct = stunListener.useDirectMapping(mappingResult);
+            if (direct) {
+                // Linux cannot bind a new outbound socket once the downloader is listening.
+                try {
+                    getKeepAliveSocket(interResult.getHostString(), interResult.getPort());
+                } catch (IOException e) {
+                    log.debug("Direct mapping will rely on TCP reachability checks", e);
+                    closeKeepAliveSocket();
+                }
+            } else if (Main.getMainConfig().getBoolean("stun.available-test", true)) {
                 var testPass = testMapping(interResult, outerResult);
                 if (!testPass) {
                     stunListener.onNotApplicable(new TranslationComponent(Lang.AUTOSTUN_DOWNLOADER_TUNNEL_TEST_FAILED));
                     return;
                 }
             }
-            valid.set(true);
-            startNATHolder(interResult.getHostString(), interResult.getPort());
             stunListener.onCreate(interResult, outerResult);
+            if (keepAliveService.isShutdown()) return;
+            keepAliveService.scheduleAtFixedRate(() -> keepAliveNATTunnel(mappingResult, direct), 1, 10, TimeUnit.SECONDS);
+            valid.set(true);
         } catch (IOException e) {
             log.error("Failed to test mapping with outer address: {}", outerResult, e);
             stunListener.onClose(e);
@@ -126,41 +137,36 @@ public class StunTcpTunnelImpl implements StunTcpTunnel {
         return startedAt;
     }
 
-    private void startNATHolder(String keepAliveHost, int keepAlivePort) {
-        keepAliveService.scheduleAtFixedRate(() -> keepAliveNATTunnel(keepAliveHost, keepAlivePort), 1L, 10L, TimeUnit.SECONDS);
-    }
-
-    private void keepAliveNATTunnel(String keepAliveHost, int keepAlivePort) {
+    private void keepAliveNATTunnel(MappingResult mapping, boolean direct) {
+        var keepAliveHost = mapping.interAddress().getHostString();
+        int keepAlivePort = mapping.interAddress().getPort();
         try {
-            //log.debug("Sending NAT Keep-Alive request from {}:{}", keepAliveHost, keepAlivePort);
-            Socket socket = getKeepAliveSocket(keepAliveHost, keepAlivePort);
-            socket.getOutputStream().write(("HEAD / HTTP/1.1\r\nHost: " + testHost + "\r\nUser-Agent: PeerBanHelper-NAT-Keeper/1.0\r\nConnection: keep-alive\r\n\r\n").getBytes());
-            socket.getOutputStream().flush();
-            byte[] buffer = new byte[1024];
-            int bytesRead = socket.getInputStream().read(buffer);
-            if (bytesRead > 0) {
-                String statusLine = new String(buffer, 0, bytesRead);
-                //log.debug("NAT Keep-Alive request result: {}", statusLine);
-            }
+            // A direct mapping can remain reachable after the outbound keeper closes.
+            if (!direct || keepAliveSocket != null) sendKeepAlive(keepAliveHost, keepAlivePort, direct);
+            if (direct) mapping.checkReachable();
             lastSuccessHeartbeatAt = System.currentTimeMillis();
             keepAliveConsecutiveFailures = 0;
         } catch (IOException e) {
             int maxAllowedRetries = ExternalSwitch.parseInt("pbh.stunTcpTunnel.maxKeepAliveFailures", 5);
             keepAliveConsecutiveFailures++;
             log.warn(tlUI(Lang.AUTOSTUN_KEEP_ALIVE_FAILED_RETRYING, keepAliveHost + ":" + keepAlivePort, keepAliveConsecutiveFailures, maxAllowedRetries, e.getMessage()));
-            if (keepAliveSocket != null) {
-                try {
-                    keepAliveSocket.close();
-                } catch (IOException ex) {
-                    // ignore
-                }
-                keepAliveSocket = null;
-            }
             if (keepAliveConsecutiveFailures >= maxAllowedRetries) {
                 log.error(tlUI(Lang.AUTOSTUN_KEEP_ALIVE_FAILED_TOO_MANY_FAILS, keepAliveHost + ":" + keepAlivePort));
                 valid.set(false);
                 stunListener.onClose(new IOException(tlUI(Lang.AUTOSTUN_KEEP_ALIVE_FAILED_TOO_MANY_FAILS_CLOSE_REASON)));
             }
+        }
+    }
+
+    private void sendKeepAlive(String host, int port, boolean direct) throws IOException {
+        try {
+            Socket socket = getKeepAliveSocket(host, port);
+            socket.getOutputStream().write(("HEAD / HTTP/1.1\r\nHost: " + testHost + "\r\nUser-Agent: PeerBanHelper-NAT-Keeper/1.0\r\nConnection: keep-alive\r\n\r\n").getBytes());
+            socket.getOutputStream().flush();
+            if (socket.getInputStream().read(new byte[1024]) < 0) closeKeepAliveSocket();
+        } catch (IOException e) {
+            closeKeepAliveSocket();
+            if (!direct) throw e;
         }
     }
 
@@ -178,24 +184,30 @@ public class StunTcpTunnelImpl implements StunTcpTunnel {
             keepAliveSocket.setOption(StandardSocketOptions.SO_REUSEADDR, true);
         }
         keepAliveSocket.connect(new InetSocketAddress(testHost, 80), 1000);
+        keepAliveSocket.setSoTimeout(3000);
         return keepAliveSocket;
     }
 
 
     @Override
-    public void close() {
+    public synchronized void close() {
+        if (keepAliveService.isShutdown()) return;
         valid.set(false);
         keepAliveService.close();
         stunListener.onClose(null);
         if (localPort > 0) {
             pbhPortMapper.unmapPort(localPort, Protocol.TCP);
         }
-        pbhPortMapper.close();
-        if (keepAliveSocket != null && !keepAliveSocket.isClosed()) {
+        closeKeepAliveSocket();
+    }
+
+    private void closeKeepAliveSocket() {
+        if (keepAliveSocket != null) {
             try {
                 keepAliveSocket.close();
             } catch (IOException ignored) {
             }
+            keepAliveSocket = null;
         }
     }
 }

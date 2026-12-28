@@ -7,6 +7,10 @@ import org.jetbrains.annotations.Nullable;
 import java.net.InetSocketAddress;
 
 public interface StunListener {
+    default boolean useDirectMapping(MappingResult mapping) {
+        return false;
+    }
+
     void onCreate(@NotNull InetSocketAddress inter, @NotNull InetSocketAddress outer);
 
     void onClose(@Nullable Throwable throwable);

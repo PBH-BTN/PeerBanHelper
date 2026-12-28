@@ -243,23 +243,27 @@ public class PBHAutoStunController extends AbstractFeatureModule {
     }
 
     private TunnelInfoDTO toTunnelInfoDto(String locale, BTStunInstance stunInstance) {
+        var tunnel = stunInstance.getTunnel();
+        var forwarder = stunInstance.getTcpForwarder();
+        var direct = stunInstance.getDirectMapping();
         return new TunnelInfoDTO(
-                stunInstance.getTunnel() != null && stunInstance.getTunnel().isValid(),
-                stunInstance.getTunnel() != null ? stunInstance.getTunnel().getStartedAt() : 0,
-                stunInstance.getTunnel() != null ? stunInstance.getTunnel().getLastSuccessHeartbeatAt() : 0,
-                stunInstance.getTcpForwarder() != null ? stunInstance.getTcpForwarder().getConnectionHandled() : 0,
-                stunInstance.getTcpForwarder() != null ? stunInstance.getTcpForwarder().getConnectionFailed() : 0,
-                stunInstance.getTcpForwarder() != null ? stunInstance.getTcpForwarder().getConnectionBlocked() : 0,
-                stunInstance.getTcpForwarder() != null ? stunInstance.getTcpForwarder().getConnectionRejected() : 0,
-                stunInstance.getTcpForwarder() != null ? stunInstance.getTcpForwarder().getTotalToDownstream() : 0,
-                stunInstance.getTcpForwarder() != null ? stunInstance.getTcpForwarder().getTotalToUpstream() : 0,
-                stunInstance.getTcpForwarder() != null ? stunInstance.getTcpForwarder().getEstablishedConnections() : 0,
-                stunInstance.getTcpForwarder() != null ? stunInstance.getTcpForwarder().getProxyHost() : "???",
-                stunInstance.getTcpForwarder() != null ? stunInstance.getTcpForwarder().getProxyPort() : 0,
-                stunInstance.getTcpForwarder() != null ? stunInstance.getTcpForwarder().getUpstremHost() : "???",
-                stunInstance.getTcpForwarder() != null ? stunInstance.getTcpForwarder().getUpstreamPort() : 0,
-                stunInstance.getTcpForwarder() != null ? stunInstance.getTcpForwarder().getForwarderIOHandlerType() : ForwarderIOHandlerType.DEFAULT,
-                tl(locale, stunInstance.getShutdownReason())
+                tunnel != null && tunnel.isValid(),
+                tunnel != null ? tunnel.getStartedAt() : 0,
+                tunnel != null ? tunnel.getLastSuccessHeartbeatAt() : 0,
+                forwarder != null ? forwarder.getConnectionHandled() : 0,
+                forwarder != null ? forwarder.getConnectionFailed() : 0,
+                forwarder != null ? forwarder.getConnectionBlocked() : 0,
+                forwarder != null ? forwarder.getConnectionRejected() : 0,
+                forwarder != null ? forwarder.getTotalToDownstream() : 0,
+                forwarder != null ? forwarder.getTotalToUpstream() : 0,
+                forwarder != null ? forwarder.getEstablishedConnections() : 0,
+                forwarder != null ? forwarder.getProxyHost() : "???",
+                forwarder != null ? forwarder.getProxyPort() : 0,
+                forwarder != null ? forwarder.getUpstremHost() : direct != null ? direct.interAddress().getHostString() : "???",
+                forwarder != null ? forwarder.getUpstreamPort() : direct != null ? direct.interAddress().getPort() : 0,
+                forwarder != null ? forwarder.getForwarderIOHandlerType() : ForwarderIOHandlerType.DEFAULT,
+                tl(locale, stunInstance.getShutdownReason()),
+                direct != null
         );
     }
 
