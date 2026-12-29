@@ -609,3 +609,17 @@ MODULE_PEER_SCORING_ML_SHADOW_HIT: "[PeerScoringML 影子模式] 命中可疑 Pe
 MODULE_PEER_SCORING_ML_MODEL_LOADED: "已加载 PeerScoringML 模型版本 {}（共 {} 棵树，封禁阈值={}，模式={}）"
 MODULE_PEER_SCORING_ML_MODEL_MISSING: "未找到 PeerScoringML 模型文件：{}；放置模型前模块将保持旁路状态"
 MODULE_PEER_SCORING_ML_MODEL_LOAD_FAILED: "加载 PeerScoringML 模型失败（{}）：{}"
+MODULE_PEER_SCORING_ML_STATUS_NO_MODEL: "等待模型（来源={}，模式={}）"
+MODULE_PEER_SCORING_ML_STATUS_ACTIVE: "模型版本 {}（来源={}，{} 棵树，模式={}）"
+BTN_ABILITY_PEER_SCORING_MODEL_TITLE: "PeerScoringML 模型分发"
+BTN_ABILITY_PEER_SCORING_MODEL_DESCRIPTION: |
+  从 BTN 服务器同步 PeerScoringML 客户端推理模型。
+
+  **模型版本:** {}
+  **决策树数量:** {}
+  **SHA-256:** {}
+BTN_ABILITY_PEER_SCORING_MODEL_LOADED_FROM_CACHE: "已从本地缓存加载 PeerScoringML 模型 {}（共 {} 棵树）"
+BTN_ABILITY_PEER_SCORING_MODEL_LOAD_FAILED_FROM_CACHE: "从本地缓存加载 PeerScoringML 模型失败"
+BTN_ABILITY_PEER_SCORING_MODEL_SYNC_SERVER: "[BTN 网络] 同步 PeerScoringML 模型"
+BTN_ABILITY_PEER_SCORING_MODEL_LOADED_FROM_REMOTE_NO_CHANGES: "PeerScoringML 模型当前已是最新版本（{}）"
+BTN_ABILITY_PEER_SCORING_MODEL_LOADED_FROM_REMOTE: "已从远程加载 PeerScoringML 模型 {}（共 {} 棵树）"

@@ -150,13 +150,30 @@ class PeerScoringMLTest {
         assertEquals(PeerAction.NO_ACTION, shadowRes.action());
         assertEquals(Boolean.TRUE, shadowRes.structuredData().get("shadowWouldBan"));
 
-        // 3. Enforce mode must BAN the leecher and provide topReasons & modelVersion
+        // 3. Enforce mode must BAN_PERMISSIVE the leecher and provide topReasons & modelVersion
         module.configureForTesting("enforce", 3600_000L, true, 1_048_576L, 0L, -1.0, -1.0, null);
         CheckResult banRes = module.shouldBanPeer(publicTorrent, leecher, downloader, task);
-        assertEquals(PeerAction.BAN, banRes.action());
+        assertEquals(PeerAction.BAN_PERMISSIVE, banRes.action());
         assertEquals(3600_000L, banRes.duration());
         assertEquals(model.getVersion(), banRes.structuredData().get("modelVersion"));
         assertNotNull(banRes.structuredData().get("topReasons"));
+        assertEquals(1, banRes.structuredData().get("localSubnetPeersPerTorrent"));
+
+        // 3b. A second peer in the same /24 subnet raises localSubnetPeersPerTorrent
+        Peer subnetSibling = new PeerImpl(
+                new PeerAddress("198.51.100.23", 45001, "198.51.100.23"),
+                "-qB4600-111122224444".getBytes(StandardCharsets.ISO_8859_1),
+                "qBittorrent/4.6.0",
+                0L,
+                0L,
+                500_000L,
+                20_000_000L,
+                0.5,
+                new PeerFlag("d E"),
+                false
+        );
+        CheckResult siblingRes = module.shouldBanPeer(publicTorrent, subnetSibling, downloader, task);
+        assertEquals(2, siblingRes.structuredData().get("localSubnetPeersPerTorrent"));
 
         // 4. Newly-joined 0% progress peer on a large 10GB torrent with only 2 MiB uploaded must be protected by grace guardrail
         Torrent hugeTorrent = stubTorrent("huge-hash", 10_000_000_000L, 1.0, false);
@@ -180,6 +197,29 @@ class PeerScoringMLTest {
         float[] vec = PeerFeatureExtractor.extract(publicTorrent, leecher, 900_000_000L, 0L, 600L, 1, null, 0.999);
         List<PeerScoringModel.FeatureContribution> top = model.explainTopFeatures(vec, 3);
         assertFalse(top.isEmpty());
+
+        // 6. Auto mode prefers local file when present and falls back to BTN when absent
+        com.ghostchu.peerbanhelper.btn.BtnNetwork btnNetwork = org.mockito.Mockito.mock(com.ghostchu.peerbanhelper.btn.BtnNetwork.class);
+        com.ghostchu.peerbanhelper.btn.ability.impl.BtnAbilityPeerScoringModel btnAbility =
+                org.mockito.Mockito.mock(com.ghostchu.peerbanhelper.btn.ability.impl.BtnAbilityPeerScoringModel.class);
+        org.mockito.Mockito.when(btnAbility.getActiveModel()).thenReturn(model);
+        java.util.Map<Class<? extends com.ghostchu.peerbanhelper.btn.ability.BtnAbility>, com.ghostchu.peerbanhelper.btn.ability.BtnAbility> map = new java.util.HashMap<>();
+        map.put(com.ghostchu.peerbanhelper.btn.ability.impl.BtnAbilityPeerScoringModel.class, btnAbility);
+        org.mockito.Mockito.when(btnNetwork.getAbilities()).thenReturn(map);
+
+        // Missing local file + auto -> uses BTN model
+        module.configureModelSourceForTesting("auto", new File(TESTDATA_DIR, "nonexistent.json.gz").getAbsolutePath(), "", btnNetwork);
+        assertEquals("btn", module.getActiveModelSource());
+        assertSame(model, module.getActiveModel());
+
+        // Existing local file + auto -> prefers local file
+        module.configureModelSourceForTesting("auto", new File(TESTDATA_DIR, "model.json.gz").getAbsolutePath(), "", btnNetwork);
+        assertEquals("local", module.getActiveModelSource());
+        assertNotNull(module.getActiveModel());
+
+        // Explicit btn source -> uses BTN even if local file exists
+        module.configureModelSourceForTesting("btn", new File(TESTDATA_DIR, "model.json.gz").getAbsolutePath(), "", btnNetwork);
+        assertEquals("btn", module.getActiveModelSource());
     }
 
     private static Torrent stubTorrent(String hash, long size, double progress, boolean isPrivate) {

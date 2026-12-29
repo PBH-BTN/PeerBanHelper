@@ -606,3 +606,17 @@ MODULE_PEER_SCORING_ML_SHADOW_HIT: "[PeerScoringML Shadow] Would ban {} (score={
 MODULE_PEER_SCORING_ML_MODEL_LOADED: "Loaded PeerScoringML model version {} ({} trees, enforce threshold={}, mode={})"
 MODULE_PEER_SCORING_ML_MODEL_MISSING: "PeerScoringML model file not found at {}; module will stay passive until a model is placed"
 MODULE_PEER_SCORING_ML_MODEL_LOAD_FAILED: "Failed to load PeerScoringML model from {}: {}"
+MODULE_PEER_SCORING_ML_STATUS_NO_MODEL: "Waiting for model (source={}, mode={})"
+MODULE_PEER_SCORING_ML_STATUS_ACTIVE: "Model {} (source={}, {} trees, mode={})"
+BTN_ABILITY_PEER_SCORING_MODEL_TITLE: "PeerScoringML Model Delivery"
+BTN_ABILITY_PEER_SCORING_MODEL_DESCRIPTION: |
+  Synchronize the PeerScoringML client inference model from the BTN server.
+
+  **Model Version:** {}
+  **Trees:** {}
+  **SHA-256:** {}
+BTN_ABILITY_PEER_SCORING_MODEL_LOADED_FROM_CACHE: "Loaded PeerScoringML model {} ({} trees) from local cache"
+BTN_ABILITY_PEER_SCORING_MODEL_LOAD_FAILED_FROM_CACHE: "Failed to load PeerScoringML model from local cache"
+BTN_ABILITY_PEER_SCORING_MODEL_SYNC_SERVER: "[BTN Network] Sync PeerScoringML Model"
+BTN_ABILITY_PEER_SCORING_MODEL_LOADED_FROM_REMOTE_NO_CHANGES: "PeerScoringML model is already up to date ({})"
+BTN_ABILITY_PEER_SCORING_MODEL_LOADED_FROM_REMOTE: "Loaded PeerScoringML model {} ({} trees) from remote"

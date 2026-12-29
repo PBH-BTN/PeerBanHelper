@@ -1,4 +1,4 @@
-config-version: 44
+config-version: 45
 # Check interval (Timeunit: ms)
 # 检查频率（单位：毫秒）
 check-interval: 5000
@@ -532,6 +532,9 @@ module:
     # 封禁时长（毫秒），0 表示跟随全局设置
     # Ban duration in ms; 0 uses global ban-duration
     ban-duration: 0
+    # 模型来源：auto（本地文件存在时优先使用本地文件，否则使用 BTN 下发模型）/ btn（仅使用 BTN 下发）/ local（仅使用本地文件）
+    # Model source: `auto` (prefer local file if present, else BTN model) / `btn` (BTN only) / `local` (local file only)
+    model-source: "auto"
     # 模型文件路径（支持绝对路径，或相对于 PBH data 目录的相对路径）
     # Model file path (absolute or relative to PBH data directory)
     model-path: "ml/peer-scoring-model.json.gz"

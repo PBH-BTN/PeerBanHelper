@@ -255,6 +255,9 @@ public final class BtnNetwork implements Reloadable {
                 if (ability.has("ip_query")) {
                     abilities.put(BtnAbilityIpQuery.class, new BtnAbilityIpQuery(this, ability.get("ip_query").getAsJsonObject()));
                 }
+                if (ability.has("peer_scoring_model")) {
+                    abilities.put(BtnAbilityPeerScoringModel.class, new BtnAbilityPeerScoringModel(this, metadataDao, ability.get("peer_scoring_model").getAsJsonObject()));
+                }
                 abilities.values().forEach(a -> {
                     try {
                         a.load();

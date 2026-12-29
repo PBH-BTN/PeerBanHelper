@@ -25,6 +25,23 @@ public final class ProfileUpdateScript {
         this.conf = conf;
     }
 
+    @UpdateScript(version = 45)
+    public void addPeerScoringMl(YamlConfiguration bundled) {
+        String path = "module.peer-scoring-ml";
+        var defaults = bundled.getConfigurationSection(path);
+        if (defaults == null) return;
+        var existing = conf.getConfigurationSection(path);
+        if (existing == null) {
+            conf.set(path, defaults);
+            return;
+        }
+        for (String key : defaults.getKeys(false)) {
+            if (!existing.contains(key)) {
+                existing.set(key, defaults.get(key));
+            }
+        }
+    }
+
     @UpdateScript(version = 44)
     public void addPcdnFillerIdentity(YamlConfiguration bundled) {
         List<String> bannedClientNames = conf.getStringList("module.client-name-blacklist.banned-client-name");

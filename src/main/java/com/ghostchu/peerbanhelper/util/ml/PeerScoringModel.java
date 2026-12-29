@@ -9,6 +9,8 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.BufferedInputStream;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -32,6 +34,7 @@ import java.util.zip.GZIPInputStream;
  */
 public final class PeerScoringModel {
     public static final String EXPECTED_FORMAT = "sparkle3-peerml-gbdt-v1";
+    public static final int MAX_MODEL_BYTES = 32 * 1024 * 1024;
 
     @Getter
     private final String version;
@@ -106,7 +109,17 @@ public final class PeerScoringModel {
     public static @NotNull PeerScoringModel loadFromFile(@NotNull File file, @Nullable String expectedSha256) throws IOException {
         byte[] fileBytes;
         try (InputStream in = new BufferedInputStream(new FileInputStream(file))) {
-            fileBytes = in.readAllBytes();
+            fileBytes = readBoundedBytes(in, MAX_MODEL_BYTES, "Model file");
+        }
+        return loadFromBytes(fileBytes, expectedSha256);
+    }
+
+    public static @NotNull PeerScoringModel loadFromBytes(byte @NotNull [] fileBytes, @Nullable String expectedSha256) throws IOException {
+        if (fileBytes.length == 0) {
+            throw new IOException("Model payload is empty");
+        }
+        if (fileBytes.length > MAX_MODEL_BYTES) {
+            throw new IOException("Model payload exceeds maximum allowed size of " + MAX_MODEL_BYTES + " bytes");
         }
         String actualSha256 = sha256Hex(fileBytes);
         if (expectedSha256 != null && !expectedSha256.isBlank()
@@ -116,12 +129,37 @@ public final class PeerScoringModel {
         boolean isGzip = fileBytes.length >= 2
                 && (fileBytes[0] == (byte) 0x1f)
                 && (fileBytes[1] == (byte) 0x8b);
-        try (InputStream rawStream = new java.io.ByteArrayInputStream(fileBytes);
-             InputStream decoded = isGzip ? new GZIPInputStream(rawStream) : rawStream;
-             InputStreamReader reader = new InputStreamReader(decoded, StandardCharsets.UTF_8)) {
-            JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
-            return parseJson(root, actualSha256);
+        byte[] jsonBytes;
+        if (isGzip) {
+            try (InputStream rawStream = new ByteArrayInputStream(fileBytes);
+                 InputStream gzipStream = new GZIPInputStream(rawStream)) {
+                jsonBytes = readBoundedBytes(gzipStream, MAX_MODEL_BYTES, "Decompressed model JSON");
+            }
+        } else {
+            jsonBytes = fileBytes;
         }
+        try (InputStreamReader reader = new InputStreamReader(new ByteArrayInputStream(jsonBytes), StandardCharsets.UTF_8)) {
+            JsonElement parsed = JsonParser.parseReader(reader);
+            if (!parsed.isJsonObject()) {
+                throw new IOException("Model JSON root must be an object");
+            }
+            return parseJson(parsed.getAsJsonObject(), actualSha256);
+        }
+    }
+
+    private static byte[] readBoundedBytes(InputStream in, int maxBytes, String label) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        int total = 0;
+        int read;
+        while ((read = in.read(buffer)) != -1) {
+            total += read;
+            if (total > maxBytes) {
+                throw new IOException(label + " exceeds maximum allowed size of " + maxBytes + " bytes");
+            }
+            out.write(buffer, 0, read);
+        }
+        return out.toByteArray();
     }
 
     public static @NotNull PeerScoringModel parseJson(@NotNull JsonObject root, @NotNull String sha256) throws IOException {
