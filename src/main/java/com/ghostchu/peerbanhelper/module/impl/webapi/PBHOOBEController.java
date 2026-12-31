@@ -300,7 +300,7 @@ public final class PBHOOBEController extends AbstractFeatureModule {
         String dbType = dto.getType() == null ? "sqlite" : dto.getType().toLowerCase();
         try {
             var driver = switch (dbType) {
-                case "h2" -> new H2DatabaseDriver(section);
+                case "h2" -> new H2DatabaseDriver(section, false);
                 case "mysql" -> new MySQLDatabaseDriver(section);
                 case "postgresql" -> new PostgresDatabaseDriver(section);
                 default -> new SQLiteDatabaseDriver(section);
