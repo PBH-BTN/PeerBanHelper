@@ -19,7 +19,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.net.InetAddress;
+import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.stream.Stream;
@@ -44,9 +46,26 @@ public class PeerConnectionExtensionsTrackServiceImpl extends AbstractCommonServ
         super(transactionTemplate);
     }
 
+    private static final int DELETE_BATCH_SIZE = 500;
+    private static final Comparator<PeerConnectionExtensionsTrackEntity> NATURAL_KEY_COMPARATOR = Comparator
+            .<PeerConnectionExtensionsTrackEntity, Instant>comparing(e -> e.getTimeframeAt() == null ? null : e.getTimeframeAt().toInstant(), Comparator.nullsFirst(Comparator.naturalOrder()))
+            .thenComparing(PeerConnectionExtensionsTrackEntity::getDownloader, Comparator.nullsFirst(Comparator.naturalOrder()))
+            .thenComparing(PeerConnectionExtensionsTrackEntity::getTorrentId, Comparator.nullsFirst(Comparator.naturalOrder()))
+            .thenComparing(e -> e.getAddress() == null ? null : e.getAddress().getHostAddress(), Comparator.nullsFirst(Comparator.naturalOrder()))
+            .thenComparingInt(PeerConnectionExtensionsTrackEntity::getPort)
+            .thenComparing(PeerConnectionExtensionsTrackEntity::getExtension, Comparator.nullsFirst(Comparator.naturalOrder()));
+
     @Override
     public void flushAll() {
-        batchFlushDatabase(cache.asMap().entrySet().stream().map(e -> Pair.of(e.getKey(), e.getValue())));
+        cache.flushAll();
+    }
+
+    @Override
+    public void flushAndRun(@NotNull Runnable action) {
+        cache.withFlushLock(() -> {
+            cache.flushAndInvalidateAll();
+            action.run();
+        });
     }
 
     @Override
@@ -54,16 +73,47 @@ public class PeerConnectionExtensionsTrackServiceImpl extends AbstractCommonServ
         cache.close();
     }
 
+    private PeerConnectionExtensionsTrackEntity snapshot(PeerConnectionExtensionsTrackEntity entity) {
+        synchronized (entity) {
+            return new PeerConnectionExtensionsTrackEntity(
+                    entity.getId(),
+                    entity.getTimeframeAt(),
+                    entity.getDownloader(),
+                    entity.getTorrentId(),
+                    entity.getAddress(),
+                    entity.getPort(),
+                    entity.getPeerId(),
+                    entity.getClientName(),
+                    entity.getExtension()
+            );
+        }
+    }
+
     private void batchFlushDatabase(Stream<Pair<CacheKey, PeerConnectionExtensionsTrackEntity>> stream) {
-        transactionTemplate.execute(_ -> {
-            stream.map(Pair::getRight).forEach(baseMapper::upsert);
-            return null;
-        });
+        List<PeerConnectionExtensionsTrackEntity> snapshots = stream
+                .map(Pair::getRight)
+                .map(this::snapshot)
+                .sorted(NATURAL_KEY_COMPARATOR)
+                .toList();
+        if (snapshots.isEmpty()) {
+            return;
+        }
+        cache.withFlushLock(() -> transactionTemplate.executeWithoutResult(_ -> snapshots.forEach(baseMapper::upsert)));
     }
 
     @Override
     public int deleteEntries(@NotNull List<PeerConnectionExtensionsTrackEntity> entities) {
-        return baseMapper.deleteByIds(entities);
+        if (entities.isEmpty()) {
+            return 0;
+        }
+        int[] total = {0};
+        cache.withFlushLock(() -> {
+            for (int i = 0; i < entities.size(); i += DELETE_BATCH_SIZE) {
+                var batch = entities.subList(i, Math.min(i + DELETE_BATCH_SIZE, entities.size()));
+                total[0] += baseMapper.deleteByIds(batch);
+            }
+        });
+        return total[0];
     }
 
     @Override
@@ -112,13 +162,15 @@ public class PeerConnectionExtensionsTrackServiceImpl extends AbstractCommonServ
                     }
                     return entity;
                 });
-                trackEntity.setPeerId(peer.getPeerId());
-                trackEntity.setClientName(peer.getClientName());
-                trackEntity.setExtension(extension);
-                trackEntity.setDownloader(downloader.getId());
-                trackEntity.setTorrentId(torrentEntity.getId());
-                trackEntity.setAddress(peer.getPeerAddress().getAddress().toInetAddress());
-                trackEntity.setPort(port);
+                synchronized (trackEntity) {
+                    trackEntity.setPeerId(peer.getPeerId());
+                    trackEntity.setClientName(peer.getClientName());
+                    trackEntity.setExtension(extension);
+                    trackEntity.setDownloader(downloader.getId());
+                    trackEntity.setTorrentId(torrentEntity.getId());
+                    trackEntity.setAddress(peer.getPeerAddress().getAddress().toInetAddress());
+                    trackEntity.setPort(port);
+                }
             }
         }
     }

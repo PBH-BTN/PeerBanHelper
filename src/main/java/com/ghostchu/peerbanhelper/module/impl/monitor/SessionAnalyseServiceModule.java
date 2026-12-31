@@ -84,17 +84,21 @@ public class SessionAnalyseServiceModule extends AbstractFeatureModule implement
     }
 
     private void flushData() {
-        connectionMetricsTrackDao.flushAll();
-        OffsetDateTime startOfToday = TimeUtil.getStartOfToday(System.currentTimeMillis());
-        flushSessions(new LambdaQueryWrapper<PeerConnectionMetricsTrackEntity>()
-                .ne(PeerConnectionMetricsTrackEntity::getTimeframeAt, startOfToday), true);
-        flushSessions(new LambdaQueryWrapper<PeerConnectionMetricsTrackEntity>()
-                .eq(PeerConnectionMetricsTrackEntity::getTimeframeAt, startOfToday), false);
+        connectionMetricsTrackDao.flushAndRun(() -> {
+            OffsetDateTime startOfToday = TimeUtil.getStartOfToday(System.currentTimeMillis());
+            flushSessions(new LambdaQueryWrapper<PeerConnectionMetricsTrackEntity>()
+                    .ne(PeerConnectionMetricsTrackEntity::getTimeframeAt, startOfToday), false);
+            flushSessions(new LambdaQueryWrapper<PeerConnectionMetricsTrackEntity>()
+                    .eq(PeerConnectionMetricsTrackEntity::getTimeframeAt, startOfToday), false);
+        });
     }
 
     private void flushSessions(LambdaQueryWrapper<PeerConnectionMetricsTrackEntity> query, boolean overwrite) {
         transactionTemplate.executeWithoutResult(_ -> {
             var sessions = connectionMetricsTrackDao.list(query);
+            if (sessions.isEmpty()) {
+                return;
+            }
             connectionMetricDao.saveAggregating(connectionMetricDao.aggregating(sessions), overwrite);
             connectionMetricsTrackDao.deleteEntries(sessions); // Avoid batchDelete, see #1518
         });
