@@ -198,6 +198,10 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     testImplementation("org.mockito:mockito-core:5.25.0")
     testImplementation("org.mockito.kotlin:mockito-kotlin:6.4.0")
+    testImplementation(platform("org.testcontainers:testcontainers-bom:2.0.5"))
+    testImplementation("org.testcontainers:testcontainers")
+    testImplementation("org.testcontainers:testcontainers-mysql")
+    testImplementation("org.testcontainers:testcontainers-postgresql")
 
 }
 
@@ -212,6 +216,7 @@ dependencies {
 tasks.test {
     useJUnitPlatform()
     systemProperty("pbh.test.hostVersion", project.version.toString())
+    System.getProperty("pbh.test.db")?.let { systemProperty("pbh.test.db", it) }
     inputs.files(demoPluginJar)
     doFirst {
         systemProperty("pbh.test.demoJar", demoPluginJar.singleFile.absolutePath)

@@ -20,6 +20,7 @@ import com.ghostchu.peerbanhelper.text.TranslationComponent;
 import com.ghostchu.peerbanhelper.util.Pair;
 import com.ghostchu.peerbanhelper.util.TimeUtil;
 import com.ghostchu.peerbanhelper.util.iocache.PBHCache;
+import com.ghostchu.peerbanhelper.util.iocache.WriteBehindStore;
 import com.ghostchu.peerbanhelper.wrapper.PeerAddress;
 import inet.ipaddr.IPAddress;
 import inet.ipaddr.IPAddressString;
@@ -145,13 +146,10 @@ class DatabaseRegressionTest {
     }
 
     private static void withDriver(DatabaseDriver driver, ThrowingConsumer<SqlSessionFactory> body) throws Exception {
-        DatabaseDriver previous = DatabaseDriverConfig.databaseDriver;
-        DatabaseDriverConfig.databaseDriver = driver;
         try {
             SqlSessionFactory factory = setupDatabase(driver);
             body.accept(factory);
         } finally {
-            DatabaseDriverConfig.databaseDriver = previous;
             driver.close();
         }
     }
@@ -299,8 +297,8 @@ class DatabaseRegressionTest {
                 peers.add(p);
             }
 
-            PBHCache<?, ?> cache = (PBHCache<?, ?>) getField(trackService, "cache");
-            assertNotNull(cache);
+            WriteBehindStore<?, ?> store = (WriteBehindStore<?, ?>) getField(trackService, "store");
+            assertNotNull(store);
 
             List<Throwable> errors = new CopyOnWriteArrayList<>();
             try (var pool = Executors.newFixedThreadPool(4)) {
@@ -325,7 +323,7 @@ class DatabaseRegressionTest {
                     try {
                         start.await();
                         for (int i = 0; i < 60; i++) {
-                            cache.flushPendingRemovals();
+                            store.flushPending();
                             trackService.flushAll();
                         }
                     } catch (Throwable t) {
@@ -524,6 +522,69 @@ class DatabaseRegressionTest {
             cache.clear();
             cache.flushPendingRemovals();
             assertTrue(flushed.isEmpty());
+        }
+    }
+
+    @Test
+    void writeBehindStoreCoalescesRetriesWithBackoffAndFallsBack() throws Exception {
+        Map<String, String> written = new ConcurrentHashMap<>();
+        AtomicInteger attempts = new AtomicInteger();
+        List<String> fallbackItems = new CopyOnWriteArrayList<>();
+
+        try (var store = WriteBehindStore.<String, StringBuilder>builder("TestStore")
+                .maxCapacity(100)
+                .flushIntervalMillis(0)
+                .batchThreshold(1000)
+                .maxRetries(2)
+                .initialBackoffMillis(10)
+                .snapshotter(sb -> new StringBuilder(sb.toString()))
+                .comparator(Comparator.comparing(StringBuilder::toString))
+                .batchWriter(batch -> {
+                    int n = attempts.incrementAndGet();
+                    if (n <= 2) {
+                        throw new IllegalStateException("transient failure #" + n);
+                    }
+                    for (StringBuilder sb : batch) {
+                        String[] parts = sb.toString().split("=");
+                        written.put(parts[0], parts[1]);
+                    }
+                })
+                .singleWriterFallback(sb -> fallbackItems.add(sb.toString()))
+                .build()) {
+            // Update twice for same key; must coalesce to latest snapshot
+            store.update("k1", StringBuilder::new, sb -> sb.append("k1=v1"));
+            store.update("k1", StringBuilder::new, sb -> {
+                sb.setLength(0);
+                sb.append("k1=v2");
+            });
+            assertEquals(1, store.pendingSize());
+
+            // 1st periodic flush fails -> retains entry with backoff
+            store.flushPending();
+            assertEquals(1, store.pendingSize());
+            assertTrue(written.isEmpty());
+
+            // 2nd periodic flush after backoff hits maxRetries -> invokes single-item fallback
+            Thread.sleep(25);
+            store.flushPending();
+            assertEquals(List.of("k1=v2"), fallbackItems);
+            assertEquals(0, store.pendingSize());
+
+            // 3rd write succeeds via batchWriter and flushAndRun invalidates flushed entries
+            store.update("k2", StringBuilder::new, sb -> sb.append("k2=ok"));
+            AtomicInteger ran = new AtomicInteger();
+            store.flushAndRun(true, () -> {
+                assertEquals("ok", written.get("k2"));
+                ran.incrementAndGet();
+            });
+            assertEquals(1, ran.get());
+            assertEquals(0, store.size());
+
+            // removeIfAndRun cancels pending write and clears cache
+            store.update("k3", StringBuilder::new, sb -> sb.append("k3=drop"));
+            store.removeIfAndRun("k3"::equals, () -> {});
+            store.flushAll();
+            assertFalse(written.containsKey("k3"));
         }
     }
 

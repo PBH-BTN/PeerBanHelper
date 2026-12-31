@@ -38,8 +38,36 @@ jobs:
           path: |
             build/reports/tests/
             build/test-results/
+  Test_Database_Contract:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        db: [h2, sqlite, mysql, postgres]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: "temurin"
+          java-version: "25"
+          cache: 'gradle'
+          cache-dependency-path: |
+            gradle/wrapper/gradle-wrapper.properties
+            build.gradle.kts
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+      - name: Run database contract tests (${{ matrix.db }})
+        run: ./gradlew test --tests "com.ghostchu.peerbanhelper.databasent.DatabaseContractTest" -Dpbh.test.db=${{ matrix.db }}
+      - name: Upload contract test results
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: db-contract-results-${{ matrix.db }}
+          path: |
+            build/reports/tests/
+            build/test-results/
   Build:
-    needs: [WebUI, Test]
+    needs: [WebUI, Test, Test_Database_Contract]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
