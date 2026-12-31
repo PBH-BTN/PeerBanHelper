@@ -49,47 +49,49 @@
 
     <!-- 字段聚合统计 -->
     <select id="sumField" resultMap="UniversalFieldNumResultMap">
-        WITH filtered_data AS (
-        SELECT
-        <choose>
-            <when test="substringLength != null">
-                SUBSTRING(${field}, 1, #{substringLength}) AS field_value
-            </when>
-            <otherwise>
-                ${field} AS field_value
-            </otherwise>
-        </choose>
-        ,
-        ${field} AS field_sum
-        FROM history h
-        JOIN torrents t ON h.torrent_id = t.id
-        <where>
-            <if test="downloader != null and downloader != ''">
-                AND h.downloader = #{downloader}
+        WITH field_sums AS (
+            SELECT
+            <choose>
+                <when test="substringLength != null">
+                    SUBSTRING(CAST(${field} AS TEXT), 1, #{substringLength})
+                </when>
+                <otherwise>
+                    ${field}
+                </otherwise>
+            </choose>
+            AS data,
+            SUM(${field}) AS count
+            FROM history h
+            <if test="field.startsWith('t.')">
+                JOIN torrents t ON h.torrent_id = t.id
             </if>
-            AND ${field} IS NOT NULL
-            AND ${field} != ''
-        </where>
+            <where>
+                <if test="downloader != null and downloader != ''">
+                    AND h.downloader = #{downloader}
+                </if>
+                AND ${field} IS NOT NULL
+                AND CAST(${field} AS TEXT) != ''
+            </where>
+            GROUP BY data
         ),
-        total_sum AS (
-        SELECT SUM(field_sum) AS total
-        FROM filtered_data
-        WHERE field_sum IS NOT NULL AND field_value IS NOT NULL AND field_value != ''
+        distribution AS (
+            SELECT
+                data,
+                count,
+                SUM(count) OVER () AS total
+            FROM field_sums
+            WHERE count IS NOT NULL AND data IS NOT NULL AND CAST(data AS TEXT) != ''
         )
         SELECT
-        fd.field_value AS data,
-        SUM(fd.field_sum) AS count,
-        CASE
-        WHEN ts.total > 0
-        THEN CAST(SUM(fd.field_sum) AS DECIMAL(20, 10)) / ts.total
-        ELSE 0
-        END AS percent
-        FROM filtered_data fd
-        CROSS JOIN total_sum ts
-        WHERE fd.field_sum IS NOT NULL AND fd.field_value IS NOT NULL AND fd.field_value != ''
-        GROUP BY fd.field_value, ts.total
-        HAVING
-        (CAST(SUM(fd.field_sum) AS DECIMAL(20, 10)) / NULLIF(ts.total, 0)) > #{percentFilter}
+            data,
+            count,
+            CASE
+                WHEN total > 0
+                THEN CAST(count AS NUMERIC) / total
+                ELSE 0
+            END AS percent
+        FROM distribution
+        WHERE (CAST(count AS NUMERIC) / NULLIF(total, 0)) > #{percentFilter}
         ORDER BY count DESC;
     </select>
 
