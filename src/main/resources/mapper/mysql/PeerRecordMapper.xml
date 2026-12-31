@@ -26,15 +26,32 @@
         GROUP BY address
     </select>
 
-    <select id="queryAccessHistoryByIp" resultType="com.ghostchu.peerbanhelper.databasent.table.PeerRecordEntity">
+    <select id="sessionBetween" resultType="long">
+        SELECT COUNT(DISTINCT address)
+        FROM peer_records
+        WHERE last_time_seen &gt;= #{startAt}
+          AND first_time_seen &lt;= #{endAt}
+        <if test="downloader != null and downloader != '' and downloader != &quot;%&quot;">
+          AND downloader = #{downloader}
+        </if>
+    </select>
+
+    <resultMap id="PeerRecordEntityMap" type="com.ghostchu.peerbanhelper.databasent.table.PeerRecordEntity" autoMapping="true">
+        <result property="peerGeoIp" column="peer_geoip" typeHandler="com.ghostchu.peerbanhelper.databasent.driver.common.JsonTypeHandlerForwarder"/>
+        <result property="extensions" column="extensions" typeHandler="com.ghostchu.peerbanhelper.databasent.driver.common.JsonTypeHandlerForwarder"/>
+    </resultMap>
+
+    <select id="queryAccessHistoryByIp" resultMap="PeerRecordEntityMap">
         SELECT * FROM peer_records
         WHERE address = #{ip}
-        ORDER BY ${orderBySql}
+        <if test="orderBySql != null and orderBySql != ''">
+            ORDER BY ${orderBySql}
+        </if>
     </select>
 
     <resultMap id="queryClientAnalyse" type="com.ghostchu.peerbanhelper.databasent.dto.ClientAnalyseResult">
-        <result property="peerId" column="peerId"/>
-        <result property="clientName" column="clientName"/>
+        <result property="peerId" column="peer_id"/>
+        <result property="clientName" column="client_name"/>
         <result property="uploaded" column="uploaded"/>
         <result property="downloaded" column="downloaded"/>
         <result property="count" column="ct"/>

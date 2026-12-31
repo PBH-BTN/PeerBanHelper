@@ -208,7 +208,7 @@ public final class PBHChartController extends AbstractFeatureModule {
         var timeQueryModel = WebUtil.parseTimeQueryModel(ctx);
         String downloader = ctx.queryParam("downloader");
         if (downloader == null || downloader.isBlank()) {
-            downloader = "%";
+            downloader = null;
         }
         // 从 startAt 到 endAt，每天的开始时间戳
         ctx.json(new StdResp(true, null, peerRecordService.sessionBetween(downloader, timeQueryModel.startAt(), timeQueryModel.endAt())));
