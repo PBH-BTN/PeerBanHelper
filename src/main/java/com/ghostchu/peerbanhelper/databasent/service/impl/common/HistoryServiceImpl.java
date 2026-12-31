@@ -38,9 +38,30 @@ public class HistoryServiceImpl extends AbstractCommonService<HistoryMapper, His
 
     @Override
     public IPage<PeerBanCount> getBannedIps(@NotNull Page<PeerBanCount> page, @Nullable String filter) {
-        return readOnly.execute(_ -> filter != null && !filter.isEmpty()
-                ? baseMapper.getBannedIpsWithFilter(page, filter)
-                : baseMapper.getBannedIpsWithoutFilter(page));
+        boolean hasFilter = filter != null && !filter.isEmpty();
+        return readOnly.execute(_ -> {
+            if (!page.searchCount()) {
+                return hasFilter
+                        ? baseMapper.getBannedIpsWithFilter(page, filter)
+                        : baseMapper.getBannedIpsWithoutFilter(page);
+            }
+            long total = hasFilter
+                    ? baseMapper.countDistinctIpWithFilter(filter)
+                    : baseMapper.countDistinctIp();
+            page.setTotal(total);
+            if (total == 0) {
+                page.setRecords(Collections.emptyList());
+                return page;
+            }
+            page.setSearchCount(false);
+            try {
+                return hasFilter
+                        ? baseMapper.getBannedIpsWithFilter(page, filter)
+                        : baseMapper.getBannedIpsWithoutFilter(page);
+            } finally {
+                page.setSearchCount(true);
+            }
+        });
     }
 
     @Override
