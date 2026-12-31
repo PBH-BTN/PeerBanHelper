@@ -80,6 +80,19 @@
         ORDER BY ${orderBySql}
     </select>
 
+    <select id="countClientAnalyse" resultType="long">
+        SELECT COUNT(*)
+        FROM (
+            SELECT 1
+            FROM peer_records
+            WHERE first_time_seen &gt;= #{startAt} AND last_time_seen &lt;= #{endAt} AND uploaded &gt; 0 AND downloaded &gt; 0
+            <if test="downloader != null">
+                AND downloader = #{downloader}
+            </if>
+            GROUP BY peer_id, client_name
+        ) grouped_clients
+    </select>
+
     <!-- 批量统计Torrent的访问记录数量 -->
     <select id="countByTorrentIds" resultType="com.ghostchu.peerbanhelper.databasent.dto.TorrentCount">
         SELECT

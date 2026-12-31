@@ -1,0 +1,1 @@
+DROP INDEX idx_peer_records_client_analyse ON peer_records;
