@@ -12,7 +12,6 @@ import com.ghostchu.peerbanhelper.module.BatchMonitorFeatureModule;
 import com.ghostchu.peerbanhelper.text.Lang;
 import com.ghostchu.peerbanhelper.text.TranslationComponent;
 import com.ghostchu.peerbanhelper.util.CommonUtil;
-import com.ghostchu.peerbanhelper.util.Pair;
 import com.ghostchu.peerbanhelper.util.backgroundtask.BackgroundTaskManager;
 import com.ghostchu.peerbanhelper.util.backgroundtask.FunctionalBackgroundTask;
 import com.ghostchu.peerbanhelper.util.iocache.PBHCache;
@@ -28,13 +27,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.Stream;
 
 import static com.ghostchu.peerbanhelper.text.TextManager.tlUI;
 
@@ -46,36 +43,27 @@ public class PeerRecordingServiceModule extends AbstractFeatureModule implements
     @Autowired
     private TransactionTemplate transactionTemplate;
 
-    private final PBHCache<CacheKey, PeerRecordServiceImpl.@NotNull PeerRecordCachingEntire> diskWriteCache = new PBHCache<>(
-            ExternalSwitch.parseInt("pbh.module.peerRecordingServiceModule.diskWriteCache.size", 3500),
-            ExternalSwitch.parseLong("pbh.module.peerRecordingServiceModule.diskWriteCache.timeout", 180000),
-            null,
-            false,
-            false,
-            false,
-            this::batchFlushDatabase
-    );
+    private final PBHCache<CacheKey, PeerRecordServiceImpl.@NotNull PeerRecordCachingEntire> diskWriteCache = PBHCache
+            .<CacheKey, PeerRecordServiceImpl.PeerRecordCachingEntire>builder()
+            .name("peer-recording")
+            .maxSize(ExternalSwitch.parseInt("pbh.module.peerRecordingServiceModule.diskWriteCache.size", 3500))
+            .expireAfterAccess(Duration.ofMillis(ExternalSwitch.parseLong("pbh.module.peerRecordingServiceModule.diskWriteCache.timeout", 180000)))
+            .flushInterval(null)
+            .softCleanValues(true)
+            .valueFlusher(this::batchFlushDatabase)
+            .build();
 
     private long dataRetentionTime;
     @Autowired
     private BackgroundTaskManager backgroundTaskManager;
 
     public void flush() {
-        transactionTemplate.execute(_ -> {
-            for (Map.Entry<CacheKey, PeerRecordServiceImpl.PeerRecordCachingEntire> entry : diskWriteCache.asMap().entrySet()) {
-                backFlushDatabase0(entry.getKey(), entry.getValue());
-            }
-            return null;
-        });
+        diskWriteCache.flush();
     }
 
-    private void backFlushDatabase0(CacheKey cacheKey, PeerRecordServiceImpl.PeerRecordCachingEntire value) {
-        peerRecordDao.flushToDatabase(value);
-    }
-
-    private void batchFlushDatabase(Stream<Pair<CacheKey, PeerRecordServiceImpl.PeerRecordCachingEntire>> stream) {
+    private void batchFlushDatabase(List<PeerRecordServiceImpl.PeerRecordCachingEntire> list) {
         transactionTemplate.execute(_ -> {
-            stream.forEach(pair -> backFlushDatabase0(pair.getLeft(), pair.getRight()));
+            list.forEach(peerRecordDao::flushToDatabase);
             return null;
         });
     }
@@ -104,14 +92,9 @@ public class PeerRecordingServiceModule extends AbstractFeatureModule implements
                     CacheKey cacheKey = new CacheKey(downloader, new TorrentWrapper(torrent), peer.getPeerAddress());
                     var current = new PeerRecordServiceImpl.PeerRecordCachingEntire(OffsetDateTime.now(),
                             downloader.getId(), new TorrentWrapper(torrent), new PeerWrapper(peer), true);
-                    try {
-                        var inCache = diskWriteCache.get(cacheKey, () -> current);
-                        if (!inCache.equals(current)) {
-                            diskWriteCache.put(cacheKey, current); // 因为dirty 默认是 true，这里就不用更新了
-                        }
-                        // 如果一样，则不做任何事，因为没有更新
-                    } catch (ExecutionException e) {
-                        log.error("Unable to execute the PeerRecordingService cache loading task", e);
+                    var inCache = diskWriteCache.getIfPresent(cacheKey);
+                    if (inCache == null || !inCache.equals(current)) {
+                        diskWriteCache.put(cacheKey, current);
                     }
                 });
     }
