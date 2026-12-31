@@ -5,6 +5,7 @@ import com.ghostchu.peerbanhelper.wrapper.PeerAddress;
 import inet.ipaddr.IPAddress;
 import inet.ipaddr.format.util.AssociativeAddressTrie;
 import inet.ipaddr.format.util.DualIPv4v6AssociativeTries;
+import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -16,6 +17,7 @@ import java.util.function.Consumer;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
+@Slf4j
 @Component
 public class BanList {
     private final DualIPv4v6AssociativeTries<BanMetadata> delegate = new DualIPv4v6AssociativeTries<>();
@@ -26,7 +28,14 @@ public class BanList {
         Map<IPAddress, BanMetadata> map = new HashMap<>();
         try {
             lock.readLock().lock();
-            delegate.forEach(ip -> map.put(ip, delegate.get(ip)));
+            delegate.forEach(ip -> {
+                var value = delegate.get(ip);
+                if (value == null) {
+                    log.warn("BanMetadata is null for IPAddress: {} in BanList.toMap, skipping!", ip);
+                } else {
+                    map.put(ip, value);
+                }
+            });
         } finally {
             lock.readLock().unlock();
         }
@@ -35,6 +44,10 @@ public class BanList {
 
     @Nullable
     public BanMetadata add(@NotNull PeerAddress address, @NotNull BanMetadata metadata) {
+        if (address == null || address.getAddress() == null || metadata == null) {
+            log.warn("Ignoring null address or BanMetadata while adding to BanList: address={}, metadata={}", address, metadata);
+            return null;
+        }
         try {
             lock.writeLock().lock();
             return delegate.put(address.getAddress().toPrefixBlock(), metadata);
@@ -162,7 +175,13 @@ public class BanList {
     public void addAll(@NotNull Map<IPAddress, BanMetadata> map) {
         try {
             lock.writeLock().lock();
-            map.forEach((k, v) -> delegate.put(k.toPrefixBlock(), v));
+            map.forEach((k, v) -> {
+                if (k == null || v == null) {
+                    log.warn("BanMetadata or IPAddress is null while adding to BanList via addAll, skipping! key={}, value={}", k, v);
+                } else {
+                    delegate.put(k.toPrefixBlock(), v);
+                }
+            });
         } finally {
             lock.writeLock().unlock();
         }
@@ -173,6 +192,10 @@ public class BanList {
             lock.readLock().lock();
             delegate.forEach(ip -> {
                 var value = delegate.get(ip);
+                if (value == null) {
+                    log.warn("BanMetadata is null for IPAddress: {} in BanList.forEach, skipping!", ip);
+                    return;
+                }
                 action.accept(ip, value);
             });
         } finally {

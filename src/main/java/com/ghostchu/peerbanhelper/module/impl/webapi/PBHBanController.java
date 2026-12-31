@@ -256,6 +256,7 @@ public final class PBHBanController extends AbstractFeatureModule {
         var banResponseList = banList.toMap()
                 .entrySet()
                 .stream()
+                .filter(b -> b.getKey() != null && b.getValue() != null)
                 .filter(b -> {
                     if (b.getValue().isExcludeFromDisplay()) return false;
                     if (!ignoreBanForDisconnect) return true;

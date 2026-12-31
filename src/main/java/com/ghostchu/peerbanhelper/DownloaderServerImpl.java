@@ -369,9 +369,11 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
         List<IPAddress> removeBan = new ArrayList<>();
         List<BanMetadata> metadata = new ArrayList<>();
         banList.forEach((key, v) -> {
-            if (OffsetDateTime.now().isAfter(v.getUnbanAt())) {
+            if (v == null || v.getUnbanAt() == null || OffsetDateTime.now().isAfter(v.getUnbanAt())) {
                 removeBan.add(key);
-                metadata.add(v);
+                if (v != null) {
+                    metadata.add(v);
+                }
             }
         });
         unbanPeers(removeBan);
