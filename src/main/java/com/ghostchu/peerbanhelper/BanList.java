@@ -5,6 +5,7 @@ import com.ghostchu.peerbanhelper.wrapper.PeerAddress;
 import inet.ipaddr.IPAddress;
 import inet.ipaddr.format.util.AssociativeAddressTrie;
 import inet.ipaddr.format.util.DualIPv4v6AssociativeTries;
+import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -16,6 +17,7 @@ import java.util.function.Consumer;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
+@Slf4j
 @Component
 public class BanList {
     private final DualIPv4v6AssociativeTries<BanMetadata> delegate = new DualIPv4v6AssociativeTries<>();
@@ -162,7 +164,13 @@ public class BanList {
     public void addAll(@NotNull Map<IPAddress, BanMetadata> map) {
         try {
             lock.writeLock().lock();
-            map.forEach((k, v) -> delegate.put(k.toPrefixBlock(), v));
+            map.forEach((k, v) -> {
+                if (v == null) {
+                    log.warn("BanMetadata is null for IPAddress: {} while adding to BanList via addAll, unexpected!", k);
+                } else {
+                    delegate.put(k.toPrefixBlock(), v);
+                }
+            });
         } finally {
             lock.writeLock().unlock();
         }
