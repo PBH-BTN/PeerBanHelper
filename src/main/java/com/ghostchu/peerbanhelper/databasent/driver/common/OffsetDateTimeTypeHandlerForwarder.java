@@ -34,6 +34,7 @@ import java.time.OffsetDateTime;
  * @author Tomas Rohovsky
  * @since 3.4.5
  */
+@Deprecated
 @UsesJava8
 public class OffsetDateTimeTypeHandlerForwarder extends BaseTypeHandler<OffsetDateTime> {
     private volatile BaseTypeHandler<OffsetDateTime> handler;

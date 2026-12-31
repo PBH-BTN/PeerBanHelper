@@ -15,7 +15,7 @@
                 #{downloaderProgress}, #{peerId}, #{clientName}, #{peerProgress},
                 #{uploaded}, #{uploadedOffset}, #{uploadSpeed}, #{downloaded}, #{downloadedOffset},
                 #{downloadSpeed}, #{lastFlags}, #{firstTimeSeen}, #{lastTimeSeen}, #{downloadSpeedMax},
-                #{uploadSpeedMax}, #{extensions, typeHandler=com.ghostchu.peerbanhelper.databasent.driver.common.JsonTypeHandlerForwarder})
+                #{uploadSpeedMax}, #{extensions, typeHandler=com.ghostchu.peerbanhelper.databasent.driver.common.json.StringListJsonTypeHandler})
         ON CONFLICT (ip, port, info_hash, downloader) DO UPDATE SET
             torrent_is_private = excluded.torrent_is_private,
             torrent_size = excluded.torrent_size,

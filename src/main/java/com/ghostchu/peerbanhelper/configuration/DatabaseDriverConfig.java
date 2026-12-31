@@ -1,6 +1,7 @@
 package com.ghostchu.peerbanhelper.configuration;
 
 import com.baomidou.mybatisplus.annotation.DbType;
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.extension.parser.JsqlParserGlobal;
 import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
 import com.baomidou.mybatisplus.extension.plugins.inner.OptimisticLockerInnerInterceptor;
@@ -9,19 +10,30 @@ import com.baomidou.mybatisplus.spring.MybatisSqlSessionFactoryBean;
 import com.ghostchu.peerbanhelper.ExternalSwitch;
 import com.ghostchu.peerbanhelper.Main;
 import com.ghostchu.peerbanhelper.databasent.DatabaseDriver;
-import com.ghostchu.peerbanhelper.databasent.driver.common.InetTypeHandlerForwarder;
-import com.ghostchu.peerbanhelper.databasent.driver.common.OffsetDateTimeTypeHandlerForwarder;
+import com.ghostchu.peerbanhelper.databasent.DatabaseType;
 import com.ghostchu.peerbanhelper.databasent.driver.common.basic.BasicIPAddressTypeHandler;
+import com.ghostchu.peerbanhelper.databasent.driver.common.basic.BasicInetTypeHandler;
+import com.ghostchu.peerbanhelper.databasent.driver.common.json.IPGeoDataJsonTypeHandler;
+import com.ghostchu.peerbanhelper.databasent.driver.common.json.StringListJsonTypeHandler;
+import com.ghostchu.peerbanhelper.databasent.driver.common.json.StringObjectMapJsonTypeHandler;
 import com.ghostchu.peerbanhelper.databasent.driver.h2.H2DatabaseDriver;
 import com.ghostchu.peerbanhelper.databasent.driver.mysql.MySQLDatabaseDriver;
+import com.ghostchu.peerbanhelper.databasent.driver.mysql.OffsetDateTimeTypeHandlerForMySQL;
+import com.ghostchu.peerbanhelper.databasent.driver.postgres.PGIPAddressTypeHandler;
+import com.ghostchu.peerbanhelper.databasent.driver.postgres.PGInetAddressTypeHandler;
 import com.ghostchu.peerbanhelper.databasent.driver.postgres.PostgresDatabaseDriver;
+import com.ghostchu.peerbanhelper.databasent.driver.sqlite.OffsetDateTimeTypeHandlerForSQLite;
 import com.ghostchu.peerbanhelper.databasent.driver.sqlite.SQLiteDatabaseDriver;
 import com.ghostchu.peerbanhelper.databasent.driver.sqlite.SQLiteReadInterceptor;
 import com.ghostchu.peerbanhelper.text.Lang;
+import com.ghostchu.peerbanhelper.util.ipdb.IPGeoData;
+import inet.ipaddr.IPAddress;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.ibatis.plugin.Interceptor;
 import org.apache.ibatis.session.SqlSessionFactory;
+import org.apache.ibatis.type.OffsetDateTimeTypeHandler;
+import org.apache.ibatis.type.TypeHandlerRegistry;
 import org.jetbrains.annotations.NotNull;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.context.annotation.Bean;
@@ -32,8 +44,11 @@ import org.springframework.jdbc.datasource.LazyConnectionDataSourceProxy;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.net.InetAddress;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -115,10 +130,20 @@ public class DatabaseDriverConfig {
         }
         factoryBean.setPlugins(interceptorList.toArray(new Interceptor[0]));
 
-        factoryBean.setTypeHandlers(
-                new InetTypeHandlerForwarder(),
-                new BasicIPAddressTypeHandler(),
-                new OffsetDateTimeTypeHandlerForwarder());
+        MybatisConfiguration configuration = new MybatisConfiguration();
+        boolean isPostgres = driver.getType() == DatabaseType.POSTGRES;
+        TypeHandlerRegistry registry = configuration.getTypeHandlerRegistry();
+        registry.register(InetAddress.class, isPostgres ? new PGInetAddressTypeHandler() : new BasicInetTypeHandler());
+        registry.register(IPAddress.class, isPostgres ? new PGIPAddressTypeHandler() : new BasicIPAddressTypeHandler());
+        registry.register(OffsetDateTime.class, switch (driver.getType()) {
+            case MYSQL -> new OffsetDateTimeTypeHandlerForMySQL();
+            case SQLITE -> new OffsetDateTimeTypeHandlerForSQLite();
+            default -> new OffsetDateTimeTypeHandler();
+        });
+        registry.register(IPGeoData.class, new IPGeoDataJsonTypeHandler());
+        registry.register((Class<List<String>>) null, new StringListJsonTypeHandler(isPostgres));
+        registry.register((Class<Map<String, Object>>) null, new StringObjectMapJsonTypeHandler());
+        factoryBean.setConfiguration(configuration);
 
         String xmlPath = "classpath*:" + driver.getMapperXmlPath();
         log.info(tlUI(Lang.DBNT_LOADING_MAPPER, xmlPath));

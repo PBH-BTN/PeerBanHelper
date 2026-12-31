@@ -4,7 +4,8 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
-import com.ghostchu.peerbanhelper.databasent.driver.common.JsonTypeHandlerForwarder;
+import com.ghostchu.peerbanhelper.databasent.driver.common.json.IPGeoDataJsonTypeHandler;
+import com.ghostchu.peerbanhelper.databasent.driver.common.json.StringListJsonTypeHandler;
 import com.ghostchu.peerbanhelper.util.ipdb.IPGeoData;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -60,8 +61,8 @@ public final class PeerRecordEntity implements Serializable {
     private OffsetDateTime firstTimeSeen;
     @TableField(value = "last_time_seen")
     private OffsetDateTime lastTimeSeen;
-    @TableField(value = "peer_geoip", typeHandler = JsonTypeHandlerForwarder.class)
+    @TableField(value = "peer_geoip", typeHandler = IPGeoDataJsonTypeHandler.class)
     private IPGeoData peerGeoIp;
-    @TableField(value = "extensions", typeHandler = JsonTypeHandlerForwarder.class)
+    @TableField(value = "extensions", typeHandler = StringListJsonTypeHandler.class)
     private List<String> extensions;
 }

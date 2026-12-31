@@ -13,6 +13,7 @@ import java.lang.reflect.Field;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 
+@Deprecated
 @Slf4j
 @MappedTypes({Object.class})
 public class JsonTypeHandlerForwarder extends JacksonTypeHandler {

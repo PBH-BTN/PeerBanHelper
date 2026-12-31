@@ -134,7 +134,12 @@
     </select>
 
     <!-- 批量统计Torrent的封禁数量 -->
-    <select id="countByTorrentIds" resultType="com.ghostchu.peerbanhelper.databasent.dto.TorrentCount">
+    <resultMap id="TorrentCountMap" type="com.ghostchu.peerbanhelper.databasent.dto.TorrentCount">
+        <result property="torrentId" column="torrentId"/>
+        <result property="count" column="count"/>
+    </resultMap>
+
+    <select id="countByTorrentIds" resultMap="TorrentCountMap">
         SELECT
             torrent_id AS torrentId,
             COUNT(*) AS count

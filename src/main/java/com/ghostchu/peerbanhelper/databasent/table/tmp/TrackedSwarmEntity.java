@@ -4,7 +4,7 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
-import com.ghostchu.peerbanhelper.databasent.driver.common.JsonTypeHandlerForwarder;
+import com.ghostchu.peerbanhelper.databasent.driver.common.json.StringListJsonTypeHandler;
 import com.ghostchu.peerbanhelper.databasent.table.AbstractCanDirtyEntity;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -68,7 +68,7 @@ public final class TrackedSwarmEntity extends AbstractCanDirtyEntity implements 
     private long downloadSpeedMax;
     @TableField(value = "upload_speed_max")
     private long uploadSpeedMax;
-    @TableField(value = "extensions", typeHandler = JsonTypeHandlerForwarder.class)
+    @TableField(value = "extensions", typeHandler = StringListJsonTypeHandler.class)
     private List<String> extensions;
 
 

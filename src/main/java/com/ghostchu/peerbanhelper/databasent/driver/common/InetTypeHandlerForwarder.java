@@ -15,6 +15,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 
+@Deprecated
 @MappedTypes({InetAddress.class})
 public class InetTypeHandlerForwarder extends BaseTypeHandler<InetAddress> {
     private volatile TypeHandler<InetAddress> handler;
