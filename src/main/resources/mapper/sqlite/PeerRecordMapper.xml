@@ -33,8 +33,8 @@
     </select>
 
     <resultMap id="queryClientAnalyse" type="com.ghostchu.peerbanhelper.databasent.dto.ClientAnalyseResult">
-        <result property="peerId" column="peerId"/>
-        <result property="clientName" column="clientName"/>
+        <result property="peerId" column="peer_id"/>
+        <result property="clientName" column="client_name"/>
         <result property="uploaded" column="uploaded"/>
         <result property="downloaded" column="downloaded"/>
         <result property="count" column="ct"/>

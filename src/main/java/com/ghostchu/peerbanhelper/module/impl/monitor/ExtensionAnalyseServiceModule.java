@@ -90,12 +90,14 @@ public class ExtensionAnalyseServiceModule extends AbstractFeatureModule impleme
     }
 
     private void flushData() {
-        connectionExtensionsTrackDao.flushAll();
-        OffsetDateTime startOfToday = TimeUtil.getStartOfToday(System.currentTimeMillis());
-        flushSessions(new LambdaQueryWrapper<PeerConnectionExtensionsTrackEntity>()
-                .ne(PeerConnectionExtensionsTrackEntity::getTimeframeAt, startOfToday), true);
-        flushSessions(new LambdaQueryWrapper<PeerConnectionExtensionsTrackEntity>()
-                .eq(PeerConnectionExtensionsTrackEntity::getTimeframeAt, startOfToday), false);
+        connectionExtensionsTrackDao.withFlushLock(() -> {
+            connectionExtensionsTrackDao.flushAll();
+            OffsetDateTime startOfToday = TimeUtil.getStartOfToday(System.currentTimeMillis());
+            flushSessions(new LambdaQueryWrapper<PeerConnectionExtensionsTrackEntity>()
+                    .ne(PeerConnectionExtensionsTrackEntity::getTimeframeAt, startOfToday), true);
+            flushSessions(new LambdaQueryWrapper<PeerConnectionExtensionsTrackEntity>()
+                    .eq(PeerConnectionExtensionsTrackEntity::getTimeframeAt, startOfToday), false);
+        });
     }
 
     private void flushSessions(LambdaQueryWrapper<PeerConnectionExtensionsTrackEntity> query, boolean overwrite) {

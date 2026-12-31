@@ -84,12 +84,14 @@ public class SessionAnalyseServiceModule extends AbstractFeatureModule implement
     }
 
     private void flushData() {
-        connectionMetricsTrackDao.flushAll();
-        OffsetDateTime startOfToday = TimeUtil.getStartOfToday(System.currentTimeMillis());
-        flushSessions(new LambdaQueryWrapper<PeerConnectionMetricsTrackEntity>()
-                .ne(PeerConnectionMetricsTrackEntity::getTimeframeAt, startOfToday), true);
-        flushSessions(new LambdaQueryWrapper<PeerConnectionMetricsTrackEntity>()
-                .eq(PeerConnectionMetricsTrackEntity::getTimeframeAt, startOfToday), false);
+        connectionMetricsTrackDao.withFlushLock(() -> {
+            connectionMetricsTrackDao.flushAll();
+            OffsetDateTime startOfToday = TimeUtil.getStartOfToday(System.currentTimeMillis());
+            flushSessions(new LambdaQueryWrapper<PeerConnectionMetricsTrackEntity>()
+                    .ne(PeerConnectionMetricsTrackEntity::getTimeframeAt, startOfToday), true);
+            flushSessions(new LambdaQueryWrapper<PeerConnectionMetricsTrackEntity>()
+                    .eq(PeerConnectionMetricsTrackEntity::getTimeframeAt, startOfToday), false);
+        });
     }
 
     private void flushSessions(LambdaQueryWrapper<PeerConnectionMetricsTrackEntity> query, boolean overwrite) {

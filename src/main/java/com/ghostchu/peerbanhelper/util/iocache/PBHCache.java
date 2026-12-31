@@ -22,6 +22,7 @@ public class PBHCache<K, V> implements RemovalListener<K, V>, AutoCloseable, Cac
     private final Cache<@NotNull K, @NotNull V> delegate;
     private final @Nullable Consumer<Stream<Pair<@NotNull K, @NotNull V>>> removeCallback;
     private final AtomicBoolean receiveNotification = new AtomicBoolean(true);
+    private final Object flushLock = new Object();
     private final Queue<Pair<@NotNull K, @NotNull V>> pendingRemovals = new ConcurrentLinkedQueue<>();
     private final ScheduledFuture<?> cleanupTask;
     private final ScheduledFuture<?> callbackTask;
@@ -68,6 +69,12 @@ public class PBHCache<K, V> implements RemovalListener<K, V>, AutoCloseable, Cac
 
     private void flushPendingRemovals() {
         if (removeCallback == null) return;
+        synchronized (flushLock) {
+            flushPendingRemovalsLocked();
+        }
+    }
+
+    private void flushPendingRemovalsLocked() {
         var batched = new ArrayList<Pair<@NotNull K, @NotNull V>>();
         Pair<@NotNull K, @NotNull V> pair;
         while ((pair = pendingRemovals.poll()) != null) {
@@ -78,6 +85,23 @@ public class PBHCache<K, V> implements RemovalListener<K, V>, AutoCloseable, Cac
             removeCallback.accept(batched.stream());
         } catch (Exception e) {
             log.error("Failed to process batched cache removal callback", e);
+        }
+    }
+
+    public void flushAll() {
+        if (removeCallback == null) return;
+        synchronized (flushLock) {
+            flushPendingRemovalsLocked();
+            //noinspection ConstantValue
+            removeCallback.accept(delegate.asMap().entrySet().stream()
+                    .filter(entry -> entry.getKey() != null && entry.getValue() != null)
+                    .map(entry -> Pair.of(entry.getKey(), entry.getValue())));
+        }
+    }
+
+    public void withFlushLock(@NotNull Runnable action) {
+        synchronized (flushLock) {
+            action.run();
         }
     }
 
@@ -94,12 +118,14 @@ public class PBHCache<K, V> implements RemovalListener<K, V>, AutoCloseable, Cac
                 callbackTask.cancel(false);
             }
         }
-        flushPendingRemovals();
         if (removeCallback == null) return;
-        //noinspection ConstantValue
-        removeCallback.accept(delegate.asMap().entrySet().stream()
-                .filter(entry -> entry.getKey() != null && entry.getValue() != null)
-                .map(entry -> Pair.of(entry.getKey(), entry.getValue())));
+        synchronized (flushLock) {
+            flushPendingRemovalsLocked();
+            //noinspection ConstantValue
+            removeCallback.accept(delegate.asMap().entrySet().stream()
+                    .filter(entry -> entry.getKey() != null && entry.getValue() != null)
+                    .map(entry -> Pair.of(entry.getKey(), entry.getValue())));
+        }
     }
 
     @Override

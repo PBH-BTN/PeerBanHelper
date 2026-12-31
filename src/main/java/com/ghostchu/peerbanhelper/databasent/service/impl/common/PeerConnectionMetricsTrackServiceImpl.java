@@ -46,7 +46,12 @@ public class PeerConnectionMetricsTrackServiceImpl extends AbstractCommonService
 
     @Override
     public void flushAll() {
-        batchFlushDatabase(cache.asMap().entrySet().stream().map(e -> Pair.of(e.getKey(), e.getValue())));
+        cache.flushAll();
+    }
+
+    @Override
+    public void withFlushLock(@NotNull Runnable action) {
+        cache.withFlushLock(action);
     }
 
     @Override
@@ -55,15 +60,22 @@ public class PeerConnectionMetricsTrackServiceImpl extends AbstractCommonService
     }
 
     private void batchFlushDatabase(Stream<Pair<CacheKey, PeerConnectionMetricsTrackEntity>> stream) {
+        var list = stream.map(Pair::getRight).toList();
+        if (list.isEmpty()) return;
         transactionTemplate.execute(_ -> {
-            stream.map(Pair::getRight).forEach(baseMapper::upsert);
+            list.forEach(baseMapper::upsert);
             return null;
         });
     }
 
     @Override
     public int deleteEntries(@NotNull List<PeerConnectionMetricsTrackEntity> entities) {
-        return baseMapper.deleteByIds(entities);
+        if (entities.isEmpty()) return 0;
+        int deleted = 0;
+        for (int i = 0; i < entities.size(); i += 500) {
+            deleted += baseMapper.deleteByIds(entities.subList(i, Math.min(i + 500, entities.size())));
+        }
+        return deleted;
     }
 
     @Override
