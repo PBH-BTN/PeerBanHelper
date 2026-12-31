@@ -12,7 +12,9 @@ import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import javax.sql.DataSource;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -77,14 +79,17 @@ class MySqlCountFieldOptimizationTest {
 
             var byModule = mapper.countField("h.module_name", 0.0, null, null);
             assertEquals(2, byModule.size());
-            assertEquals("modA", byModule.get(0).getData());
-            assertEquals(2L, byModule.get(0).getCount());
-            assertEquals(0.5, byModule.get(0).getPercent(), 1e-6);
+            var moduleMap = byModule.stream().collect(Collectors.toMap(r -> r.getData(), r -> r));
+            assertEquals(2L, moduleMap.get("modA").getCount());
+            assertEquals(0.5, moduleMap.get("modA").getPercent(), 1e-6);
+            assertEquals(2L, moduleMap.get("modB").getCount());
+            assertEquals(0.5, moduleMap.get("modB").getPercent(), 1e-6);
 
             var byTorrent = mapper.countField("t.name", 0.0, null, null);
             assertEquals(2, byTorrent.size());
-            assertEquals("Torrent A", byTorrent.get(0).getData());
-            assertEquals(2L, byTorrent.get(0).getCount());
+            var torrentMap = byTorrent.stream().collect(Collectors.toMap(r -> r.getData(), r -> r));
+            assertEquals(2L, torrentMap.get("Torrent A").getCount());
+            assertEquals(2L, torrentMap.get("Torrent B").getCount());
 
             var byPeerId = mapper.countField("h.peer_id", 0.0, null, 8);
             assertEquals(2, byPeerId.size());
