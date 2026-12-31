@@ -31,12 +31,12 @@ public class AbstractCanDirtyCommonService<M extends BaseMapper<T>, T extends Ca
 
     @Override
     public List<BatchResult> saveOrUpdateIfDirty(List<T> t) {
-        return transactionTemplate.execute((_) -> {
-            var dirtyElements = t.stream().filter(CanDirty::isDirty).toList();
-            if (dirtyElements.isEmpty()) {
-                return java.util.Collections.emptyList();
-            }
-            return this.baseMapper.insertOrUpdate(dirtyElements, 1000);
-        });
+        var dirtyElements = t.stream().filter(CanDirty::isDirty).toList();
+        if (dirtyElements.isEmpty()) {
+            return java.util.Collections.emptyList();
+        }
+        List<BatchResult> results = transactionTemplate.execute((_) -> this.baseMapper.insertOrUpdate(dirtyElements, 1000));
+        dirtyElements.forEach(e -> e.setDirty(false));
+        return results;
     }
 }

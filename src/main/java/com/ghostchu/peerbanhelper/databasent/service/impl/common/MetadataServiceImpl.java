@@ -30,9 +30,7 @@ public class MetadataServiceImpl extends AbstractCommonService<MetadataMapper, M
 
     @Override
     public boolean set(@NotNull String key, @Nullable String value) {
-        MetadataEntity entity = new MetadataEntity();
-        entity.setKey(key);
-        entity.setValue(value);
-        return transactionTemplate.execute(_ -> baseMapper.insertOrUpdate(entity));
+        Integer updated = transactionTemplate.execute(_ -> baseMapper.upsert(key, value));
+        return updated != null && updated >= 0;
     }
 }

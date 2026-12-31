@@ -36,18 +36,26 @@ import java.time.OffsetDateTime;
  */
 @UsesJava8
 public class OffsetDateTimeTypeHandlerForwarder extends BaseTypeHandler<OffsetDateTime> {
-    private BaseTypeHandler<OffsetDateTime> handler;
+    private volatile BaseTypeHandler<OffsetDateTime> handler;
 
-    private void prepareTypeHandler() {
-        if (handler == null) {
-            if (DatabaseDriverConfig.databaseDriver.getType() == DatabaseType.MYSQL) {
-                handler = new OffsetDateTimeTypeHandlerForMySQL();
-            } else if (DatabaseDriverConfig.databaseDriver.getType() == DatabaseType.SQLITE) {
-                handler = new OffsetDateTimeTypeHandlerForSQLite();
-            } else {
-                handler = new OffsetDateTimeTypeHandler();
+    private BaseTypeHandler<OffsetDateTime> prepareTypeHandler() {
+        BaseTypeHandler<OffsetDateTime> current = handler;
+        if (current == null) {
+            synchronized (this) {
+                current = handler;
+                if (current == null) {
+                    if (DatabaseDriverConfig.databaseDriver.getType() == DatabaseType.MYSQL) {
+                        current = new OffsetDateTimeTypeHandlerForMySQL();
+                    } else if (DatabaseDriverConfig.databaseDriver.getType() == DatabaseType.SQLITE) {
+                        current = new OffsetDateTimeTypeHandlerForSQLite();
+                    } else {
+                        current = new OffsetDateTimeTypeHandler();
+                    }
+                    handler = current;
+                }
             }
         }
+        return current;
     }
 
     @Override

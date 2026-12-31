@@ -17,22 +17,29 @@ import java.sql.SQLException;
 @MappedTypes({Object.class})
 public class JsonTypeHandlerForwarder extends JacksonTypeHandler {
 
-    private JacksonTypeHandler typeHandler;
+    private final Field field;
+    private volatile JacksonTypeHandler typeHandler;
 
     public JsonTypeHandlerForwarder(Class<?> type) {
         super(type);
+        this.field = null;
     }
 
     public JsonTypeHandlerForwarder(Class<?> type, Field field) {
         super(type, field);
+        this.field = field;
     }
 
     public void prepareTypeHandler() {
         if (typeHandler == null) {
-            if (DatabaseDriverConfig.databaseDriver.getType() == DatabaseType.POSTGRES) {
-                typeHandler = new PGJsonbTypeHandler(type);
-            } else {
-                typeHandler = new BasicJsonTypeHandler(type);
+            synchronized (this) {
+                if (typeHandler == null) {
+                    if (DatabaseDriverConfig.databaseDriver.getType() == DatabaseType.POSTGRES) {
+                        typeHandler = field != null ? new PGJsonbTypeHandler(type, field) : new PGJsonbTypeHandler(type);
+                    } else {
+                        typeHandler = field != null ? new BasicJsonTypeHandler(type, field) : new BasicJsonTypeHandler(type);
+                    }
+                }
             }
         }
     }

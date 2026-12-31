@@ -17,16 +17,24 @@ import java.sql.SQLException;
 
 @MappedTypes({InetAddress.class})
 public class InetTypeHandlerForwarder extends BaseTypeHandler<InetAddress> {
-    private TypeHandler<InetAddress> handler;
+    private volatile TypeHandler<InetAddress> handler;
 
-    private void prepareTypeHandler() {
-        if (handler == null) {
-            if (DatabaseDriverConfig.databaseDriver.getType() == DatabaseType.POSTGRES) {
-                handler = new PGInetAddressTypeHandler();
-            } else {
-                handler = new BasicInetTypeHandler();
+    private TypeHandler<InetAddress> prepareTypeHandler() {
+        TypeHandler<InetAddress> current = handler;
+        if (current == null) {
+            synchronized (this) {
+                current = handler;
+                if (current == null) {
+                    if (DatabaseDriverConfig.databaseDriver.getType() == DatabaseType.POSTGRES) {
+                        current = new PGInetAddressTypeHandler();
+                    } else {
+                        current = new BasicInetTypeHandler();
+                    }
+                    handler = current;
+                }
             }
         }
+        return current;
     }
 
     @Override

@@ -7,17 +7,21 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.ibatis.type.MappedTypes;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Type;
 
 @Slf4j
 @MappedTypes({Object.class})
 public class BasicJsonTypeHandler extends JacksonTypeHandler {
+    private final Type targetType;
 
     public BasicJsonTypeHandler(Class<?> type) {
         super(type);
+        this.targetType = type;
     }
 
     public BasicJsonTypeHandler(Class<?> type, Field field) {
         super(type, field);
+        this.targetType = field != null ? field.getGenericType() : type;
     }
 
     @Override
@@ -33,9 +37,9 @@ public class BasicJsonTypeHandler extends JacksonTypeHandler {
                     candidate = JsonUtil.standard().fromJson(trimmed, String.class);
                 }
             }
-            return JsonUtil.standard().fromJson(candidate, type);
+            return JsonUtil.standard().fromJson(candidate, targetType);
         } catch (JsonSyntaxException e) {
-            log.error("deserialize json: {} to {} error ", json, type, e);
+            log.error("deserialize json: {} to {} error ", json, targetType, e);
             throw new RuntimeException(e);
         }
     }

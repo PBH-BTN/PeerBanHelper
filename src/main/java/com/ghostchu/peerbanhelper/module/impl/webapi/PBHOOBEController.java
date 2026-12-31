@@ -297,14 +297,16 @@ public final class PBHOOBEController extends AbstractFeatureModule {
         section.set("username", dto.getUsername());
         section.set("password", dto.getPassword());
         section.set("database", dto.getDatabase());
+        String dbType = dto.getType() == null ? "sqlite" : dto.getType().toLowerCase();
         try {
-            var driver = switch (dto.getType()) {
+            var driver = switch (dbType) {
                 case "h2" -> new H2DatabaseDriver(section);
                 case "mysql" -> new MySQLDatabaseDriver(section);
                 case "postgresql" -> new PostgresDatabaseDriver(section);
                 default -> new SQLiteDatabaseDriver(section);
             };
-            try (var stat = driver.getDataSource().getConnection().createStatement()) {
+            try (var conn = driver.getDataSource().getConnection();
+                 var stat = conn.createStatement()) {
                 boolean success = stat.execute("SELECT 1");
                 context.json(new StdResp(true, null, success));
             } finally {

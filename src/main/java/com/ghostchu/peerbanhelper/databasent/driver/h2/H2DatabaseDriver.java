@@ -3,6 +3,7 @@ package com.ghostchu.peerbanhelper.databasent.driver.h2;
 import com.ghostchu.peerbanhelper.Main;
 import com.ghostchu.peerbanhelper.databasent.DatabaseType;
 import com.ghostchu.peerbanhelper.databasent.driver.AbstractDatabaseDriver;
+import lombok.extern.slf4j.Slf4j;
 import org.bspfsystems.yamlconfiguration.configuration.ConfigurationSection;
 import org.jetbrains.annotations.NotNull;
 import org.stone.beecp.BeeDataSource;
@@ -14,6 +15,7 @@ import java.io.IOException;
 import java.sql.Connection;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+@Slf4j
 public class H2DatabaseDriver extends AbstractDatabaseDriver {
     private final AtomicBoolean requestCompactOnShutdown = new AtomicBoolean(false);
     private final BeeDataSource dataSource;
@@ -61,12 +63,13 @@ public class H2DatabaseDriver extends AbstractDatabaseDriver {
 
     @Override
     public void close() throws Exception {
-        try (Connection connection = getDataSource().getConnection()) {
-            if (requestCompactOnShutdown.get()) {
-                connection.createStatement().execute("SHUTDOWN COMPACT");
-                return;
-            }
+        try (Connection connection = getDataSource().getConnection();
+             var statement = connection.createStatement()) {
+            statement.execute(requestCompactOnShutdown.get() ? "SHUTDOWN COMPACT" : "SHUTDOWN");
+        } catch (Exception e) {
+            log.warn("Failed to cleanly shut down H2 database", e);
+        } finally {
+            super.close();
         }
-        super.close();
     }
 }

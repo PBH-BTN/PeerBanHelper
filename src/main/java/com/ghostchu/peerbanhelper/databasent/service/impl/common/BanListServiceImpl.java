@@ -45,7 +45,11 @@ public class BanListServiceImpl extends AbstractCommonService<BanListMapper, Ban
                 key.toCompressedString(), JsonUtil.tiny().toJson(value))));
         Integer integer = transactionTemplate.execute(_ -> {
             baseMapper.delete(null);
-            return baseMapper.insert(entityList).size();
+            if (entityList.isEmpty()) {
+                return 0;
+            }
+            baseMapper.insert(entityList);
+            return entityList.size();
         });
         if (integer == null) {
             return 0;
