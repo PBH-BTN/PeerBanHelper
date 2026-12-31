@@ -89,6 +89,7 @@ public class HistoryServiceImpl extends AbstractCommonService<HistoryMapper, His
         field = field.replaceAll("([a-z])([A-Z])", "$1_$2").toLowerCase();
         return switch (field) {
             case "torrent_name" -> "t.name";
+            case "size" -> "t.size";
             case "module" -> "module_name";
             case "module_name" -> "h.module_name";
             case "client_name", "peer_client_name" -> "h.peer_client_name";

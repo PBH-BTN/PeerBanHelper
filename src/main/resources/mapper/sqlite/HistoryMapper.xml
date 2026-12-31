@@ -62,7 +62,7 @@
             AS data,
             SUM(${field}) AS count
             FROM history h
-            <if test="field == 't.name'">
+            <if test="field.startsWith('t.')">
                 JOIN torrents t ON h.torrent_id = t.id
             </if>
             <where>

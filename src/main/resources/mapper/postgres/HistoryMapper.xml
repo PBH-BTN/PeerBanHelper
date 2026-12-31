@@ -62,7 +62,7 @@
             AS data,
             SUM(${field}) AS count
             FROM history h
-            <if test="field == 't.name'">
+            <if test="field.startsWith('t.')">
                 JOIN torrents t ON h.torrent_id = t.id
             </if>
             <where>
@@ -87,11 +87,11 @@
             count,
             CASE
                 WHEN total > 0
-                THEN CAST(count AS DECIMAL(20, 10)) / total
+                THEN CAST(count AS NUMERIC) / total
                 ELSE 0
             END AS percent
         FROM distribution
-        WHERE (CAST(count AS DECIMAL(20, 10)) / NULLIF(total, 0)) > #{percentFilter}
+        WHERE (CAST(count AS NUMERIC) / NULLIF(total, 0)) > #{percentFilter}
         ORDER BY count DESC;
     </select>
 

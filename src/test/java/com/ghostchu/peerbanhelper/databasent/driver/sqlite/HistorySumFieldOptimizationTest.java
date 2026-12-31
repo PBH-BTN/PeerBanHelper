@@ -49,6 +49,7 @@ class HistorySumFieldOptimizationTest {
                 )
                 """);
         // Intentionally insert history rows without matching torrents to verify no unconditional JOIN is required
+        jdbc.update("INSERT INTO torrents (id, info_hash, name, size, private_torrent) VALUES (1, 'h1', 'T1', 500, 0)");
         jdbc.update("INSERT INTO history (ban_at, unban_at, ip, port, peer_uploaded, peer_downloaded, peer_progress, downloader_progress, torrent_id, module_name, rule_name, description, downloader) VALUES (1, 2, '1.1.1.1', 1000, 100, 50, 0.5, 0.5, 999, 'm', 'r', 'd', 'qb1')");
         jdbc.update("INSERT INTO history (ban_at, unban_at, ip, port, peer_uploaded, peer_downloaded, peer_progress, downloader_progress, torrent_id, module_name, rule_name, description, downloader) VALUES (1, 2, '1.1.1.2', 1001, 100, 50, 0.5, 0.5, 999, 'm', 'r', 'd', 'qb1')");
         jdbc.update("INSERT INTO history (ban_at, unban_at, ip, port, peer_uploaded, peer_downloaded, peer_progress, downloader_progress, torrent_id, module_name, rule_name, description, downloader) VALUES (1, 2, '1.1.1.3', 1002, 200, 10, 0.5, 0.5, 999, 'm', 'r', 'd', 'tr1')");
@@ -80,6 +81,7 @@ class HistorySumFieldOptimizationTest {
                     peer_geoip TEXT NULL
                 )
                 """);
+        jdbc.update("INSERT INTO torrents (id, info_hash, name, size, private_torrent) VALUES (1, 'h1', 'T1', 500, 0)");
         jdbc.update("INSERT INTO history (ban_at, unban_at, ip, port, peer_uploaded, peer_downloaded, peer_progress, downloader_progress, torrent_id, module_name, rule_name, description, downloader) VALUES (CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, '1.1.1.1', 1000, 100, 50, 0.5, 0.5, 999, 'm', 'r', 'd', 'qb1')");
         jdbc.update("INSERT INTO history (ban_at, unban_at, ip, port, peer_uploaded, peer_downloaded, peer_progress, downloader_progress, torrent_id, module_name, rule_name, description, downloader) VALUES (CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, '1.1.1.2', 1001, 100, 50, 0.5, 0.5, 999, 'm', 'r', 'd', 'qb1')");
         jdbc.update("INSERT INTO history (ban_at, unban_at, ip, port, peer_uploaded, peer_downloaded, peer_progress, downloader_progress, torrent_id, module_name, rule_name, description, downloader) VALUES (CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, '1.1.1.3', 1002, 200, 10, 0.5, 0.5, 999, 'm', 'r', 'd', 'tr1')");
@@ -109,6 +111,9 @@ class HistorySumFieldOptimizationTest {
 
         var substr = mapper.sumField("h.peer_uploaded", 0.0, null, 2);
         assertEquals(2, substr.size());
+
+        var torrentSize = mapper.sumField("t.size", 0.0, null, null);
+        assertTrue(torrentSize.isEmpty());
     }
 
     @Test
