@@ -19,6 +19,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.net.InetAddress;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicLong;
@@ -27,6 +28,7 @@ import java.util.stream.Stream;
 @Component
 @Slf4j
 public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmMapper, TrackedSwarmEntity> implements TrackedSwarmService {
+    private static final Duration LAST_TIME_SEEN_REFRESH_INTERVAL = Duration.ofHours(1);
     @Autowired
     private TransactionTemplate transactionTemplate;
     private final AtomicLong purgedCount = new AtomicLong(0);
@@ -118,8 +120,11 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
         cachedEntity.setDownloadSpeedMax(Math.max(peer.getDownloadSpeed(), cachedEntity.getDownloadSpeedMax()));
         cachedEntity.setUploadSpeedMax(Math.max(peer.getUploadSpeed(), cachedEntity.getUploadSpeedMax()));
         cachedEntity.setExtensions(peer.getExtensions());
-        if (cachedEntity.isDirty()) {
-            cachedEntity.setLastTimeSeen(OffsetDateTime.now());
+        OffsetDateTime now = OffsetDateTime.now();
+        if (cachedEntity.isDirty()
+                || cachedEntity.getLastTimeSeen() == null
+                || cachedEntity.getLastTimeSeen().isBefore(now.minus(LAST_TIME_SEEN_REFRESH_INTERVAL))) {
+            cachedEntity.setLastTimeSeen(now);
         }
     }
 
@@ -162,11 +167,9 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
     @Override
     public long cleanup(@NotNull OffsetDateTime before) {
         flushAll();
-        long deleted = splitBatchDelete(new LambdaQueryWrapper<TrackedSwarmEntity>()
+        return splitBatchDelete(new LambdaQueryWrapper<TrackedSwarmEntity>()
                 .select(TrackedSwarmEntity::getId)
-                .lt(TrackedSwarmEntity::getLastTimeSeen, before));
-        purgedCount.addAndGet(deleted);
-        return deleted;
+                .lt(TrackedSwarmEntity::getLastTimeSeen, before), purgedCount::addAndGet);
     }
 
     @Override
