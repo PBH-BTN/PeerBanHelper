@@ -6,6 +6,7 @@ import com.ghostchu.peerbanhelper.configuration.SentryMyBatisInterceptor;
 import com.ghostchu.peerbanhelper.databasent.dto.ClientAnalyseResult;
 import com.ghostchu.peerbanhelper.databasent.mapper.java.PeerRecordMapper;
 import com.ghostchu.peerbanhelper.databasent.service.impl.common.PeerRecordServiceImpl;
+import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.CleanupMode;
 import org.junit.jupiter.api.io.TempDir;
@@ -17,6 +18,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -131,6 +134,47 @@ class ClientAnalyseOptimizationTest {
         } finally {
             DatabaseDriverConfig.databaseDriver = previousDriver;
             driver.close();
+        }
+    }
+
+    @Test
+    void mysqlMigrationsApplySequentiallyOnH2() throws Exception {
+        JdbcDataSource ds = new JdbcDataSource();
+        ds.setURL("jdbc:h2:mem:clientanalyse_" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1");
+        var jdbc = new JdbcTemplate(ds);
+        jdbc.execute("""
+                CREATE TABLE peer_records (
+                    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                    address VARCHAR(255) NOT NULL,
+                    port INT NOT NULL,
+                    torrent_id BIGINT NOT NULL,
+                    downloader VARCHAR(255) NOT NULL,
+                    peer_id VARCHAR(255) NULL,
+                    client_name TEXT NULL,
+                    uploaded BIGINT NOT NULL,
+                    uploaded_offset BIGINT NOT NULL,
+                    upload_speed BIGINT NOT NULL,
+                    downloaded BIGINT NOT NULL,
+                    downloaded_offset BIGINT NOT NULL,
+                    download_speed BIGINT NOT NULL,
+                    last_flags VARCHAR(255) NULL,
+                    first_time_seen DATETIME NOT NULL,
+                    last_time_seen DATETIME NOT NULL,
+                    peer_geoip TEXT NULL
+                )
+                """);
+        jdbc.execute("CREATE INDEX idx_peer_records_client_analyse ON peer_records (downloader, uploaded, downloaded, first_time_seen, last_time_seen)");
+
+        for (String path : List.of(
+                "db/migration/mysql/V1_8__add_client_analyse_index.sql",
+                "db/migration/mysql/V1_9__add_client_analyse_all_index.sql",
+                "db/migration/mysql/V1_10__drop_legacy_client_analyse_index.sql"
+        )) {
+            try (var stream = getClass().getClassLoader().getResourceAsStream(path)) {
+                assertNotNull(stream, "Missing migration: " + path);
+                String sql = new String(stream.readAllBytes(), StandardCharsets.UTF_8).trim();
+                jdbc.execute(sql);
+            }
         }
     }
 }
