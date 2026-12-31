@@ -609,7 +609,6 @@ public final class WriteBehindStore<K, V> implements AutoCloseable {
     private boolean handleFlushFailure(List<Map.Entry<K, PendingEntry<V>>> failedEntries, Exception cause, boolean rethrow) {
         long now = clockMillis.getAsLong();
         boolean isolateNow = isNonTransientDataError(cause);
-        int maxTotalAttempts = maxRetries + 3;
         boolean hasTransientFailure = false;
         log.warn("[WriteBehind-{}] Batch write of {} entries failed: {}", name, failedEntries.size(), cause.getMessage(), cause);
         for (var entry : failedEntries) {
@@ -625,7 +624,7 @@ public final class WriteBehindStore<K, V> implements AutoCloseable {
                     singleWriterFallback.accept(pending.snapshot());
                     requeueAndClearInFlight(key, pending, null);
                 } catch (Exception singleException) {
-                    if (isNonTransientDataError(singleException) || nextAttempts >= maxTotalAttempts) {
+                    if (isNonTransientDataError(singleException)) {
                         log.error("[WriteBehind-{}] Discarding permanently rejected entry after {} attempts for key={} to avoid blocking subsequent flushes",
                                 name, nextAttempts, key, singleException);
                         discardPoisonEntry(key, pending);
