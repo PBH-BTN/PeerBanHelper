@@ -10,8 +10,8 @@
     <select id="selectAllDownloadersOverallData" parameterType="map" resultMap="TrafficDataComputedMap">
         SELECT
         `timestamp` AS ts,
-        SUM(data_overall_uploaded) - SUM(data_overall_uploaded_at_start) AS uploaded,
-        SUM(data_overall_downloaded) - SUM(data_overall_downloaded_at_start) AS downloaded
+        SUM(CASE WHEN data_overall_uploaded &gt;= data_overall_uploaded_at_start THEN data_overall_uploaded - data_overall_uploaded_at_start ELSE 0 END) AS uploaded,
+        SUM(CASE WHEN data_overall_downloaded &gt;= data_overall_downloaded_at_start THEN data_overall_downloaded - data_overall_downloaded_at_start ELSE 0 END) AS downloaded
         FROM traffic_journal_v3
         WHERE `timestamp` &gt;= #{start}
         AND `timestamp` &lt;= #{end}
@@ -21,8 +21,8 @@
     <select id="selectSpecificDownloaderOverallData" parameterType="map" resultMap="TrafficDataComputedMap">
         SELECT
         `timestamp` AS ts,
-        GREATEST(0, data_overall_uploaded - data_overall_uploaded_at_start) AS uploaded,
-        GREATEST(0, data_overall_downloaded - data_overall_downloaded_at_start) AS downloaded
+        CASE WHEN data_overall_uploaded &gt;= data_overall_uploaded_at_start THEN data_overall_uploaded - data_overall_uploaded_at_start ELSE 0 END AS uploaded,
+        CASE WHEN data_overall_downloaded &gt;= data_overall_downloaded_at_start THEN data_overall_downloaded - data_overall_downloaded_at_start ELSE 0 END AS downloaded
         FROM traffic_journal_v3
         WHERE downloader = #{downloader}
         AND `timestamp` &gt;= #{start}
