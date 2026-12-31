@@ -21,6 +21,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.net.InetAddress;
 import java.time.OffsetDateTime;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 
 @Component
@@ -28,6 +29,7 @@ import java.util.stream.Stream;
 public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmMapper, TrackedSwarmEntity> implements TrackedSwarmService {
     @Autowired
     private TransactionTemplate transactionTemplate;
+    private final AtomicLong purgedCount = new AtomicLong(0);
     private final PBHCache<@NotNull CacheKey, @NotNull TrackedSwarmEntity> cache = new PBHCache<>(
             ExternalSwitch.parseInt("pbh.module.swarm-tracking-module.cache-size", 4000),
             null,
@@ -153,7 +155,23 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
         cache.withFlushLock(() -> {
             baseMapper.resetTable();
             cache.invalidateAll();
+            purgedCount.set(0);
         });
+    }
+
+    @Override
+    public long cleanup(@NotNull OffsetDateTime before) {
+        flushAll();
+        long deleted = splitBatchDelete(new LambdaQueryWrapper<TrackedSwarmEntity>()
+                .select(TrackedSwarmEntity::getId)
+                .lt(TrackedSwarmEntity::getLastTimeSeen, before));
+        purgedCount.addAndGet(deleted);
+        return deleted;
+    }
+
+    @Override
+    public long getTotalTrackedCount() {
+        return count() + purgedCount.get();
     }
 
     record CacheKey(String ip, int port, String infoHash, String downloader) {

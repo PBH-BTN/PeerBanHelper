@@ -9,6 +9,7 @@ import com.ghostchu.peerbanhelper.downloader.Downloader;
 import com.ghostchu.peerbanhelper.util.query.Pageable;
 import org.jetbrains.annotations.NotNull;
 
+import java.time.OffsetDateTime;
 import java.util.concurrent.ExecutionException;
 
 public interface TrackedSwarmService extends IService<TrackedSwarmEntity> {
@@ -21,4 +22,8 @@ public interface TrackedSwarmService extends IService<TrackedSwarmEntity> {
     void closeCache() throws Exception;
 
     void resetTable();
+
+    long cleanup(@NotNull OffsetDateTime before);
+
+    long getTotalTrackedCount();
 }
