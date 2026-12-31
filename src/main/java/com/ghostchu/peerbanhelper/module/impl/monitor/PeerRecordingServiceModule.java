@@ -105,15 +105,22 @@ public class PeerRecordingServiceModule extends AbstractFeatureModule implements
                     return !peer.isHandshaking();
                 })
                 .forEach(peer -> {
-                    CacheKey cacheKey = new CacheKey(downloader, new TorrentWrapper(torrent), peer.getPeerAddress());
-                    var current = new PeerRecordServiceImpl.PeerRecordCachingEntire(OffsetDateTime.now(),
-                            downloader.getId(), new TorrentWrapper(torrent), new PeerWrapper(peer), true);
+                    TorrentWrapper torrentWrapper = new TorrentWrapper(torrent);
+                    PeerWrapper peerWrapper = new PeerWrapper(peer);
+                    CacheKey cacheKey = new CacheKey(downloader.getId(), torrentWrapper.getHash(), peer.getPeerAddress());
                     try {
-                        var inCache = diskWriteCache.get(cacheKey, () -> current);
-                        if (!inCache.equals(current)) {
-                            diskWriteCache.put(cacheKey, current); // 因为dirty 默认是 true，这里就不用更新了
+                        var inCache = diskWriteCache.get(cacheKey, () -> new PeerRecordServiceImpl.PeerRecordCachingEntire(
+                                OffsetDateTime.now(), downloader.getId(), torrentWrapper, peerWrapper, true));
+                        boolean torrentChanged = !java.util.Objects.equals(inCache.getTorrent().getName(), torrentWrapper.getName())
+                                || inCache.getTorrent().getSize() != torrentWrapper.getSize()
+                                || inCache.getTorrent().isPrivateTorrent() != torrentWrapper.isPrivateTorrent();
+                        boolean peerChanged = !java.util.Objects.equals(inCache.getPeer(), peerWrapper);
+                        if (torrentChanged || peerChanged) {
+                            inCache.setTimestamp(OffsetDateTime.now());
+                            inCache.setTorrent(torrentWrapper);
+                            inCache.setPeer(peerWrapper);
+                            inCache.setDirty(true);
                         }
-                        // 如果一样，则不做任何事，因为没有更新
                     } catch (ExecutionException e) {
                         log.error("Unable to execute the PeerRecordingService cache loading task", e);
                     }
@@ -179,7 +186,7 @@ public class PeerRecordingServiceModule extends AbstractFeatureModule implements
         }
     }
 
-    private record CacheKey(Downloader downloader, TorrentWrapper torrent, PeerAddress peerAddress) {
+    private record CacheKey(String downloaderId, String torrentHash, PeerAddress peerAddress) {
 
     }
 }

@@ -59,6 +59,7 @@ public class PBHCache<K, V> implements RemovalListener<K, V>, AutoCloseable, Cac
     @Override
     public void onRemoval(@SuppressWarnings("NullableProblems") @NotNull RemovalNotification<K, V> notification) {
         if (!receiveNotification.get()) return;
+        if (notification.getCause() == RemovalCause.REPLACED) return;
         var key = notification.getKey();
         var value = notification.getValue();
         if (key == null) return;
