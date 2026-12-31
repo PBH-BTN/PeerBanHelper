@@ -74,13 +74,14 @@ public class PeerRecordServiceImpl extends AbstractCommonService<PeerRecordMappe
         InetAddress inet = peer.getAddress().getAddress().toInetAddress();
         var lazyLoader = ipdbManager.queryIPDB(inet).geoData();
         var peerGeoIp = lazyLoader.get();
+        String peerId = peer.getId();
         baseMapper.upsert(new PeerRecordEntity(
                 null,
                 inet,
                 peer.toPeerAddress().getPort(),
                 torrentEntity.getId(),
                 downloader,
-                peer.getId().length() > 8 ? peer.getId().substring(0, 8) : peer.getId(),
+                peerId != null && peerId.length() > 8 ? peerId.substring(0, 8) : peerId,
                 peer.getClientName(),
                 peer.getUploaded(),
                 peer.getUploaded(),

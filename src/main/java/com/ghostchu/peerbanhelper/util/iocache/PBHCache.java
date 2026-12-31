@@ -43,8 +43,11 @@ import java.util.function.Predicate;
  */
 @Slf4j
 public class PBHCache<K, V> implements AutoCloseable {
+    private static final int DEFAULT_MAX_FLUSH_FAILURES = 3;
+
     private final String name;
     private final int maxSize;
+    private final int maxFlushFailures;
     private final long expireAfterAccessNanos;
     private final @Nullable Duration flushInterval;
     private final @Nullable Function<@NotNull K, @Nullable V> defaultLoader;
@@ -69,6 +72,7 @@ public class PBHCache<K, V> implements AutoCloseable {
     private PBHCache(Builder<K, V> builder) {
         this.name = builder.name;
         this.maxSize = builder.maxSize;
+        this.maxFlushFailures = Math.max(1, builder.maxFlushFailures);
         this.expireAfterAccessNanos = builder.expireAfterAccess != null && !builder.expireAfterAccess.isZero() && !builder.expireAfterAccess.isNegative()
                 ? builder.expireAfterAccess.toNanos()
                 : 0L;
@@ -821,6 +825,21 @@ public class PBHCache<K, V> implements AutoCloseable {
         return new ScanResult<>(dirtySnapshots, expiredDirtySnapshots);
     }
 
+    private void dropFailedSnapshot(@NotNull FlushSnapshot<K, V> snapshot) {
+        map.computeIfPresent(snapshot.key(), (_, cur) -> {
+            if (cur != snapshot.entry()) {
+                return cur;
+            }
+            synchronized (cur) {
+                if (cur.writeVersion == snapshot.version()) {
+                    cur.retired = true;
+                    return null;
+                }
+                return cur;
+            }
+        });
+    }
+
     private void flushDirtySnapshots(@NotNull List<FlushSnapshot<K, V>> snapshots) {
         if (snapshots.isEmpty()) {
             return;
@@ -830,17 +849,53 @@ public class PBHCache<K, V> implements AutoCloseable {
             for (FlushSnapshot<K, V> snapshot : snapshots) {
                 batch.add(new AbstractMap.SimpleImmutableEntry<>(snapshot.key(), snapshot.value()));
             }
+            Throwable batchError = null;
             try {
                 flusher.accept(batch);
+            } catch (Error err) {
+                throw err;
             } catch (Throwable t) {
-                log.error("Failed to flush {} dirty entries for cache '{}'; retaining dirty state for retry.", snapshots.size(), name, t);
-                if (t instanceof RuntimeException re) {
+                batchError = t;
+            }
+            if (batchError != null) {
+                if (snapshots.size() > 1) {
+                    int succeeded = 0;
+                    List<FlushSnapshot<K, V>> failedSnapshots = new ArrayList<>();
+                    for (FlushSnapshot<K, V> snapshot : snapshots) {
+                        try {
+                            flusher.accept(List.of(new AbstractMap.SimpleImmutableEntry<>(snapshot.key(), snapshot.value())));
+                            succeeded++;
+                            flushedEntryCount.increment();
+                            snapshot.entry().markFlushed(snapshot.version(), softCleanValues);
+                        } catch (Error err) {
+                            throw err;
+                        } catch (Throwable itemError) {
+                            failedSnapshots.add(snapshot);
+                        }
+                    }
+                    if (succeeded > 0) {
+                        flushCount.increment();
+                        for (FlushSnapshot<K, V> failed : failedSnapshots) {
+                            log.warn("Dropping failing cache entry for key '{}' in cache '{}' after isolated flush failure while {} healthy entries succeeded.",
+                                    failed.key(), name, succeeded);
+                            dropFailedSnapshot(failed);
+                        }
+                        return;
+                    }
+                }
+                for (FlushSnapshot<K, V> snapshot : snapshots) {
+                    int failures = snapshot.entry().incrementFlushFailures();
+                    if (failures >= maxFlushFailures) {
+                        log.warn("Dropping cache entry for key '{}' in cache '{}' after {} consecutive flush failures.",
+                                snapshot.key(), name, failures);
+                        dropFailedSnapshot(snapshot);
+                    }
+                }
+                log.error("Failed to flush {} dirty entries for cache '{}'; retaining dirty state for retry.", snapshots.size(), name, batchError);
+                if (batchError instanceof RuntimeException re) {
                     throw re;
                 }
-                if (t instanceof Error err) {
-                    throw err;
-                }
-                throw new RuntimeException("Failed to flush cache '" + name + "'", t);
+                throw new RuntimeException("Failed to flush cache '" + name + "'", batchError);
             }
         }
         flushCount.increment();
@@ -889,6 +944,7 @@ public class PBHCache<K, V> implements AutoCloseable {
         private volatile long lastAccessNanos;
         private long writeVersion;
         private long flushedVersion;
+        private int consecutiveFlushFailures;
         private boolean retired;
 
         @Nullable V getValue(long nowNanos) {
@@ -929,12 +985,17 @@ public class PBHCache<K, V> implements AutoCloseable {
             return false;
         }
 
+        synchronized int incrementFlushFailures() {
+            return ++consecutiveFlushFailures;
+        }
+
         synchronized boolean setDirtyValueIfActive(@NotNull V value, long nowNanos) {
             if (retired) {
                 return false;
             }
             this.ref = value;
             this.writeVersion++;
+            this.consecutiveFlushFailures = 0;
             this.lastAccessNanos = nowNanos;
             return true;
         }
@@ -959,6 +1020,7 @@ public class PBHCache<K, V> implements AutoCloseable {
             if (value != null) {
                 this.ref = value;
                 this.writeVersion++;
+                this.consecutiveFlushFailures = 0;
                 this.lastAccessNanos = nowNanos;
             }
             return true;
@@ -977,6 +1039,7 @@ public class PBHCache<K, V> implements AutoCloseable {
 
         synchronized boolean markFlushed(long snapshotVersion, boolean softClean) {
             this.flushedVersion = Math.max(this.flushedVersion, snapshotVersion);
+            this.consecutiveFlushFailures = 0;
             if (writeVersion == flushedVersion) {
                 V value = peekValue();
                 if (value instanceof CanDirty cd) {
@@ -994,6 +1057,7 @@ public class PBHCache<K, V> implements AutoCloseable {
     public static final class Builder<K, V> {
         private String name = "pbh-cache";
         private int maxSize = 1000;
+        private int maxFlushFailures = DEFAULT_MAX_FLUSH_FAILURES;
         private @Nullable Duration expireAfterAccess = null;
         private @Nullable Duration flushInterval = Duration.ofSeconds(30);
         private @Nullable Function<@NotNull K, @Nullable V> loader = null;
@@ -1009,6 +1073,11 @@ public class PBHCache<K, V> implements AutoCloseable {
 
         public @NotNull Builder<K, V> maxSize(int maxSize) {
             this.maxSize = maxSize;
+            return this;
+        }
+
+        public @NotNull Builder<K, V> maxFlushFailures(int maxFlushFailures) {
+            this.maxFlushFailures = maxFlushFailures;
             return this;
         }
 

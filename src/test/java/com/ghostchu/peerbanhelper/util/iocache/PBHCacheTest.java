@@ -675,6 +675,51 @@ class PBHCacheTest {
         }
     }
 
+    @Test
+    @Timeout(5)
+    void poisonRecordDroppedWithoutBlockingHealthyEntriesOrMaxSize() throws Exception {
+        ConcurrentHashMap<String, Integer> db = new ConcurrentHashMap<>();
+        ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+        try (PBHCache<String, MutableValue> cache = PBHCache.<String, MutableValue>builder()
+                .name("test-poison")
+                .maxSize(1)
+                .flushInterval(Duration.ofMillis(50))
+                .scheduler(scheduler)
+                .memoryGuard(false)
+                .flusher(entries -> {
+                    for (Map.Entry<String, MutableValue> e : entries) {
+                        if ("poison".equals(e.getKey())) {
+                            throw new IllegalArgumentException("Simulated permanent failure for poison record");
+                        }
+                    }
+                    for (Map.Entry<String, MutableValue> e : entries) {
+                        db.put(e.getKey(), e.getValue().value);
+                    }
+                })
+                .build()) {
+
+            cache.put("poison", new MutableValue(0));
+            Thread.sleep(5);
+            cache.put("healthy1", new MutableValue(1));
+            Thread.sleep(5);
+            cache.put("healthy2", new MutableValue(2));
+
+            long deadline = System.currentTimeMillis() + 3000;
+            while ((!db.containsKey("healthy1") || !db.containsKey("healthy2") || cache.size() > 1)
+                    && System.currentTimeMillis() < deadline) {
+                Thread.sleep(25);
+            }
+
+            assertEquals(1, db.get("healthy1"), "Healthy record 1 must be persisted despite poison record");
+            assertEquals(2, db.get("healthy2"), "Healthy record 2 must be persisted despite poison record");
+            assertFalse(db.containsKey("poison"), "Poison record must not be persisted");
+            assertNull(cache.getIfPresent("poison"), "Poison record must be dropped from cache");
+            assertTrue(cache.size() <= 1, "Cache size must recover under maxSize=1, got " + cache.size());
+        } finally {
+            scheduler.shutdownNow();
+        }
+    }
+
     private static final class MutableValue {
         volatile int value;
 
