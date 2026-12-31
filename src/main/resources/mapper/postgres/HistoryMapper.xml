@@ -53,7 +53,7 @@
         SELECT
         <choose>
             <when test="substringLength != null">
-                SUBSTRING(${field}, 1, #{substringLength}) AS field_value
+                SUBSTRING(CAST(${field} AS TEXT), 1, #{substringLength}) AS field_value
             </when>
             <otherwise>
                 ${field} AS field_value
@@ -68,13 +68,13 @@
                 AND h.downloader = #{downloader}
             </if>
             AND ${field} IS NOT NULL
-            AND ${field} != ''
+            AND CAST(${field} AS TEXT) != ''
         </where>
         ),
         total_sum AS (
         SELECT SUM(field_sum) AS total
         FROM filtered_data
-        WHERE field_sum IS NOT NULL AND field_value IS NOT NULL AND field_value != ''
+        WHERE field_sum IS NOT NULL AND field_value IS NOT NULL AND CAST(field_value AS TEXT) != ''
         )
         SELECT
         fd.field_value AS data,
@@ -86,11 +86,11 @@
         END AS percent
         FROM filtered_data fd
         CROSS JOIN total_sum ts
-        WHERE fd.field_sum IS NOT NULL AND fd.field_value IS NOT NULL AND fd.field_value != ''
+        WHERE fd.field_sum IS NOT NULL AND fd.field_value IS NOT NULL AND CAST(fd.field_value AS TEXT) != ''
         GROUP BY fd.field_value, ts.total
         HAVING
         (CAST(SUM(fd.field_sum) AS DECIMAL(20, 10)) / NULLIF(ts.total, 0)) > #{percentFilter}
-        ORDER BY count DESC;
+        ORDER BY count DESC
     </select>
 
     <!-- Compute the total over grouped counts so each qualifying history row is read once. -->
