@@ -10,10 +10,13 @@ import org.jetbrains.annotations.Nullable;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
@@ -23,6 +26,8 @@ public class PBHCache<K, V> implements RemovalListener<K, V>, AutoCloseable, Cac
     private final @Nullable Consumer<Stream<Pair<@NotNull K, @NotNull V>>> removeCallback;
     private final AtomicBoolean receiveNotification = new AtomicBoolean(true);
     private final Queue<Pair<@NotNull K, @NotNull V>> pendingRemovals = new ConcurrentLinkedQueue<>();
+    private final ReentrantLock flushLock = new ReentrantLock();
+    private final ThreadLocal<Boolean> suppressRemoval = ThreadLocal.withInitial(() -> false);
     private final ScheduledFuture<?> cleanupTask;
     private final ScheduledFuture<?> callbackTask;
 
@@ -58,6 +63,8 @@ public class PBHCache<K, V> implements RemovalListener<K, V>, AutoCloseable, Cac
     @Override
     public void onRemoval(@SuppressWarnings("NullableProblems") @NotNull RemovalNotification<K, V> notification) {
         if (!receiveNotification.get()) return;
+        if (Boolean.TRUE.equals(suppressRemoval.get())) return;
+        if (notification.getCause() == RemovalCause.REPLACED) return;
         var key = notification.getKey();
         var value = notification.getValue();
         if (key == null) return;
@@ -66,40 +73,127 @@ public class PBHCache<K, V> implements RemovalListener<K, V>, AutoCloseable, Cac
         pendingRemovals.add(Pair.of(key, value));
     }
 
-    private void flushPendingRemovals() {
-        if (removeCallback == null) return;
-        var batched = new ArrayList<Pair<@NotNull K, @NotNull V>>();
+    private void drainPendingInto(Map<@NotNull K, @NotNull V> target) {
         Pair<@NotNull K, @NotNull V> pair;
         while ((pair = pendingRemovals.poll()) != null) {
-            batched.add(pair);
+            target.put(pair.getLeft(), pair.getRight());
         }
-        if (batched.isEmpty()) return;
+    }
+
+    public void withFlushLock(@NotNull Runnable action) {
+        flushLock.lock();
         try {
-            removeCallback.accept(batched.stream());
-        } catch (Exception e) {
-            log.error("Failed to process batched cache removal callback", e);
+            action.run();
+        } finally {
+            flushLock.unlock();
+        }
+    }
+
+    public void flushPendingRemovals() {
+        if (removeCallback == null) return;
+        flushLock.lock();
+        try {
+            var deduped = new LinkedHashMap<@NotNull K, @NotNull V>();
+            drainPendingInto(deduped);
+            if (deduped.isEmpty()) return;
+            try {
+                removeCallback.accept(deduped.entrySet().stream()
+                        .map(entry -> Pair.of(entry.getKey(), entry.getValue())));
+            } catch (Exception e) {
+                log.error("Failed to process batched cache removal callback", e);
+            }
+        } finally {
+            flushLock.unlock();
+        }
+    }
+
+    public void flushAll() {
+        if (removeCallback == null) return;
+        flushLock.lock();
+        try {
+            var deduped = new LinkedHashMap<@NotNull K, @NotNull V>();
+            drainPendingInto(deduped);
+            for (Map.Entry<@NotNull K, @NotNull V> entry : delegate.asMap().entrySet()) {
+                var key = entry.getKey();
+                var value = entry.getValue();
+                if (key != null && value != null) {
+                    deduped.put(key, value);
+                }
+            }
+            if (deduped.isEmpty()) return;
+            removeCallback.accept(deduped.entrySet().stream()
+                    .map(entry -> Pair.of(entry.getKey(), entry.getValue())));
+        } finally {
+            flushLock.unlock();
+        }
+    }
+
+    public void flushAndInvalidateAll() {
+        if (removeCallback == null) return;
+        flushLock.lock();
+        try {
+            var deduped = new LinkedHashMap<@NotNull K, @NotNull V>();
+            drainPendingInto(deduped);
+            List<Map.Entry<@NotNull K, @NotNull V>> liveSnapshot = new ArrayList<>();
+            for (Map.Entry<@NotNull K, @NotNull V> entry : delegate.asMap().entrySet()) {
+                var key = entry.getKey();
+                var value = entry.getValue();
+                if (key != null && value != null) {
+                    liveSnapshot.add(Map.entry(key, value));
+                    deduped.put(key, value);
+                }
+            }
+            if (!deduped.isEmpty()) {
+                removeCallback.accept(deduped.entrySet().stream()
+                        .map(entry -> Pair.of(entry.getKey(), entry.getValue())));
+            }
+            if (!liveSnapshot.isEmpty()) {
+                var map = delegate.asMap();
+                suppressRemoval.set(true);
+                try {
+                    for (Map.Entry<@NotNull K, @NotNull V> entry : liveSnapshot) {
+                        map.remove(entry.getKey(), entry.getValue());
+                    }
+                } finally {
+                    suppressRemoval.remove();
+                }
+            }
+        } finally {
+            flushLock.unlock();
         }
     }
 
     @Override
     public void close() throws Exception {
-        receiveNotification.set(false);
-        if (cleanupTask != null) {
-            if (!cleanupTask.isCancelled()) {
-                cleanupTask.cancel(false);
+        flushLock.lock();
+        try {
+            receiveNotification.set(false);
+            if (cleanupTask != null) {
+                if (!cleanupTask.isCancelled()) {
+                    cleanupTask.cancel(false);
+                }
             }
-        }
-        if (callbackTask != null) {
-            if (!callbackTask.isCancelled()) {
-                callbackTask.cancel(false);
+            if (callbackTask != null) {
+                if (!callbackTask.isCancelled()) {
+                    callbackTask.cancel(false);
+                }
             }
+            if (removeCallback == null) return;
+            var deduped = new LinkedHashMap<@NotNull K, @NotNull V>();
+            drainPendingInto(deduped);
+            for (Map.Entry<@NotNull K, @NotNull V> entry : delegate.asMap().entrySet()) {
+                var key = entry.getKey();
+                var value = entry.getValue();
+                if (key != null && value != null) {
+                    deduped.put(key, value);
+                }
+            }
+            if (deduped.isEmpty()) return;
+            removeCallback.accept(deduped.entrySet().stream()
+                    .map(entry -> Pair.of(entry.getKey(), entry.getValue())));
+        } finally {
+            flushLock.unlock();
         }
-        flushPendingRemovals();
-        if (removeCallback == null) return;
-        //noinspection ConstantValue
-        removeCallback.accept(delegate.asMap().entrySet().stream()
-                .filter(entry -> entry.getKey() != null && entry.getValue() != null)
-                .map(entry -> Pair.of(entry.getKey(), entry.getValue())));
     }
 
     @Override
