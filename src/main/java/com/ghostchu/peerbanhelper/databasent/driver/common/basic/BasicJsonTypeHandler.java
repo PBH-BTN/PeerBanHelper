@@ -22,8 +22,18 @@ public class BasicJsonTypeHandler extends JacksonTypeHandler {
 
     @Override
     public Object parse(String json) {
+        if (json == null || json.isBlank()) {
+            return null;
+        }
         try {
-            return JsonUtil.standard().fromJson(json, type);
+            String candidate = json;
+            if (type != String.class) {
+                String trimmed = json.trim();
+                if (trimmed.length() >= 2 && trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
+                    candidate = JsonUtil.standard().fromJson(trimmed, String.class);
+                }
+            }
+            return JsonUtil.standard().fromJson(candidate, type);
         } catch (JsonSyntaxException e) {
             log.error("deserialize json: {} to {} error ", json, type, e);
             throw new RuntimeException(e);
