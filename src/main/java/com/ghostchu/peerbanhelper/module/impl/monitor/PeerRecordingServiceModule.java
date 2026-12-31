@@ -61,23 +61,17 @@ public class PeerRecordingServiceModule extends AbstractFeatureModule implements
     private BackgroundTaskManager backgroundTaskManager;
 
     public void flush() {
-        transactionTemplate.execute(_ -> {
-            for (Map.Entry<CacheKey, PeerRecordServiceImpl.PeerRecordCachingEntire> entry : diskWriteCache.asMap().entrySet()) {
-                backFlushDatabase0(entry.getKey(), entry.getValue());
-            }
-            return null;
-        });
-    }
-
-    private void backFlushDatabase0(CacheKey cacheKey, PeerRecordServiceImpl.PeerRecordCachingEntire value) {
-        peerRecordDao.flushToDatabase(value);
+        diskWriteCache.flushAll();
     }
 
     private void batchFlushDatabase(Stream<Pair<CacheKey, PeerRecordServiceImpl.PeerRecordCachingEntire>> stream) {
-        transactionTemplate.execute(_ -> {
-            stream.forEach(pair -> backFlushDatabase0(pair.getLeft(), pair.getRight()));
-            return null;
-        });
+        List<PeerRecordServiceImpl.PeerRecordCachingEntire> entries = stream
+                .map(Pair::getRight)
+                .toList();
+        if (entries.isEmpty()) {
+            return;
+        }
+        peerRecordDao.batchFlushToDatabase(entries);
     }
 
 

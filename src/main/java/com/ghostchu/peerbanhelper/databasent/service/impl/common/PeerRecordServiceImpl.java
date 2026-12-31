@@ -29,7 +29,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.net.InetAddress;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -56,8 +58,12 @@ public class PeerRecordServiceImpl extends AbstractCommonService<PeerRecordMappe
                 .eq(downloader != null, PeerRecordEntity::getDownloader, downloader));
     }
 
-    @Override
-    public void flushToDatabase(PeerRecordCachingEntire t) {
+    private static final Comparator<PeerRecordEntity> UPSERT_KEY_COMPARATOR = Comparator
+            .<PeerRecordEntity, String>comparing(e -> e.getAddress() == null ? null : e.getAddress().getHostAddress(), Comparator.nullsFirst(Comparator.naturalOrder()))
+            .thenComparing(PeerRecordEntity::getTorrentId, Comparator.nullsFirst(Comparator.naturalOrder()))
+            .thenComparing(PeerRecordEntity::getDownloader, Comparator.nullsFirst(Comparator.naturalOrder()));
+
+    private PeerRecordEntity toPeerRecordEntity(PeerRecordCachingEntire t) {
         var torrent = t.torrent;
         var peer = t.peer;
         var downloader = t.downloader;
@@ -72,7 +78,7 @@ public class PeerRecordServiceImpl extends AbstractCommonService<PeerRecordMappe
         InetAddress inet = peer.getAddress().getAddress().toInetAddress();
         var lazyLoader = ipdbManager.queryIPDB(inet).geoData();
         var peerGeoIp = lazyLoader.get();
-        baseMapper.upsert(new PeerRecordEntity(
+        return new PeerRecordEntity(
                 null,
                 inet,
                 peer.toPeerAddress().getPort(),
@@ -91,8 +97,36 @@ public class PeerRecordServiceImpl extends AbstractCommonService<PeerRecordMappe
                 timestamp,
                 peerGeoIp,
                 peer.getExtensions()
-        ));
+        );
+    }
+
+    @Override
+    public void flushToDatabase(PeerRecordCachingEntire t) {
+        if (!t.isDirty()) {
+            return;
+        }
+        PeerRecordEntity entity = toPeerRecordEntity(t);
+        baseMapper.upsert(entity);
         t.setDirty(false);
+    }
+
+    @Override
+    public void batchFlushToDatabase(@NotNull List<PeerRecordCachingEntire> entries) {
+        List<PeerRecordCachingEntire> dirtyEntries = entries.stream()
+                .filter(PeerRecordCachingEntire::isDirty)
+                .toList();
+        if (dirtyEntries.isEmpty()) {
+            return;
+        }
+        record PreparedEntry(PeerRecordCachingEntire source, PeerRecordEntity entity) {
+        }
+        List<PreparedEntry> prepared = new ArrayList<>(dirtyEntries.size());
+        for (PeerRecordCachingEntire entry : dirtyEntries) {
+            prepared.add(new PreparedEntry(entry, toPeerRecordEntity(entry)));
+        }
+        prepared.sort(Comparator.comparing(PreparedEntry::entity, UPSERT_KEY_COMPARATOR));
+        transactionTemplate.executeWithoutResult(_ -> prepared.forEach(p -> baseMapper.upsert(p.entity())));
+        prepared.forEach(p -> p.source().setDirty(false));
     }
 
     @Override
