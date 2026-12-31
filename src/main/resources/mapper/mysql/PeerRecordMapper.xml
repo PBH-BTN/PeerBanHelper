@@ -51,7 +51,7 @@
     </resultMap>
 
     <select id="queryClientAnalyse" resultMap="queryClientAnalyse">
-        SELECT peer_id AS peerId, client_name AS clientName, SUM(uploaded) AS uploaded, SUM(downloaded) AS downloaded, COUNT(*) AS ct
+        SELECT peer_id, client_name, SUM(uploaded) AS uploaded, SUM(downloaded) AS downloaded, COUNT(*) AS ct
         FROM peer_records
         WHERE first_time_seen >= #{startAt} AND last_time_seen &lt;= #{endAt} AND uploaded > 0 AND downloaded > 0
         <if test="downloader != null">
