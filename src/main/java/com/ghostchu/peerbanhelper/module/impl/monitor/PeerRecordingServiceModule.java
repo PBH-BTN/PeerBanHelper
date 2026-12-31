@@ -73,10 +73,15 @@ public class PeerRecordingServiceModule extends AbstractFeatureModule implements
                 .filter(PeerRecordServiceImpl.PeerRecordCachingEntire::isDirty)
                 .toList();
         if (dirty.isEmpty()) return;
-        transactionTemplate.execute(_ -> {
-            dirty.forEach(this::backFlushDatabase0);
-            return null;
-        });
+        try {
+            transactionTemplate.execute(_ -> {
+                dirty.forEach(this::backFlushDatabase0);
+                return null;
+            });
+        } catch (Throwable t) {
+            dirty.forEach(entry -> entry.setDirty(true));
+            throw t;
+        }
     }
 
 

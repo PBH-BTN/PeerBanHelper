@@ -90,7 +90,6 @@ public class PeerConnectionMetricsServiceImpl extends AbstractCommonService<Peer
             if (entityInDb != null) {
                 if (overwrite) {
                     peerConnectionMetricsEntity.setId(entityInDb.getId());
-                    entityInDb = peerConnectionMetricsEntity;
                 } else {
                     entityInDb.merge(peerConnectionMetricsEntity);
                 }
