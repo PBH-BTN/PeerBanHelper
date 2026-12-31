@@ -136,16 +136,24 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
                 .filter(TrackedSwarmEntity::isDirty)
                 .toList();
         if (list.isEmpty()) return;
-        transactionTemplate.execute(_ -> {
-            list.forEach(baseMapper::upsert);
-            return null;
-        });
         list.forEach(entity -> entity.setDirty(false));
+        try {
+            transactionTemplate.execute(_ -> {
+                list.forEach(baseMapper::upsert);
+                return null;
+            });
+        } catch (Throwable t) {
+            list.forEach(entity -> entity.setDirty(true));
+            throw t;
+        }
     }
 
     @Override
     public void resetTable() {
-        cache.withFlushLock(baseMapper::resetTable);
+        cache.withFlushLock(() -> {
+            baseMapper.resetTable();
+            cache.invalidateAll();
+        });
     }
 
     record CacheKey(String ip, int port, String infoHash, String downloader) {

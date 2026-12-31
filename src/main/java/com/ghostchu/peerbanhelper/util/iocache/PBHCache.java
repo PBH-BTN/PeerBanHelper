@@ -135,6 +135,9 @@ public class PBHCache<K, V> implements RemovalListener<K, V>, AutoCloseable, Cac
 
     @Override
     public V get(K key, Callable<? extends V> loader) throws ExecutionException {
+        if (removeCallback != null && !pendingRemovals.isEmpty() && delegate.getIfPresent(key) == null) {
+            flushPendingRemovals();
+        }
         return delegate.get(key, loader);
     }
 
