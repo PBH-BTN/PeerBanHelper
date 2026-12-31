@@ -51,8 +51,6 @@ public class PCBRangeServiceImpl extends AbstractCanDirtyCommonService<PCBRangeM
 
     @Override
     public int upsert(@NotNull PCBRangeEntity pcbRangeEntity) {
-        int changes = baseMapper.upsert(pcbRangeEntity);
-        pcbRangeEntity.setDirty(false);
-        return changes;
+        return baseMapper.upsert(pcbRangeEntity);
     }
 }

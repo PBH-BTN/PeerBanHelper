@@ -191,11 +191,8 @@ public class PBHCache<K, V> implements AutoCloseable {
         lifecycleLock.readLock().lock();
         try {
             ensureOpen();
-            CacheEntry<V> entry = getOrLoadEntry(key, loader, true);
-            if (entry == null) {
-                return null;
-            }
-            return entry.getValue(System.nanoTime());
+            ResolvedEntry<V> resolved = getOrLoadEntry(key, loader, true);
+            return resolved != null ? resolved.value() : null;
         } finally {
             lifecycleLock.readLock().unlock();
         }
@@ -265,10 +262,11 @@ public class PBHCache<K, V> implements AutoCloseable {
         try {
             ensureOpen();
             for (int attempt = 0; attempt < 8; attempt++) {
-                CacheEntry<V> entry = getOrLoadEntry(key, loader, attempt == 0);
-                if (entry == null) {
+                ResolvedEntry<V> resolved = getOrLoadEntry(key, loader, attempt == 0);
+                if (resolved == null) {
                     return null;
                 }
+                CacheEntry<V> entry = resolved.entry();
                 boolean retry = false;
                 synchronized (entry) {
                     if (entry.isRetired()) {
@@ -620,18 +618,20 @@ public class PBHCache<K, V> implements AutoCloseable {
         }
     }
 
-    private @Nullable CacheEntry<V> getOrLoadEntry(@NotNull K key, @Nullable Function<@NotNull K, @Nullable V> loader, boolean countStats) {
+    private @Nullable ResolvedEntry<V> getOrLoadEntry(@NotNull K key, @Nullable Function<@NotNull K, @Nullable V> loader, boolean countStats) {
         long now = System.nanoTime();
         CacheEntry<V> existing = map.get(key);
         if (existing != null) {
             if (isExpired(existing, now) && removeIfClean(key, existing)) {
                 existing = null;
-            } else if (existing.getValue(now) != null) {
-                if (countStats) {
-                    hitCount.increment();
-                }
-                return existing;
             } else {
+                V existingValue = existing.getValue(now);
+                if (existingValue != null) {
+                    if (countStats) {
+                        hitCount.increment();
+                    }
+                    return new ResolvedEntry<>(existing, existingValue);
+                }
                 removeIfClean(key, existing);
             }
         }
@@ -642,6 +642,8 @@ public class PBHCache<K, V> implements AutoCloseable {
             return null;
         }
         boolean[] wasHit = {false};
+        @SuppressWarnings("unchecked")
+        V[] resolvedValue = (V[]) new Object[1];
         CacheEntry<V> result = map.compute(key, (k, cur) -> {
             long computeNow = System.nanoTime();
             if (cur != null) {
@@ -649,10 +651,13 @@ public class PBHCache<K, V> implements AutoCloseable {
                     if (!cur.isRetired()) {
                         if (isExpired(cur, computeNow) && !cur.isDirty()) {
                             cur.retired = true;
-                        } else if (cur.getValue(computeNow) != null) {
-                            wasHit[0] = true;
-                            return cur;
                         } else {
+                            V curValue = cur.getValue(computeNow);
+                            if (curValue != null) {
+                                wasHit[0] = true;
+                                resolvedValue[0] = curValue;
+                                return cur;
+                            }
                             cur.retired = true;
                         }
                     }
@@ -662,6 +667,7 @@ public class PBHCache<K, V> implements AutoCloseable {
             if (loaded == null) {
                 return null;
             }
+            resolvedValue[0] = loaded;
             CacheEntry<V> entry = new CacheEntry<>();
             entry.setCleanValue(loaded, computeNow, softCleanValues);
             return entry;
@@ -673,10 +679,11 @@ public class PBHCache<K, V> implements AutoCloseable {
                 missCount.increment();
             }
         }
-        if (result != null) {
-            triggerEvictionIfNeeded();
+        if (result == null || resolvedValue[0] == null) {
+            return null;
         }
-        return result;
+        triggerEvictionIfNeeded();
+        return new ResolvedEntry<>(result, resolvedValue[0]);
     }
 
     private void triggerEvictionIfNeeded() {
@@ -852,6 +859,9 @@ public class PBHCache<K, V> implements AutoCloseable {
             long flushedEntries,
             long memoryPressureEvictions
     ) {
+    }
+
+    private record ResolvedEntry<V>(@NotNull CacheEntry<V> entry, @NotNull V value) {
     }
 
     private record FlushSnapshot<K, V>(@NotNull K key, @NotNull CacheEntry<V> entry, @NotNull V value, long version) {

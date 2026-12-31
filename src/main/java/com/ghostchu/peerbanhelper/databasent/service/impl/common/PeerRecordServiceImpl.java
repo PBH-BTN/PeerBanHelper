@@ -13,6 +13,7 @@ import com.ghostchu.peerbanhelper.databasent.service.PeerRecordService;
 import com.ghostchu.peerbanhelper.databasent.service.TorrentService;
 import com.ghostchu.peerbanhelper.databasent.table.PeerRecordEntity;
 import com.ghostchu.peerbanhelper.databasent.table.TorrentEntity;
+import com.ghostchu.peerbanhelper.util.helpstatus.CanDirty;
 import com.ghostchu.peerbanhelper.util.ipdb.IPDBManager;
 import com.ghostchu.peerbanhelper.util.query.Orderable;
 import com.ghostchu.peerbanhelper.util.query.Pageable;
@@ -93,7 +94,6 @@ public class PeerRecordServiceImpl extends AbstractCommonService<PeerRecordMappe
                 peerGeoIp,
                 peer.getExtensions()
         ));
-        t.setDirty(false);
     }
 
     @Override
@@ -207,7 +207,7 @@ public class PeerRecordServiceImpl extends AbstractCommonService<PeerRecordMappe
     @Data
     @AllArgsConstructor
     @NoArgsConstructor
-    public static class PeerRecordCachingEntire {
+    public static class PeerRecordCachingEntire implements CanDirty {
         private OffsetDateTime timestamp;
         private String downloader;
         private TorrentWrapper torrent;

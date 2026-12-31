@@ -49,8 +49,6 @@ public class PCBAddressServiceImpl extends AbstractCanDirtyCommonService<PCBAddr
 
     @Override
     public int upsert(@NotNull PCBAddressEntity pcbAddressEntity) {
-        int changes = baseMapper.upsert(pcbAddressEntity);
-        pcbAddressEntity.setDirty(false);
-        return changes;
+        return baseMapper.upsert(pcbAddressEntity);
     }
 }
