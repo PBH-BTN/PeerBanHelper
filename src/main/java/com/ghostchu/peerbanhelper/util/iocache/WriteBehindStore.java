@@ -5,6 +5,7 @@ import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.google.common.cache.RemovalCause;
 import com.google.common.cache.RemovalNotification;
+import com.google.common.collect.MapMaker;
 import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -18,6 +19,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -28,6 +30,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
@@ -38,8 +41,10 @@ public final class WriteBehindStore<K, V> implements AutoCloseable {
     private static final int CLOSE_RETRY_PASSES = 2;
 
     private final String name;
-    private final Cache<@NotNull K, @NotNull EntryHolder<V>> cache;
+    private final Cache<@NotNull K, @NotNull V> cache;
+    private final ConcurrentMap<V, Long> valueVersions = new MapMaker().weakKeys().makeMap();
     private final ConcurrentHashMap<@NotNull K, PendingEntry<V>> dirtyMap = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<@NotNull K, PendingEntry<V>> inFlightMap = new ConcurrentHashMap<>();
     private final AtomicLong seqGen = new AtomicLong(0);
     private final UnaryOperator<V> snapshotter;
     private final @Nullable Comparator<V> comparator;
@@ -51,6 +56,7 @@ public final class WriteBehindStore<K, V> implements AutoCloseable {
     private final int batchThreshold;
     private final int maxRetries;
     private final long initialBackoffMillis;
+    private final LongSupplier clockMillis;
 
     private final ExecutorService writerExecutor;
     private volatile Thread writerThread;
@@ -74,6 +80,7 @@ public final class WriteBehindStore<K, V> implements AutoCloseable {
         this.batchThreshold = builder.batchThreshold;
         this.maxRetries = builder.maxRetries;
         this.initialBackoffMillis = builder.initialBackoffMillis;
+        this.clockMillis = builder.clockMillis;
 
         var cacheBuilder = CacheBuilder.newBuilder();
         if (builder.maxCapacity != null) {
@@ -115,7 +122,45 @@ public final class WriteBehindStore<K, V> implements AutoCloseable {
         return closed.get();
     }
 
-    private void handleRemoval(@SuppressWarnings("NullableProblems") @NotNull RemovalNotification<K, EntryHolder<V>> notification) {
+    private long getValueVersionLocked(@NotNull V value) {
+        Long version = valueVersions.get(value);
+        return version != null ? version : 0L;
+    }
+
+    private void setValueVersionLocked(@NotNull V value, long version) {
+        valueVersions.put(value, version);
+    }
+
+    private @Nullable PendingEntry<V> latestRetained(@NotNull K key) {
+        PendingEntry<V> dirty = dirtyMap.get(key);
+        PendingEntry<V> inFlight = inFlightMap.get(key);
+        if (dirty == null) {
+            return inFlight;
+        }
+        if (inFlight == null) {
+            return dirty;
+        }
+        return dirty.version() >= inFlight.version() ? dirty : inFlight;
+    }
+
+    private Callable<V> wrapLoader(@NotNull K key, @NotNull Callable<? extends V> loader) {
+        return () -> {
+            PendingEntry<V> retained = latestRetained(key);
+            if (retained != null) {
+                V copy = snapshotter.apply(retained.snapshot());
+                synchronized (copy) {
+                    setValueVersionLocked(copy, retained.version());
+                    if (clearDirty != null) {
+                        clearDirty.accept(copy);
+                    }
+                }
+                return copy;
+            }
+            return loader.call();
+        };
+    }
+
+    private void handleRemoval(@SuppressWarnings("NullableProblems") @NotNull RemovalNotification<K, V> notification) {
         if (closed.get()) {
             return;
         }
@@ -127,21 +172,21 @@ public final class WriteBehindStore<K, V> implements AutoCloseable {
         if (notification.getCause() == RemovalCause.REPLACED) {
             return;
         }
-        EntryHolder<V> holder = notification.getValue();
-        if (key == null || holder == null) {
+        V value = notification.getValue();
+        if (key == null || value == null) {
             return;
         }
         boolean triggerFlush = false;
-        synchronized (holder.value) {
-            if (dirtyPredicate != null && !dirtyPredicate.test(holder.value)) {
+        synchronized (value) {
+            if (dirtyPredicate != null && !dirtyPredicate.test(value)) {
                 return;
             }
-            V snapshot = snapshotter.apply(holder.value);
+            V snapshot = snapshotter.apply(value);
             if (clearDirty != null) {
-                clearDirty.accept(holder.value);
+                clearDirty.accept(value);
             }
             long version = seqGen.incrementAndGet();
-            holder.version = version;
+            setValueVersionLocked(value, version);
             triggerFlush = enqueueSnapshotLocked(key, snapshot, version);
         }
         if (triggerFlush) {
@@ -150,20 +195,20 @@ public final class WriteBehindStore<K, V> implements AutoCloseable {
     }
 
     public @NotNull V getOrLoad(@NotNull K key, @NotNull Callable<? extends V> loader) throws ExecutionException {
-        return cache.get(key, () -> new EntryHolder<>(loader.call(), 0L)).value;
+        return cache.get(key, wrapLoader(key, loader));
     }
 
     public @Nullable V findCachedValue(@NotNull Predicate<K> keyPredicate, @NotNull Predicate<V> valuePredicate) {
         for (var entry : cache.asMap().entrySet()) {
             K key = entry.getKey();
-            EntryHolder<V> holder = entry.getValue();
-            if (key == null || holder == null) {
+            V value = entry.getValue();
+            if (key == null || value == null) {
                 continue;
             }
             if (keyPredicate.test(key)) {
-                synchronized (holder.value) {
-                    if (valuePredicate.test(holder.value)) {
-                        return holder.value;
+                synchronized (value) {
+                    if (valuePredicate.test(value)) {
+                        return value;
                     }
                 }
             }
@@ -172,27 +217,26 @@ public final class WriteBehindStore<K, V> implements AutoCloseable {
     }
 
     public @NotNull V update(@NotNull K key, @NotNull Callable<? extends V> loader, @NotNull Consumer<V> mutator) throws ExecutionException {
-        EntryHolder<V> holder = cache.get(key, () -> new EntryHolder<>(loader.call(), 0L));
+        V value = cache.get(key, wrapLoader(key, loader));
         boolean triggerFlush;
-        synchronized (holder.value) {
-            mutator.accept(holder.value);
-            V snapshot = snapshotter.apply(holder.value);
+        synchronized (value) {
+            mutator.accept(value);
+            V snapshot = snapshotter.apply(value);
             if (clearDirty != null) {
-                clearDirty.accept(holder.value);
+                clearDirty.accept(value);
             }
             long version = seqGen.incrementAndGet();
-            holder.version = version;
+            setValueVersionLocked(value, version);
             triggerFlush = enqueueSnapshotLocked(key, snapshot, version);
         }
         if (triggerFlush) {
             schedulePeriodicFlush();
         }
-        return holder.value;
+        return value;
     }
 
     public void put(@NotNull K key, @NotNull V value) {
-        EntryHolder<V> holder = new EntryHolder<>(value, 0L);
-        cache.put(key, holder);
+        cache.put(key, value);
         boolean triggerFlush;
         synchronized (value) {
             if (dirtyPredicate != null && !dirtyPredicate.test(value)) {
@@ -203,7 +247,7 @@ public final class WriteBehindStore<K, V> implements AutoCloseable {
                 clearDirty.accept(value);
             }
             long version = seqGen.incrementAndGet();
-            holder.version = version;
+            setValueVersionLocked(value, version);
             triggerFlush = enqueueSnapshotLocked(key, snapshot, version);
         }
         if (triggerFlush) {
@@ -268,17 +312,17 @@ public final class WriteBehindStore<K, V> implements AutoCloseable {
         var map = cache.asMap();
         for (var entry : map.entrySet()) {
             K key = entry.getKey();
-            EntryHolder<V> holder = entry.getValue();
-            if (key == null || holder == null || !predicate.test(key)) {
+            V value = entry.getValue();
+            if (key == null || value == null || !predicate.test(key)) {
                 continue;
             }
-            synchronized (holder.value) {
+            synchronized (value) {
                 if (clearDirty != null) {
-                    clearDirty.accept(holder.value);
+                    clearDirty.accept(value);
                 }
                 suppressedRemovalKey.set(key);
                 try {
-                    map.remove(key, holder);
+                    map.remove(key, value);
                 } finally {
                     suppressedRemovalKey.remove();
                 }
@@ -331,7 +375,7 @@ public final class WriteBehindStore<K, V> implements AutoCloseable {
     }
 
     private void flushInternal(boolean force, boolean invalidateFlushed, boolean rethrowOnError) {
-        long now = System.currentTimeMillis();
+        long now = clockMillis.getAsLong();
         Map<K, PendingEntry<V>> drained = new LinkedHashMap<>();
 
         // Phase 1: Snapshot live entries first so Phase 2 also consumes any queued snapshot
@@ -339,27 +383,29 @@ public final class WriteBehindStore<K, V> implements AutoCloseable {
         if (force || scanLiveDirtyOnPeriodicFlush) {
             for (var entry : cache.asMap().entrySet()) {
                 K key = entry.getKey();
-                EntryHolder<V> holder = entry.getValue();
-                if (key == null || holder == null) {
+                V value = entry.getValue();
+                if (key == null || value == null) {
                     continue;
                 }
                 PendingEntry<V> livePending = null;
-                synchronized (holder.value) {
-                    boolean wasDirty = dirtyPredicate != null && dirtyPredicate.test(holder.value);
+                synchronized (value) {
+                    boolean wasDirty = dirtyPredicate != null && dirtyPredicate.test(value);
                     if (force || wasDirty) {
-                        V snapshot = snapshotter.apply(holder.value);
+                        V snapshot = snapshotter.apply(value);
                         if (wasDirty && clearDirty != null) {
-                            clearDirty.accept(holder.value);
+                            clearDirty.accept(value);
                         }
-                        long version = wasDirty ? seqGen.incrementAndGet() : holder.version;
+                        long version = wasDirty ? seqGen.incrementAndGet() : getValueVersionLocked(value);
                         if (wasDirty) {
-                            holder.version = version;
+                            setValueVersionLocked(value, version);
                         }
                         livePending = new PendingEntry<>(snapshot, version, 0, 0L);
                     }
                 }
                 if (livePending != null) {
                     PendingEntry<V> candidate = livePending;
+                    inFlightMap.compute(key, (k, existing) ->
+                            (existing != null && existing.version() >= candidate.version()) ? existing : candidate);
                     drained.merge(key, candidate, (a, b) -> b.version() >= a.version() ? b : a);
                 }
             }
@@ -370,8 +416,14 @@ public final class WriteBehindStore<K, V> implements AutoCloseable {
             K key = entry.getKey();
             PendingEntry<V> pending = entry.getValue();
             if (force || pending.nextAttemptAtMillis() <= now) {
+                // Record in inFlightMap before removing from dirtyMap so cache-miss loaders
+                // never observe a gap between the two maps.
+                inFlightMap.compute(key, (k, existing) ->
+                        (existing != null && existing.version() >= pending.version()) ? existing : pending);
                 if (dirtyMap.remove(key, pending)) {
                     drained.merge(key, pending, (a, b) -> b.version() >= a.version() ? b : a);
+                } else {
+                    inFlightMap.remove(key, pending);
                 }
             }
         }
@@ -383,6 +435,7 @@ public final class WriteBehindStore<K, V> implements AutoCloseable {
             }
             List<V> snapshots = new ArrayList<>(batchEntries.size());
             for (var e : batchEntries) {
+                inFlightMap.put(e.getKey(), e.getValue());
                 snapshots.add(e.getValue().snapshot());
             }
 
@@ -394,6 +447,10 @@ public final class WriteBehindStore<K, V> implements AutoCloseable {
                     throw e;
                 }
                 return;
+            } finally {
+                for (var e : batchEntries) {
+                    inFlightMap.remove(e.getKey(), e.getValue());
+                }
             }
         }
 
@@ -402,15 +459,15 @@ public final class WriteBehindStore<K, V> implements AutoCloseable {
             for (var entry : drained.entrySet()) {
                 K key = entry.getKey();
                 long flushedVersion = entry.getValue().version();
-                EntryHolder<V> currentHolder = map.get(key);
-                if (currentHolder == null) {
+                V currentValue = map.get(key);
+                if (currentValue == null) {
                     continue;
                 }
-                synchronized (currentHolder.value) {
-                    if (currentHolder.version <= flushedVersion) {
+                synchronized (currentValue) {
+                    if (getValueVersionLocked(currentValue) <= flushedVersion) {
                         suppressedRemovalKey.set(key);
                         try {
-                            map.remove(key, currentHolder);
+                            map.remove(key, currentValue);
                         } finally {
                             suppressedRemovalKey.remove();
                         }
@@ -421,7 +478,7 @@ public final class WriteBehindStore<K, V> implements AutoCloseable {
     }
 
     private void handleFlushFailure(List<Map.Entry<K, PendingEntry<V>>> failedEntries, Exception cause, boolean rethrow) {
-        long now = System.currentTimeMillis();
+        long now = clockMillis.getAsLong();
         log.warn("[WriteBehind-{}] Batch write of {} entries failed: {}", name, failedEntries.size(), cause.getMessage(), cause);
         for (var entry : failedEntries) {
             K key = entry.getKey();
@@ -558,16 +615,6 @@ public final class WriteBehindStore<K, V> implements AutoCloseable {
         }
     }
 
-    private static final class EntryHolder<V> {
-        final V value;
-        long version;
-
-        EntryHolder(V value, long version) {
-            this.value = value;
-            this.version = version;
-        }
-    }
-
     private record PendingEntry<V>(V snapshot, long version, int attempts, long nextAttemptAtMillis) {
     }
 
@@ -581,6 +628,7 @@ public final class WriteBehindStore<K, V> implements AutoCloseable {
         private int batchThreshold = 256;
         private int maxRetries = 5;
         private long initialBackoffMillis = 500L;
+        private LongSupplier clockMillis = System::currentTimeMillis;
         private @Nullable UnaryOperator<V> snapshotter;
         private @Nullable Comparator<V> comparator;
         private @Nullable Consumer<List<V>> batchWriter;
@@ -630,6 +678,11 @@ public final class WriteBehindStore<K, V> implements AutoCloseable {
 
         public Builder<K, V> initialBackoffMillis(long initialBackoffMillis) {
             this.initialBackoffMillis = Math.max(1L, initialBackoffMillis);
+            return this;
+        }
+
+        public Builder<K, V> clockMillis(@NotNull LongSupplier clockMillis) {
+            this.clockMillis = Objects.requireNonNull(clockMillis, "clockMillis");
             return this;
         }
 
