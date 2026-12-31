@@ -110,6 +110,7 @@ public final class BtnAbilitySubmitSwarm extends AbstractBtnAbility {
             btnNetwork.getBackgroundTaskManager().addTaskAsync(new FunctionalBackgroundTask(new TranslationComponent(Lang.BTN_ABILITY_SUBMIT_SWARM_SYNC_SERVER), (task, callback) -> {
                 log.info(tlUI(Lang.BTN_SUBMITTING_SWARM));
                 swarmDao.flushAll();
+                OffsetDateTime upperBound = OffsetDateTime.now();
 
                 int size = 0;
                 int requests = 0;
@@ -120,6 +121,7 @@ public final class BtnAbilitySubmitSwarm extends AbstractBtnAbility {
                     long id = pair.getRight();
                     OffsetDateTime cursorTime = OffsetDateTime.ofInstant(lastTimeSeen, ZoneId.systemDefault());
                     var result = swarmDao.page(page, new LambdaQueryWrapper<TrackedSwarmEntity>()
+                            .le(TrackedSwarmEntity::getLastTimeSeen, upperBound)
                             .and(w -> w.gt(TrackedSwarmEntity::getLastTimeSeen, cursorTime)
                                     .or(o -> o.eq(TrackedSwarmEntity::getLastTimeSeen, cursorTime)
                                             .gt(TrackedSwarmEntity::getId, id)))

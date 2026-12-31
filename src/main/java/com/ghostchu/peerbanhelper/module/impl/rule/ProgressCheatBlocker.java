@@ -74,7 +74,6 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
                 .maxCapacity(1024)
                 .expireAfterAccessMillis(180 * 1000L)
                 .softValues(true)
-                .scanLiveDirtyOnPeriodicFlush(true)
                 .dirtyPredicate(CanDirty::isDirty)
                 .clearDirty(entity -> entity.setDirty(false))
                 .snapshotter(ProgressCheatBlocker::snapshotRange)
@@ -91,7 +90,6 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
                 .maxCapacity(1024)
                 .expireAfterAccessMillis(180 * 1000L)
                 .softValues(true)
-                .scanLiveDirtyOnPeriodicFlush(true)
                 .dirtyPredicate(CanDirty::isDirty)
                 .clearDirty(entity -> entity.setDirty(false))
                 .snapshotter(ProgressCheatBlocker::snapshotAddr)
@@ -626,9 +624,18 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
             return null;
         }
         // 只在 <= 0（也就是从未测试过）的情况下对其进行测试
-        if (!addressEntity.getFastPcbTestExecuteAt().isEqual(TimeUtil.zeroOffsetDateTime)) {
-            if (!rangeEntity.getFastPcbTestExecuteAt().isEqual(TimeUtil.zeroOffsetDateTime)) {
+        if (!rangeEntity.getFastPcbTestExecuteAt().isEqual(TimeUtil.zeroOffsetDateTime)) {
+            if (!addressEntity.getFastPcbTestExecuteAt().isEqual(TimeUtil.zeroOffsetDateTime)) {
                 structuredData.add("fastPcbTestEndReason", "Both address and range have been tested, skip fast pcb test.");
+                return null;
+            }
+            OffsetDateTime existing = findExistingFastPcbTestExecuteAt(
+                    addressEntity.getDownloader(), addressEntity.getTorrentId(), addressEntity.getIp());
+            if (!existing.isEqual(TimeUtil.zeroOffsetDateTime)) {
+                synchronized (addressEntity) {
+                    addressEntity.setFastPcbTestExecuteAt(existing);
+                }
+                structuredData.add("fastPcbTestEndReason", "Another port for the same IP already completed fast pcb test, skip.");
                 return null;
             }
         }

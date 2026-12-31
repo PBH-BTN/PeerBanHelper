@@ -567,16 +567,18 @@ class DatabaseRegressionTest {
                 })
                 .singleWriterFallback(sb -> fallbackItems.add(sb.toString()))
                 .build()) {
-            // Update twice for same key; must coalesce to latest snapshot
+            // Update twice for same key; stays in live cache without pushing to 1s eviction/retry queue
             store.update("k1", StringBuilder::new, sb -> sb.append("k1=v1"));
             store.update("k1", StringBuilder::new, sb -> {
                 sb.setLength(0);
                 sb.append("k1=v2");
             });
-            assertEquals(1, store.pendingSize());
-
-            // 1st periodic flush fails -> retains entry with backoff
+            assertEquals(0, store.pendingSize());
             store.flushPending();
+            assertEquals(0, attempts.get());
+
+            // 1st explicit flush fails -> retains coalesced entry in pending queue with backoff
+            assertThrows(IllegalStateException.class, store::flushAll);
             assertEquals(1, attempts.get());
             assertEquals(1, store.pendingSize());
             assertTrue(written.isEmpty());
@@ -669,9 +671,9 @@ class DatabaseRegressionTest {
                 allowFirstBatchToFinish.countDown();
                 flushFuture.get(5, TimeUnit.SECONDS);
             }
-            // Newer entry must NOT have been invalidated or dropped
+            // Newer entry must NOT have been invalidated or dropped; it remains dirty in live cache
             assertEquals(1, store.size());
-            assertEquals(1, store.pendingSize());
+            assertEquals(0, store.pendingSize());
             store.flushAndRun(true, () -> {});
             assertEquals("v2", written.get("k1"));
             assertEquals(0, store.size());
@@ -680,12 +682,14 @@ class DatabaseRegressionTest {
 
         // 2. Fallback failure requeues entry with backoff instead of silently dropping it
         AtomicInteger fallbackCalls = new AtomicInteger();
+        AtomicLong fallbackNow = new AtomicLong(2_000_000L);
         try (var store = WriteBehindStore.<String, StringBuilder>builder("FallbackRequeueTest")
                 .maxCapacity(100)
                 .flushIntervalMillis(0)
                 .batchThreshold(1000)
                 .maxRetries(1)
                 .initialBackoffMillis(10)
+                .clockMillis(fallbackNow::get)
                 .snapshotter(sb -> new StringBuilder(sb.toString()))
                 .batchWriter(batch -> {
                     throw new IllegalStateException("batch fail");
@@ -696,6 +700,9 @@ class DatabaseRegressionTest {
                 })
                 .build()) {
             store.update("r1", StringBuilder::new, sb -> sb.append("r1=keep"));
+            assertThrows(IllegalStateException.class, store::flushAll);
+            assertEquals(1, store.pendingSize());
+            fallbackNow.addAndGet(100);
             store.flushPending();
             assertEquals(1, fallbackCalls.get());
             assertEquals(1, store.pendingSize());
@@ -785,8 +792,8 @@ class DatabaseRegressionTest {
                 })
                 .build()) {
             store.update("k1", StringBuilder::new, sb -> sb.append("k1=retained"));
-            // Fail first flush so "k1=retained" stays retained in dirtyMap with backoff
-            store.flushPending();
+            // Fail first explicit flush so "k1=retained" stays retained in pendingState with backoff
+            assertThrows(IllegalStateException.class, store::flushAll);
             assertEquals(1, store.pendingSize());
 
             // Evict k1 from the 1-entry cache by loading k2
@@ -863,6 +870,193 @@ class DatabaseRegressionTest {
             failWrite.set(true);
             assertThrows(IllegalStateException.class, () -> store.flushKey("k3"));
             assertEquals(1, store.pendingSize());
+
+            // put() must keep entry in live cache without pushing to 1s pending queue
+            failWrite.set(false);
+            written.clear();
+            var e4 = new com.ghostchu.peerbanhelper.databasent.table.PCBRangeEntity();
+            e4.setRange("r4");
+            e4.setDirty(true);
+            store.put("k4", e4);
+            assertEquals(1, store.pendingSize()); // only failed k3 is queued
+            store.flushPending(); // k3 still in backoff, k4 stays live
+            assertTrue(written.isEmpty());
+        }
+    }
+
+    @Test
+    void writeBehindStoreStaleRetryDoesNotOverwriteNewerState() throws Exception {
+        AtomicLong now = new AtomicLong(0L);
+        AtomicBoolean fail = new AtomicBoolean(true);
+        List<String> persistedValues = new CopyOnWriteArrayList<>();
+
+        try (var store = WriteBehindStore.<String, StringBuilder>builder("StaleRetryTest")
+                .maxCapacity(100)
+                .flushIntervalMillis(0)
+                .batchThreshold(1000)
+                .maxRetries(5)
+                .initialBackoffMillis(200)
+                .clockMillis(now::get)
+                .snapshotter(sb -> new StringBuilder(sb.toString()))
+                .batchWriter(batch -> {
+                    if (fail.get()) {
+                        throw new IllegalStateException("db down");
+                    }
+                    for (StringBuilder sb : batch) {
+                        persistedValues.add(sb.toString());
+                    }
+                })
+                .build()) {
+            // 0ms, 200ms, 600ms: value 100 fails 3 times -> next retry deadline at 1400ms
+            store.update("k1", StringBuilder::new, sb -> sb.append("100"));
+            assertThrows(IllegalStateException.class, store::flushAll);
+            now.set(200L);
+            store.flushPending();
+            now.set(600L);
+            store.flushPending();
+            assertEquals(1, store.pendingSize());
+
+            // 1000ms: DB recovers, live entry updates to 200 and succeeds via flushAll
+            now.set(1000L);
+            fail.set(false);
+            store.update("k1", StringBuilder::new, sb -> {
+                sb.setLength(0);
+                sb.append("200");
+            });
+            store.flushAll();
+            assertEquals(List.of("200"), persistedValues);
+            assertEquals(0, store.pendingSize());
+
+            // 1500ms (past old 1400ms retry deadline): old snapshot 100 must NOT be written
+            now.set(1500L);
+            store.flushPending();
+            assertEquals(List.of("200"), persistedValues);
+        }
+    }
+
+    @Test
+    void writeBehindStoreFlushAllVsConcurrentPutPreservesReplacement() throws Exception {
+        List<String> persisted = new CopyOnWriteArrayList<>();
+        CountDownLatch inBatch = new CountDownLatch(1);
+        CountDownLatch releaseBatch = new CountDownLatch(1);
+        AtomicInteger batchNum = new AtomicInteger();
+
+        try (var store = WriteBehindStore.<String, StringBuilder>builder("ReplaceRaceTest")
+                .maxCapacity(100)
+                .flushIntervalMillis(0)
+                .batchThreshold(1000)
+                .snapshotter(sb -> new StringBuilder(sb.toString()))
+                .batchWriter(batch -> {
+                    int n = batchNum.incrementAndGet();
+                    if (n == 1) {
+                        inBatch.countDown();
+                        try {
+                            assertTrue(releaseBatch.await(5, TimeUnit.SECONDS));
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            throw new RuntimeException(e);
+                        }
+                    }
+                    batch.forEach(sb -> persisted.add(sb.toString()));
+                })
+                .build()) {
+            store.put("k1", new StringBuilder("A"));
+            try (var exec = Executors.newSingleThreadExecutor()) {
+                Future<?> f = exec.submit(store::flushAll);
+                assertTrue(inBatch.await(5, TimeUnit.SECONDS));
+                store.put("k1", new StringBuilder("B"));
+                releaseBatch.countDown();
+                f.get(5, TimeUnit.SECONDS);
+            }
+            store.flushAll();
+            assertEquals("B", persisted.getLast());
+        }
+    }
+
+    @Test
+    void writeBehindStoreBoundsPendingBacklogAndChunksBatches() throws Exception {
+        // 1. maxPendingSize caps queued backlog on eviction during sustained DB outage
+        try (var bounded = WriteBehindStore.<String, StringBuilder>builder("BoundedBacklogCheck")
+                .maxCapacity(1)
+                .maxPendingSize(5)
+                .flushIntervalMillis(0)
+                .batchThreshold(1000)
+                .maxRetries(5)
+                .initialBackoffMillis(60_000)
+                .snapshotter(sb -> new StringBuilder(sb.toString()))
+                .batchWriter(batch -> {
+                    throw new IllegalStateException("sustained outage");
+                })
+                .build()) {
+            for (int i = 0; i < 12; i++) {
+                String val = "v" + i;
+                bounded.update("k" + i, StringBuilder::new, sb -> sb.append(val));
+            }
+            assertTrue(bounded.pendingSize() <= 5, "pendingSize=" + bounded.pendingSize());
+        }
+
+        // 2. maxBatchSize splits large recovery flush into bounded chunks
+        List<Integer> chunkSizes = new CopyOnWriteArrayList<>();
+        List<String> persisted = new CopyOnWriteArrayList<>();
+        try (var chunked = WriteBehindStore.<String, StringBuilder>builder("ChunkedBatchTest")
+                .maxCapacity(100)
+                .maxBatchSize(3)
+                .flushIntervalMillis(0)
+                .batchThreshold(1000)
+                .snapshotter(sb -> new StringBuilder(sb.toString()))
+                .batchWriter(batch -> {
+                    chunkSizes.add(batch.size());
+                    batch.forEach(sb -> persisted.add(sb.toString()));
+                })
+                .build()) {
+            for (int i = 0; i < 7; i++) {
+                String val = "v" + i;
+                chunked.update("k" + i, StringBuilder::new, sb -> sb.append(val));
+            }
+            chunked.flushAll();
+            assertEquals(List.of(3, 3, 1), chunkSizes);
+            assertEquals(7, persisted.size());
+        }
+    }
+
+    @Test
+    void writeBehindStoreEvictionDuringFlushDoesNotDuplicate() throws Exception {
+        List<String> written = new CopyOnWriteArrayList<>();
+        CountDownLatch inWriteA = new CountDownLatch(1);
+        CountDownLatch releaseWriteA = new CountDownLatch(1);
+        AtomicInteger callCount = new AtomicInteger();
+
+        try (var store = WriteBehindStore.<String, StringBuilder>builder("EvictNoDupTest")
+                .maxCapacity(1)
+                .flushIntervalMillis(0)
+                .batchThreshold(1000)
+                .snapshotter(sb -> new StringBuilder(sb.toString()))
+                .batchWriter(batch -> {
+                    int n = callCount.incrementAndGet();
+                    if (n == 1) {
+                        inWriteA.countDown();
+                        try {
+                            assertTrue(releaseWriteA.await(5, TimeUnit.SECONDS));
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            throw new RuntimeException(e);
+                        }
+                    }
+                    batch.forEach(sb -> written.add(sb.toString()));
+                })
+                .build()) {
+            store.update("kA", StringBuilder::new, sb -> sb.append("A"));
+            try (var exec = Executors.newSingleThreadExecutor()) {
+                Future<?> f = exec.submit(() -> store.flushAndRun(true, () -> {}));
+                assertTrue(inWriteA.await(5, TimeUnit.SECONDS));
+                // Evict A while A is actively being flushed
+                store.update("kB", StringBuilder::new, sb -> sb.append("B"));
+                releaseWriteA.countDown();
+                f.get(5, TimeUnit.SECONDS);
+            }
+            store.flushAll();
+            assertEquals(1, written.stream().filter("A"::equals).count(), "A must be written only once, got: " + written);
+            assertEquals(1, written.stream().filter("B"::equals).count(), "B must be written once, got: " + written);
         }
     }
 

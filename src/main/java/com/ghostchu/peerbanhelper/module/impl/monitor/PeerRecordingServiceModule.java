@@ -125,7 +125,11 @@ public class PeerRecordingServiceModule extends AbstractFeatureModule implements
                     return !peer.isHandshaking();
                 })
                 .forEach(peer -> {
-                    CacheKey cacheKey = new CacheKey(downloader, new TorrentWrapper(torrent), peer.getPeerAddress());
+                    CacheKey cacheKey = new CacheKey(
+                            downloader.getId(),
+                            torrent.getHash(),
+                            peer.getPeerAddress().getAddress().toCompressedString()
+                    );
                     var current = new PeerRecordServiceImpl.PeerRecordCachingEntire(OffsetDateTime.now(),
                             downloader.getId(), new TorrentWrapper(torrent), new PeerWrapper(peer), true);
                     try {
@@ -138,11 +142,20 @@ public class PeerRecordingServiceModule extends AbstractFeatureModule implements
                                 try {
                                     store.flushKey(cacheKey);
                                 } catch (Exception flushException) {
-                                    log.warn("Failed to flush pre-reset peer recording sample for {}, retaining previous sample", cacheKey.peerAddress(), flushException);
+                                    log.warn("Failed to flush pre-reset peer recording sample for {}, retaining previous sample", cacheKey.ip(), flushException);
                                     return;
                                 }
                             }
                             store.put(cacheKey, current);
+                            if (counterReset) {
+                                try {
+                                    // Persist the post-reset low baseline immediately so subsequent
+                                    // monotonic updates accumulate the full delta instead of overwriting.
+                                    store.flushKey(cacheKey);
+                                } catch (Exception flushException) {
+                                    log.warn("Failed to flush post-reset baseline peer recording sample for {}", cacheKey.ip(), flushException);
+                                }
+                            }
                         }
                     } catch (ExecutionException e) {
                         log.error("Unable to execute the PeerRecordingService cache loading task", e);
@@ -215,7 +228,7 @@ public class PeerRecordingServiceModule extends AbstractFeatureModule implements
         }
     }
 
-    private record CacheKey(Downloader downloader, TorrentWrapper torrent, PeerAddress peerAddress) {
+    private record CacheKey(String downloaderId, String torrentHash, String ip) {
 
     }
 }

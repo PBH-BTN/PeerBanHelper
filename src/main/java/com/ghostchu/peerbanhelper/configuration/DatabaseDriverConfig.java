@@ -141,6 +141,8 @@ public class DatabaseDriverConfig {
             default -> new OffsetDateTimeTypeHandler();
         });
         registry.register(IPGeoData.class, new IPGeoDataJsonTypeHandler());
+        // Register concrete handler instances in allTypeHandlersMap without binding them as global
+        // defaults for raw List/Map/Object parameters (which would hijack parameterType="map" queries).
         registry.register((Class<List<String>>) null, new StringListJsonTypeHandler(isPostgres));
         registry.register((Class<Map<String, Object>>) null, new StringObjectMapJsonTypeHandler());
         factoryBean.setConfiguration(configuration);
