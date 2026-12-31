@@ -136,7 +136,7 @@ public class PeerRecordingServiceModule extends AbstractFeatureModule implements
                                     || current.getPeer().getDownloaded() < inCache.getPeer().getDownloaded();
                             if (counterReset) {
                                 try {
-                                    store.flushAll();
+                                    store.flushKey(cacheKey);
                                 } catch (Exception flushException) {
                                     log.warn("Failed to flush pre-reset peer recording sample for {}, retaining previous sample", cacheKey.peerAddress(), flushException);
                                     return;
