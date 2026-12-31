@@ -21,6 +21,9 @@ public interface TrackedSwarmService extends IService<TrackedSwarmEntity> {
 
     void closeCache() throws Exception;
 
+    default void reopenCache() {
+    }
+
     void resetTable();
 
     long cleanup(@NotNull OffsetDateTime before);

@@ -58,6 +58,11 @@ public class PeerConnectionExtensionsTrackServiceImpl extends AbstractCommonServ
         cache.close();
     }
 
+    @Override
+    public void reopenCache() {
+        cache.reopen();
+    }
+
     private void batchFlushDatabase(List<PeerConnectionExtensionsTrackEntity> list) {
         if (list.isEmpty()) return;
         transactionTemplate.execute(_ -> {

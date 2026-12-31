@@ -138,21 +138,17 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
         cache.close();
     }
 
+    @Override
+    public void reopenCache() {
+        cache.reopen();
+    }
+
     private void batchFlushDatabase(List<TrackedSwarmEntity> entities) {
-        var list = entities.stream()
-                .filter(TrackedSwarmEntity::isDirty)
-                .toList();
-        if (list.isEmpty()) return;
-        list.forEach(entity -> entity.setDirty(false));
-        try {
-            transactionTemplate.execute(_ -> {
-                list.forEach(baseMapper::upsert);
-                return null;
-            });
-        } catch (Throwable t) {
-            list.forEach(entity -> entity.setDirty(true));
-            throw t;
-        }
+        if (entities.isEmpty()) return;
+        transactionTemplate.execute(_ -> {
+            entities.forEach(baseMapper::upsert);
+            return null;
+        });
     }
 
     @Override

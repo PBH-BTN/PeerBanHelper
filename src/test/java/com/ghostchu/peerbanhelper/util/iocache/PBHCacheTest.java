@@ -171,6 +171,7 @@ class PBHCacheTest {
         db.put("k", 1);
         CountDownLatch flushEntered = new CountDownLatch(1);
         CountDownLatch releaseFlush = new CountDownLatch(1);
+        CountDownLatch flushCompleted = new CountDownLatch(1);
         ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
 
         try (PBHCache<String, MutableValue> cache = PBHCache.<String, MutableValue>builder()
@@ -191,6 +192,7 @@ class PBHCacheTest {
                     for (Map.Entry<String, MutableValue> e : entries) {
                         db.put(e.getKey(), e.getValue().value);
                     }
+                    flushCompleted.countDown();
                 })
                 .build()) {
 
@@ -201,7 +203,7 @@ class PBHCacheTest {
             assertEquals(42, cache.get("k").value);
             releaseFlush.countDown();
 
-            Thread.sleep(50);
+            assertTrue(flushCompleted.await(2, TimeUnit.SECONDS), "Flush should complete within timeout");
             assertEquals(42, db.get("k"));
         } finally {
             scheduler.shutdownNow();
@@ -298,7 +300,7 @@ class PBHCacheTest {
                 .build()) {
 
             cache.put("k", new MutableValue(77));
-            cache.flush(); // First attempt fails
+            assertThrows(IllegalStateException.class, cache::flush); // First attempt fails and propagates
             assertEquals(1, attempts.get());
             assertEquals(1, cache.stats().dirtyCount(), "Failed flush must retain dirty state");
             assertNull(db.get("k"));
@@ -511,6 +513,165 @@ class PBHCacheTest {
             assertNull(error.get(), "No exceptions should occur during concurrent stress test");
             long total = db.values().stream().mapToLong(Long::longValue).sum();
             assertEquals((long) threads * iterationsPerThread, total);
+        }
+    }
+
+    @Test
+    @Timeout(5)
+    void expireAfterAccessEnforcedWhenFlushIntervalIsNull() throws Exception {
+        AtomicInteger flushed = new AtomicInteger();
+        ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+        try (PBHCache<String, MutableValue> cache = PBHCache.<String, MutableValue>builder()
+                .name("test-expire-null-flush")
+                .maxSize(100)
+                .expireAfterAccess(Duration.ofMillis(60))
+                .flushInterval(null)
+                .scheduler(scheduler)
+                .memoryGuard(false)
+                .loader(_ -> new MutableValue(11))
+                .flusher(entries -> flushed.addAndGet(entries.size()))
+                .build()) {
+
+            assertEquals(11, cache.get("clean").value);
+            cache.put("dirty", new MutableValue(22));
+
+            long deadline = System.currentTimeMillis() + 2000;
+            while (cache.size() > 0 && System.currentTimeMillis() < deadline) {
+                Thread.sleep(20);
+            }
+
+            assertEquals(0, cache.size(), "Expired entries must be evicted even when flushInterval is null");
+            assertEquals(1, flushed.get(), "Expired dirty entry should be flushed before eviction");
+        } finally {
+            scheduler.shutdownNow();
+        }
+    }
+
+    @Test
+    void closeRetainsEntriesOnFlushFailureAndAllowsRetry() {
+        AtomicInteger attempts = new AtomicInteger();
+        ConcurrentHashMap<String, Integer> db = new ConcurrentHashMap<>();
+
+        PBHCache<String, MutableValue> cache = PBHCache.<String, MutableValue>builder()
+                .name("test-close-retry")
+                .maxSize(100)
+                .flushInterval(null)
+                .memoryGuard(false)
+                .flusher(entries -> {
+                    if (attempts.incrementAndGet() == 1) {
+                        throw new IllegalStateException("Transient close flush error");
+                    }
+                    for (Map.Entry<String, MutableValue> e : entries) {
+                        db.put(e.getKey(), e.getValue().value);
+                    }
+                })
+                .build();
+
+        cache.put("k", new MutableValue(88));
+        assertThrows(IllegalStateException.class, cache::close);
+        assertFalse(cache.isClosed(), "Cache must remain open after failed close()");
+        assertEquals(1, cache.size(), "Entries must be retained after failed close()");
+        assertEquals(88, cache.getIfPresent("k").value);
+
+        assertDoesNotThrow(cache::close);
+        assertTrue(cache.isClosed());
+        assertEquals(0, cache.size());
+        assertEquals(88, db.get("k"));
+    }
+
+    @Test
+    @Timeout(5)
+    void closedCacheRejectsOperationsAndReopenRestoresMaintenanceAndMaxSize() throws Exception {
+        ConcurrentHashMap<String, Integer> db = new ConcurrentHashMap<>();
+        ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+        PBHCache<String, MutableValue> cache = PBHCache.<String, MutableValue>builder()
+                .name("test-reopen")
+                .maxSize(1024)
+                .flushInterval(Duration.ofMillis(50))
+                .scheduler(scheduler)
+                .memoryGuard(false)
+                .loader(_ -> new MutableValue(0))
+                .flusher(entries -> {
+                    for (Map.Entry<String, MutableValue> e : entries) {
+                        db.put(e.getKey(), e.getValue().value);
+                    }
+                })
+                .build();
+
+        try {
+            cache.put("initial", new MutableValue(1));
+            cache.close();
+            assertTrue(cache.isClosed());
+
+            assertThrows(IllegalStateException.class, () -> cache.getIfPresent("initial"));
+            assertThrows(IllegalStateException.class, () -> cache.get("initial"));
+            assertThrows(IllegalStateException.class, () -> cache.put("x", new MutableValue(2)));
+            assertThrows(IllegalStateException.class, () -> cache.update("x", v -> v.value = 3));
+            assertThrows(IllegalStateException.class, () -> cache.markDirty("x"));
+
+            cache.reopen();
+            assertFalse(cache.isClosed());
+
+            for (int i = 0; i < 1200; i++) {
+                cache.put("k" + i, new MutableValue(i));
+            }
+
+            long deadline = System.currentTimeMillis() + 3000;
+            while ((cache.size() > 1024 || db.size() < 1201) && System.currentTimeMillis() < deadline) {
+                Thread.sleep(25);
+            }
+
+            assertTrue(cache.size() <= 1024, "Reopened cache must enforce 1024 maxSize, got " + cache.size());
+            assertEquals(1201, db.size(), "Reopened cache must flush initial and all reopened entries");
+        } finally {
+            cache.close();
+            scheduler.shutdownNow();
+        }
+    }
+
+    @Test
+    @Timeout(5)
+    void criticalMemoryPressureSuccessPreservesConcurrentWrites() throws Exception {
+        CountDownLatch flushStarted = new CountDownLatch(1);
+        CountDownLatch allowFlushFinish = new CountDownLatch(1);
+        ConcurrentHashMap<String, Integer> db = new ConcurrentHashMap<>();
+
+        try (PBHCache<String, MutableValue> cache = PBHCache.<String, MutableValue>builder()
+                .name("test-critical-preserve")
+                .maxSize(100)
+                .flushInterval(null)
+                .memoryGuard(false)
+                .flusher(entries -> {
+                    flushStarted.countDown();
+                    try {
+                        allowFlushFinish.await(2, TimeUnit.SECONDS);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    for (Map.Entry<String, MutableValue> e : entries) {
+                        db.put(e.getKey(), e.getValue().value);
+                    }
+                })
+                .build()) {
+
+            cache.put("old", new MutableValue(1));
+            ExecutorService pool = Executors.newSingleThreadExecutor();
+            var evictFuture = pool.submit(cache::evictAllOnCriticalMemory);
+            assertTrue(flushStarted.await(2, TimeUnit.SECONDS));
+
+            // Concurrent write made during successful emergency flush must be preserved
+            cache.put("old", new MutableValue(2));
+            cache.put("newKey", new MutableValue(3));
+
+            allowFlushFinish.countDown();
+            evictFuture.get(2, TimeUnit.SECONDS);
+            pool.shutdownNow();
+
+            assertEquals(2, cache.getIfPresent("old").value);
+            assertEquals(3, cache.getIfPresent("newKey").value);
+            cache.flush();
+            assertEquals(2, db.get("old"));
+            assertEquals(3, db.get("newKey"));
         }
     }
 

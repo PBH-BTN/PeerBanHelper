@@ -130,6 +130,12 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
     @Override
     public void onEnable() {
         reloadConfig();
+        if (prefixCache != null) {
+            prefixCache.reopen();
+        }
+        if (addrCache != null) {
+            addrCache.reopen();
+        }
         webContainer
                 .documentedRoutes()
                 .get("/api/modules/" + getConfigName(), this::handleConfig, Role.USER_READ);
@@ -266,114 +272,107 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
         task.setComment(true, "Loading data from DB for: " + prefix);
         CacheKeyPrefix cacheKeyPrefix = new CacheKeyPrefix(downloader.getId(), torrent.getId(), peerPrefixString);
         CacheKeyAddr cacheKeyAddr = new CacheKeyAddr(downloader.getId(), torrent.getId(), peerIp.toInetAddress());
-        var pair = loadFromDatabase(downloader.getId(), torrent.getId(), peerPrefixString, peerIp.toInetAddress(), peer.getPeerAddress().getPort());
-        task.setComment(false, "Executing and determining whether to ban the peer based on loaded data and current report.");
-        PCBRangeEntity rangeEntity = pair.getLeft();
-        PCBAddressEntity addressEntity = pair.getRight();
-        structuredData.add("rangeEntity", rangeEntity.toString());
-        structuredData.add("addressEntity", addressEntity.toString());
-        long computedUploadedIncremental; // 上传增量
-        if (peer.getUploaded() < addressEntity.getLastReportUploaded()) {
-            computedUploadedIncremental = peer.getUploaded();
-        } else {
-            computedUploadedIncremental = peer.getUploaded() - addressEntity.getLastReportUploaded();
-        }
-        // 累加 IP、IP段 上传增量
-        structuredData.add("computedUploadedIncremental", computedUploadedIncremental);
-        addressEntity.setTrackingUploadedIncreaseTotal(addressEntity.getTrackingUploadedIncreaseTotal() + computedUploadedIncremental);
-        rangeEntity.setTrackingUploadedIncreaseTotal(rangeEntity.getTrackingUploadedIncreaseTotal() + computedUploadedIncremental);
-        // 获取真实已上传量（下载器报告、IP增量总计，段增量总计，三者取最大）
-        final long computedUploaded = Math.max(peer.getUploaded(), Math.max(addressEntity.getTrackingUploadedIncreaseTotal(), rangeEntity.getTrackingUploadedIncreaseTotal()));
-        structuredData.add("computedUploaded", computedUploaded);
-        try {
-            final long torrentSize = torrent.getSize();
-            structuredData.add("torrentSize", torrentSize);
-            final long completedSize = Math.max(torrent.getCompletedSize(), highWaterCompletedSize);
-            structuredData.add("completedSize", completedSize);
-            final long computedCompletedSize = Math.max(completedSize, Math.max(rangeEntity.getLastTorrentCompletedSize(), addressEntity.getLastTorrentCompletedSize()));
-            structuredData.add("computedCompletedSize", computedCompletedSize);
-            // 过滤
-            if (torrentSize <= 0) {
-                return pass(structuredData);
-            }
-            if (!isUploadingToPeer(peer)) {
-                return pass(structuredData);
-            }
-            structuredData
-                    .add("torrentSize", torrentSize)
-                    .add("completedSize", completedSize)
-                    .add("computedCompletedSize", computedCompletedSize)
-                    .add("peerReportUploaded", peer.getUploaded())
-                    .add("peerLastReportUploaded", addressEntity.getLastReportUploaded())
-                    .add("prefixLastReportUploaded", rangeEntity.getLastReportUploaded())
-                    .add("peerTrackingUploadedIncreaseTotal", addressEntity.getTrackingUploadedIncreaseTotal())
-                    .add("prefixTrackingUploadedIncreaseTotal", rangeEntity.getTrackingUploadedIncreaseTotal())
-                    .add("actualUploaded", computedUploaded)
-                    .add("uploadedIncremental", computedUploadedIncremental)
-                    .add("fileTooSmall", fileTooSmall(torrentSize))
-                    .add("fastPcbTestPercentage", fastPcbTestPercentage);
-            // 快速 PCB 测试
-            {
-                task.setComment(false, "Run fastPcbTest for " + prefix);
-                CheckResult result = fastPcbTest(addressEntity, rangeEntity, computedUploaded, torrentSize, structuredData, downloader);
-                if (result != null) return result;
-            }
-            // 计算进度信息
-            final double computedProgress = (double) computedUploaded / torrentSize; // 实际进度
-            final double clientReportedProgress = peer.getProgress(); // 客户端汇报进度
-            structuredData.add("computedProgress", computedProgress);
-            structuredData.add("clientReportedProgress", clientReportedProgress);
-            // 过量下载检查
-            // actualUploaded = -1 代表客户端不支持统计此 Peer 总上传量
-            {
-                task.setComment(false, "Run excessiveClientTest for " + prefix);
-                CheckResult result = excessiveClient(computedUploaded, torrentSize, structuredData, rangeEntity, addressEntity, completedSize, computedCompletedSize);
-                if (result != null) return result;
-            }
-            // 如果客户端报告自己进度更多，则跳过检查
-            if (computedProgress <= clientReportedProgress) {
-                return pass(structuredData);
-            }
-            // 计算进度差异
-            // isUploadingToPeer 是为了确认下载器再给对方上传数据，因为对方使用 “超级做种” 时汇报的进度可能并不准确
-            {
-                task.setComment(false, "Run differenceTest for " + prefix);
-                CheckResult result = differenceTest(rangeEntity, addressEntity, clientReportedProgress, computedProgress, structuredData, torrentSize, peer);
-                if (result != null) return result;
-            }
-            {
-                task.setComment(false, "Run progressRewindTest for " + prefix);
-                CheckResult result = progressRewind(peer, structuredData, rangeEntity, addressEntity, clientReportedProgress, computedProgress, torrentSize);
-                if (result != null) return result;
-            }
-            // 检查异常冷启动
-            {
-                task.setComment(false, "Run abnormalColdStartTest for " + prefix);
-                CheckResult result = abnormalColdStart(peer, structuredData, rangeEntity, addressEntity, clientReportedProgress, torrentSize);
-                if (result != null) return result;
-            }
-
-            //return new CheckResult(getClass(), PeerAction.NO_ACTION, "N/A", String.format(Lang.MODULE_PCB_PEER_BAN_INCORRECT_PROGRESS, percent(clientProgress), percent(actualProgress), percent(difference)));
-            return pass(structuredData);
-        } finally {
-            // 值未变化时 setter 不会标脏；仅在已脏时更新 lastTimeSeen
-            addressEntity.setLastReportUploaded(peer.getUploaded());
-            if (peer.getProgress() != 0.0d) { // 不要保存 0.0d 的，避免覆盖库中数据，导致触发 PCB 立刻封禁
-                addressEntity.setLastReportProgress(peer.getProgress());
-                rangeEntity.setLastReportProgress(peer.getProgress());
-            }
-            addressEntity.setLastTorrentCompletedSize(Math.max(highWaterCompletedSize, addressEntity.getLastTorrentCompletedSize()));
-            if (addressEntity.isDirty()) {
-                addressEntity.setLastTimeSeen(OffsetDateTime.now());
-                addrCache.markDirty(cacheKeyAddr);
-            }
-            rangeEntity.setLastReportUploaded(peer.getUploaded());
-            rangeEntity.setLastTorrentCompletedSize(Math.max(highWaterCompletedSize, rangeEntity.getLastTorrentCompletedSize()));
-            if (rangeEntity.isDirty()) {
-                rangeEntity.setLastTimeSeen(OffsetDateTime.now());
-                prefixCache.markDirty(cacheKeyPrefix);
-            }
-        }
+        final String torrentId = torrent.getId();
+        final InetAddress peerInet = peerIp.toInetAddress();
+        final int peerPort = peer.getPeerAddress().getPort();
+        final String downloaderId = downloader.getId();
+        CheckResult[] resultHolder = new CheckResult[1];
+        prefixCache.updateIf(cacheKeyPrefix, _ -> loadRangeEntity(downloaderId, torrentId, peerPrefixString), rangeEntity -> {
+            addrCache.updateIf(cacheKeyAddr, _ -> loadAddressEntity(downloaderId, torrentId, peerInet, peerPort), addressEntity -> {
+                task.setComment(false, "Executing and determining whether to ban the peer based on loaded data and current report.");
+                structuredData.add("rangeEntity", rangeEntity.toString());
+                structuredData.add("addressEntity", addressEntity.toString());
+                long computedUploadedIncremental; // 上传增量
+                if (peer.getUploaded() < addressEntity.getLastReportUploaded()) {
+                    computedUploadedIncremental = peer.getUploaded();
+                } else {
+                    computedUploadedIncremental = peer.getUploaded() - addressEntity.getLastReportUploaded();
+                }
+                // 累加 IP、IP段 上传增量
+                structuredData.add("computedUploadedIncremental", computedUploadedIncremental);
+                addressEntity.setTrackingUploadedIncreaseTotal(addressEntity.getTrackingUploadedIncreaseTotal() + computedUploadedIncremental);
+                rangeEntity.setTrackingUploadedIncreaseTotal(rangeEntity.getTrackingUploadedIncreaseTotal() + computedUploadedIncremental);
+                // 获取真实已上传量（下载器报告、IP增量总计，段增量总计，三者取最大）
+                final long computedUploaded = Math.max(peer.getUploaded(), Math.max(addressEntity.getTrackingUploadedIncreaseTotal(), rangeEntity.getTrackingUploadedIncreaseTotal()));
+                structuredData.add("computedUploaded", computedUploaded);
+                try {
+                    final long torrentSize = torrent.getSize();
+                    structuredData.add("torrentSize", torrentSize);
+                    final long completedSize = Math.max(torrent.getCompletedSize(), highWaterCompletedSize);
+                    structuredData.add("completedSize", completedSize);
+                    final long computedCompletedSize = Math.max(completedSize, Math.max(rangeEntity.getLastTorrentCompletedSize(), addressEntity.getLastTorrentCompletedSize()));
+                    structuredData.add("computedCompletedSize", computedCompletedSize);
+                    // 过滤
+                    if (torrentSize <= 0) {
+                        resultHolder[0] = pass(structuredData);
+                    } else if (!isUploadingToPeer(peer)) {
+                        resultHolder[0] = pass(structuredData);
+                    } else {
+                        structuredData
+                                .add("torrentSize", torrentSize)
+                                .add("completedSize", completedSize)
+                                .add("computedCompletedSize", computedCompletedSize)
+                                .add("peerReportUploaded", peer.getUploaded())
+                                .add("peerLastReportUploaded", addressEntity.getLastReportUploaded())
+                                .add("prefixLastReportUploaded", rangeEntity.getLastReportUploaded())
+                                .add("peerTrackingUploadedIncreaseTotal", addressEntity.getTrackingUploadedIncreaseTotal())
+                                .add("prefixTrackingUploadedIncreaseTotal", rangeEntity.getTrackingUploadedIncreaseTotal())
+                                .add("actualUploaded", computedUploaded)
+                                .add("uploadedIncremental", computedUploadedIncremental)
+                                .add("fileTooSmall", fileTooSmall(torrentSize))
+                                .add("fastPcbTestPercentage", fastPcbTestPercentage);
+                        CheckResult result;
+                        // 快速 PCB 测试
+                        task.setComment(false, "Run fastPcbTest for " + prefix);
+                        result = fastPcbTest(addressEntity, rangeEntity, computedUploaded, torrentSize, structuredData, downloader);
+                        if (result == null) {
+                            // 计算进度信息
+                            final double computedProgress = (double) computedUploaded / torrentSize; // 实际进度
+                            final double clientReportedProgress = peer.getProgress(); // 客户端汇报进度
+                            structuredData.add("computedProgress", computedProgress);
+                            structuredData.add("clientReportedProgress", clientReportedProgress);
+                            // 过量下载检查
+                            task.setComment(false, "Run excessiveClientTest for " + prefix);
+                            result = excessiveClient(computedUploaded, torrentSize, structuredData, rangeEntity, addressEntity, completedSize, computedCompletedSize);
+                            if (result == null && computedProgress > clientReportedProgress) {
+                                // 计算进度差异
+                                task.setComment(false, "Run differenceTest for " + prefix);
+                                result = differenceTest(rangeEntity, addressEntity, clientReportedProgress, computedProgress, structuredData, torrentSize, peer);
+                                if (result == null) {
+                                    task.setComment(false, "Run progressRewindTest for " + prefix);
+                                    result = progressRewind(peer, structuredData, rangeEntity, addressEntity, clientReportedProgress, computedProgress, torrentSize);
+                                }
+                                if (result == null) {
+                                    // 检查异常冷启动
+                                    task.setComment(false, "Run abnormalColdStartTest for " + prefix);
+                                    result = abnormalColdStart(peer, structuredData, rangeEntity, addressEntity, clientReportedProgress, torrentSize);
+                                }
+                            }
+                        }
+                        resultHolder[0] = result != null ? result : pass(structuredData);
+                    }
+                } finally {
+                    // 值未变化时 setter 不会标脏；仅在已脏时更新 lastTimeSeen
+                    addressEntity.setLastReportUploaded(peer.getUploaded());
+                    if (peer.getProgress() != 0.0d) { // 不要保存 0.0d 的，避免覆盖库中数据，导致触发 PCB 立刻封禁
+                        addressEntity.setLastReportProgress(peer.getProgress());
+                        rangeEntity.setLastReportProgress(peer.getProgress());
+                    }
+                    addressEntity.setLastTorrentCompletedSize(Math.max(highWaterCompletedSize, addressEntity.getLastTorrentCompletedSize()));
+                    if (addressEntity.isDirty()) {
+                        addressEntity.setLastTimeSeen(OffsetDateTime.now());
+                    }
+                    rangeEntity.setLastReportUploaded(peer.getUploaded());
+                    rangeEntity.setLastTorrentCompletedSize(Math.max(highWaterCompletedSize, rangeEntity.getLastTorrentCompletedSize()));
+                    if (rangeEntity.isDirty()) {
+                        rangeEntity.setLastTimeSeen(OffsetDateTime.now());
+                    }
+                }
+                return addressEntity.isDirty();
+            });
+            return rangeEntity.isDirty();
+        });
+        return resultHolder[0] != null ? resultHolder[0] : pass(structuredData);
     }
 
     private @Nullable CheckResult abnormalColdStart(Peer peer, StructuredData<String, Object> structuredData, PCBRangeEntity rangeEntity,
@@ -636,55 +635,50 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
     }
 
     @NotNull
-    private Pair<PCBRangeEntity, PCBAddressEntity> loadFromDatabase(String downloader, String torrentId, String peerAddressPrefix, InetAddress peerAddressIp, int port) {
-        CacheKeyPrefix cacheKeyPrefix = new CacheKeyPrefix(downloader, torrentId, peerAddressPrefix);
-        CacheKeyAddr cacheKeyAddr = new CacheKeyAddr(downloader, torrentId, peerAddressIp);
-        PCBRangeEntity prefixEntity = prefixCache.get(cacheKeyPrefix, _ -> {
-            PCBRangeEntity rangeEntity = pcbRangeDao.fetchFromDatabase(torrentId, peerAddressPrefix, downloader);
-            if (rangeEntity == null) {
-                log.debug("Creating new PCBRangeEntity for torrentId={}, peerAddressPrefix={}, downloader={}", torrentId, peerAddressPrefix, downloader);
-                rangeEntity = new PCBRangeEntity(null, peerAddressPrefix, torrentId, 0, 0, 0, 0, 0, OffsetDateTime.now(), OffsetDateTime.now(), downloader, TimeUtil.zeroOffsetDateTime, TimeUtil.zeroOffsetDateTime, 0);
-                rangeEntity.setDirty(true);
-            }
-            return rangeEntity;
-        });
-        PCBAddressEntity addrEntity = addrCache.get(cacheKeyAddr, _ -> {
-            PCBAddressEntity pcbAddressEntity = pcbAddressDao.fetchFromDatabase(torrentId, peerAddressIp, port, downloader);
-            if (pcbAddressEntity == null) {
-                log.debug("Creating new PCBAddressEntity for torrentId={}, peerAddressIp={}, port={}, downloader={}", torrentId, peerAddressIp, port, downloader);
-                pcbAddressEntity = new PCBAddressEntity(null, peerAddressIp, port, torrentId, 0, 0, 0, 0, 0, OffsetDateTime.now(), OffsetDateTime.now(), downloader, TimeUtil.zeroOffsetDateTime, TimeUtil.zeroOffsetDateTime, 0);
-                pcbAddressEntity.setDirty(true);
-            }
-            return pcbAddressEntity;
-        });
-        return Pair.of(prefixEntity, addrEntity);
+    private PCBRangeEntity loadRangeEntity(String downloader, String torrentId, String peerAddressPrefix) {
+        PCBRangeEntity rangeEntity = pcbRangeDao.fetchFromDatabase(torrentId, peerAddressPrefix, downloader);
+        if (rangeEntity == null) {
+            log.debug("Creating new PCBRangeEntity for torrentId={}, peerAddressPrefix={}, downloader={}", torrentId, peerAddressPrefix, downloader);
+            rangeEntity = new PCBRangeEntity(null, peerAddressPrefix, torrentId, 0, 0, 0, 0, 0, OffsetDateTime.now(), OffsetDateTime.now(), downloader, TimeUtil.zeroOffsetDateTime, TimeUtil.zeroOffsetDateTime, 0);
+            rangeEntity.setDirty(true);
+        }
+        return rangeEntity;
+    }
+
+    @NotNull
+    private PCBAddressEntity loadAddressEntity(String downloader, String torrentId, InetAddress peerAddressIp, int port) {
+        PCBAddressEntity pcbAddressEntity = pcbAddressDao.fetchFromDatabase(torrentId, peerAddressIp, port, downloader);
+        if (pcbAddressEntity == null) {
+            log.debug("Creating new PCBAddressEntity for torrentId={}, peerAddressIp={}, port={}, downloader={}", torrentId, peerAddressIp, port, downloader);
+            pcbAddressEntity = new PCBAddressEntity(null, peerAddressIp, port, torrentId, 0, 0, 0, 0, 0, OffsetDateTime.now(), OffsetDateTime.now(), downloader, TimeUtil.zeroOffsetDateTime, TimeUtil.zeroOffsetDateTime, 0);
+            pcbAddressEntity.setDirty(true);
+        }
+        return pcbAddressEntity;
     }
 
     private void batchFlushBackDatabasePrefix(List<PCBRangeEntity> entities) {
-        var dirty = entities.stream().filter(PCBRangeEntity::isDirty).toList();
-        if (dirty.isEmpty()) return;
+        if (entities.isEmpty()) return;
         try {
             transactionTemplate.execute((a) -> {
-                dirty.forEach(pcbRangeDao::upsert);
+                entities.forEach(pcbRangeDao::upsert);
                 return null;
             });
         } catch (Exception e) {
             log.warn("Unable to flush PCBRangeEntity cache back to database, retry in single...", e);
-            dirty.forEach(pcbRangeDao::upsert);
+            entities.forEach(pcbRangeDao::upsert);
         }
     }
 
     private void batchFlushBackDatabaseAddr(List<PCBAddressEntity> entities) {
-        var dirty = entities.stream().filter(PCBAddressEntity::isDirty).toList();
-        if (dirty.isEmpty()) return;
+        if (entities.isEmpty()) return;
         try {
             transactionTemplate.execute((a) -> {
-                dirty.forEach(pcbAddressDao::upsert);
+                entities.forEach(pcbAddressDao::upsert);
                 return null;
             });
         } catch (Exception e) {
             log.warn("Unable to flush PCBAddressEntity cache back to database, retry in single...", e);
-            dirty.forEach(pcbAddressDao::upsert);
+            entities.forEach(pcbAddressDao::upsert);
         }
     }
 

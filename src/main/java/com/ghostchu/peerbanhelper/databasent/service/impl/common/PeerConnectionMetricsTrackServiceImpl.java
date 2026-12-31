@@ -58,6 +58,11 @@ public class PeerConnectionMetricsTrackServiceImpl extends AbstractCommonService
         cache.close();
     }
 
+    @Override
+    public void reopenCache() {
+        cache.reopen();
+    }
+
     private void batchFlushDatabase(List<PeerConnectionMetricsTrackEntity> list) {
         if (list.isEmpty()) return;
         transactionTemplate.execute(_ -> {

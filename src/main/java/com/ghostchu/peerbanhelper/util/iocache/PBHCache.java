@@ -21,19 +21,25 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * Simple, thread-safe, write-back read/write cache with:
  * <ul>
  *     <li>Lock-free hot reads and fine-grained per-entry updates backed by {@link ConcurrentHashMap}.</li>
  *     <li>Periodic batch flushing of dirty entries without evicting hot objects.</li>
- *     <li>Versioned flush-then-evict semantics so concurrent writes during flush are never lost.</li>
+ *     <li>Versioned flush-then-evict semantics with retired-entry coordination so concurrent writes
+ *         during flush or eviction are never lost.</li>
  *     <li>Two-layer OOM protection: dirty entries stay strongly referenced while clean entries
  *         automatically demote to {@link SoftReference}, plus active pressure relief via
  *         {@link PBHCacheMemoryGuard}.</li>
  * </ul>
+ * <p>
+ * Strict acyclic lock order:
+ * {@code lifecycleLock -> flushLock -> ConcurrentHashMap bucket lock -> CacheEntry monitor}.
  */
 @Slf4j
 public class PBHCache<K, V> implements AutoCloseable {
@@ -48,10 +54,11 @@ public class PBHCache<K, V> implements AutoCloseable {
     private final ScheduledExecutorService scheduler;
 
     private final ConcurrentHashMap<K, CacheEntry<V>> map = new ConcurrentHashMap<>();
+    private final ReentrantReadWriteLock lifecycleLock = new ReentrantReadWriteLock();
     private final ReentrantLock flushLock = new ReentrantLock();
-    private final AtomicBoolean closed = new AtomicBoolean(false);
+    private volatile boolean closed = false;
     private final AtomicBoolean evictionScheduled = new AtomicBoolean(false);
-    private final @Nullable ScheduledFuture<?> maintenanceTask;
+    private volatile @Nullable ScheduledFuture<?> maintenanceTask;
 
     private final LongAdder hitCount = new LongAdder();
     private final LongAdder missCount = new LongAdder();
@@ -77,14 +84,7 @@ public class PBHCache<K, V> implements AutoCloseable {
         if (this.memoryGuardEnabled) {
             PBHCacheMemoryGuard.getInstance().register(this);
         }
-        if (this.flushInterval != null) {
-            long delayMillis = Math.max(1L, this.flushInterval.toMillis());
-            this.maintenanceTask = this.scheduler.scheduleWithFixedDelay(
-                    this::runMaintenance, delayMillis, delayMillis, TimeUnit.MILLISECONDS
-            );
-        } else {
-            this.maintenanceTask = null;
-        }
+        startMaintenance();
     }
 
     public static <K, V> @NotNull Builder<K, V> builder() {
@@ -95,25 +95,84 @@ public class PBHCache<K, V> implements AutoCloseable {
         return name;
     }
 
+    private void startMaintenance() {
+        if (this.maintenanceTask != null) {
+            return;
+        }
+        if (this.flushInterval != null) {
+            long delayMillis = Math.max(1L, this.flushInterval.toMillis());
+            this.maintenanceTask = this.scheduler.scheduleWithFixedDelay(
+                    this::runMaintenance, delayMillis, delayMillis, TimeUnit.MILLISECONDS
+            );
+        } else if (this.expireAfterAccessNanos > 0) {
+            long expiryIntervalMillis = Math.max(50L, Math.min(30_000L, Math.max(1L, this.expireAfterAccessNanos / 2_000_000L)));
+            this.maintenanceTask = this.scheduler.scheduleWithFixedDelay(
+                    this::runExpiryOnlyMaintenance, expiryIntervalMillis, expiryIntervalMillis, TimeUnit.MILLISECONDS
+            );
+        }
+    }
+
+    private void ensureOpen() {
+        if (closed) {
+            throw new IllegalStateException("PBHCache '" + name + "' is closed");
+        }
+    }
+
+    private boolean isExpired(@NotNull CacheEntry<V> entry, long nowNanos) {
+        return expireAfterAccessNanos > 0 && (nowNanos - entry.getLastAccessNanos()) > expireAfterAccessNanos;
+    }
+
+    /**
+     * Atomically retires and removes {@code expected} from {@code map} only if it is currently clean.
+     * Preserves lock order: map bucket lock -> entry monitor.
+     */
+    private boolean removeIfClean(@NotNull K key, @NotNull CacheEntry<V> expected) {
+        boolean[] removed = {false};
+        map.computeIfPresent(key, (_, cur) -> {
+            if (cur != expected) {
+                return cur;
+            }
+            synchronized (cur) {
+                if (!cur.isDirty()) {
+                    cur.retired = true;
+                    removed[0] = true;
+                    return null;
+                }
+                return cur;
+            }
+        });
+        return removed[0];
+    }
+
     /**
      * Returns the cached value if present in memory, without invoking any loader.
      */
     public @Nullable V getIfPresent(@NotNull K key) {
         Objects.requireNonNull(key, "key must not be null");
-        long now = System.nanoTime();
-        CacheEntry<V> entry = map.get(key);
-        if (entry == null) {
-            missCount.increment();
-            return null;
+        lifecycleLock.readLock().lock();
+        try {
+            ensureOpen();
+            long now = System.nanoTime();
+            CacheEntry<V> entry = map.get(key);
+            if (entry == null) {
+                missCount.increment();
+                return null;
+            }
+            if (isExpired(entry, now) && removeIfClean(key, entry)) {
+                missCount.increment();
+                return null;
+            }
+            V value = entry.getValue(now);
+            if (value == null) {
+                removeIfClean(key, entry);
+                missCount.increment();
+                return null;
+            }
+            hitCount.increment();
+            return value;
+        } finally {
+            lifecycleLock.readLock().unlock();
         }
-        V value = entry.getValue(now);
-        if (value == null) {
-            map.remove(key, entry);
-            missCount.increment();
-            return null;
-        }
-        hitCount.increment();
-        return value;
     }
 
     /**
@@ -129,11 +188,17 @@ public class PBHCache<K, V> implements AutoCloseable {
      */
     public @Nullable V get(@NotNull K key, @Nullable Function<@NotNull K, @Nullable V> loader) {
         Objects.requireNonNull(key, "key must not be null");
-        CacheEntry<V> entry = getOrLoadEntry(key, loader, true);
-        if (entry == null) {
-            return null;
+        lifecycleLock.readLock().lock();
+        try {
+            ensureOpen();
+            CacheEntry<V> entry = getOrLoadEntry(key, loader, true);
+            if (entry == null) {
+                return null;
+            }
+            return entry.getValue(System.nanoTime());
+        } finally {
+            lifecycleLock.readLock().unlock();
         }
-        return entry.getValue(System.nanoTime());
     }
 
     /**
@@ -143,13 +208,22 @@ public class PBHCache<K, V> implements AutoCloseable {
     public void put(@NotNull K key, @NotNull V value) {
         Objects.requireNonNull(key, "key must not be null");
         Objects.requireNonNull(value, "value must not be null");
-        long now = System.nanoTime();
-        map.compute(key, (_, existing) -> {
-            CacheEntry<V> entry = existing != null ? existing : new CacheEntry<>();
-            entry.setDirtyValue(value, now);
-            return entry;
-        });
-        triggerEvictionIfNeeded();
+        lifecycleLock.readLock().lock();
+        try {
+            ensureOpen();
+            long now = System.nanoTime();
+            map.compute(key, (_, existing) -> {
+                if (existing != null && existing.setDirtyValueIfActive(value, now)) {
+                    return existing;
+                }
+                CacheEntry<V> fresh = new CacheEntry<>();
+                fresh.setDirtyValueIfActive(value, now);
+                return fresh;
+            });
+            triggerEvictionIfNeeded();
+        } finally {
+            lifecycleLock.readLock().unlock();
+        }
     }
 
     /**
@@ -164,34 +238,63 @@ public class PBHCache<K, V> implements AutoCloseable {
      * and marks {@code key} dirty so it is strongly held until flushed.
      */
     public @Nullable V update(@NotNull K key, @Nullable Function<@NotNull K, @Nullable V> loader, @NotNull Consumer<@NotNull V> updater) {
+        Objects.requireNonNull(updater, "updater must not be null");
+        return updateIf(key, loader, v -> {
+            updater.accept(v);
+            return true;
+        });
+    }
+
+    /**
+     * Atomically loads (if absent), runs {@code updater} under a per-entry lock, and marks {@code key}
+     * dirty only when {@code updater} returns {@code true}.
+     */
+    public @Nullable V updateIf(@NotNull K key, @NotNull Predicate<@NotNull V> updater) {
+        return updateIf(key, defaultLoader, updater);
+    }
+
+    /**
+     * Atomically loads via {@code loader} (if absent), runs {@code updater} under a per-entry lock,
+     * and marks {@code key} dirty only when {@code updater} returns {@code true}.
+     * Never calls map operations while holding the entry monitor, preserving strict lock order.
+     */
+    public @Nullable V updateIf(@NotNull K key, @Nullable Function<@NotNull K, @Nullable V> loader, @NotNull Predicate<@NotNull V> updater) {
         Objects.requireNonNull(key, "key must not be null");
         Objects.requireNonNull(updater, "updater must not be null");
-        CacheEntry<V> entry = getOrLoadEntry(key, loader, true);
-        if (entry == null) {
-            return null;
-        }
-        synchronized (entry) {
-            V value = entry.getValue(System.nanoTime());
-            if (value == null) {
-                // SoftReference was cleared right before acquiring entry lock; remove and reload once.
-                map.remove(key, entry);
-                CacheEntry<V> reloaded = getOrLoadEntry(key, loader, false);
-                if (reloaded == null) {
+        lifecycleLock.readLock().lock();
+        try {
+            ensureOpen();
+            for (int attempt = 0; attempt < 8; attempt++) {
+                CacheEntry<V> entry = getOrLoadEntry(key, loader, attempt == 0);
+                if (entry == null) {
                     return null;
                 }
-                synchronized (reloaded) {
-                    V reloadedValue = reloaded.getValue(System.nanoTime());
-                    if (reloadedValue == null) {
-                        return null;
+                boolean retry = false;
+                synchronized (entry) {
+                    if (entry.isRetired()) {
+                        retry = true;
+                    } else {
+                        long now = System.nanoTime();
+                        V value = entry.getValue(now);
+                        if (value == null) {
+                            entry.retired = true;
+                            retry = true;
+                        } else {
+                            boolean changed = updater.test(value);
+                            if (changed) {
+                                entry.markDirtyIfActive(now);
+                            }
+                            return value;
+                        }
                     }
-                    updater.accept(reloadedValue);
-                    reloaded.markDirty(System.nanoTime());
-                    return reloadedValue;
+                }
+                if (retry) {
+                    map.remove(key, entry);
                 }
             }
-            updater.accept(value);
-            entry.markDirty(System.nanoTime());
-            return value;
+            return null;
+        } finally {
+            lifecycleLock.readLock().unlock();
         }
     }
 
@@ -200,9 +303,21 @@ public class PBHCache<K, V> implements AutoCloseable {
      */
     public void markDirty(@NotNull K key) {
         Objects.requireNonNull(key, "key must not be null");
-        CacheEntry<V> entry = map.get(key);
-        if (entry != null) {
-            entry.markDirty(System.nanoTime());
+        lifecycleLock.readLock().lock();
+        try {
+            ensureOpen();
+            long now = System.nanoTime();
+            for (int attempt = 0; attempt < 8; attempt++) {
+                CacheEntry<V> entry = map.get(key);
+                if (entry == null) {
+                    return;
+                }
+                if (entry.markDirtyIfActive(now)) {
+                    return;
+                }
+            }
+        } finally {
+            lifecycleLock.readLock().unlock();
         }
     }
 
@@ -211,14 +326,29 @@ public class PBHCache<K, V> implements AutoCloseable {
      */
     public void invalidate(@NotNull K key) {
         Objects.requireNonNull(key, "key must not be null");
-        map.remove(key);
+        map.computeIfPresent(key, (_, cur) -> {
+            synchronized (cur) {
+                cur.retired = true;
+            }
+            return null;
+        });
     }
 
     /**
      * Removes all entries from memory without flushing.
      */
     public void invalidateAll() {
-        map.clear();
+        for (Map.Entry<K, CacheEntry<V>> entry : map.entrySet()) {
+            map.computeIfPresent(entry.getKey(), (_, cur) -> {
+                if (cur == entry.getValue()) {
+                    synchronized (cur) {
+                        cur.retired = true;
+                    }
+                    return null;
+                }
+                return cur;
+            });
+        }
     }
 
     public int size() {
@@ -226,7 +356,7 @@ public class PBHCache<K, V> implements AutoCloseable {
     }
 
     public boolean isClosed() {
-        return closed.get();
+        return closed;
     }
 
     public @NotNull CacheStats stats() {
@@ -248,12 +378,16 @@ public class PBHCache<K, V> implements AutoCloseable {
     }
 
     /**
-     * Synchronously flushes all currently dirty entries without evicting hot objects.
+     * Synchronously flushes all currently dirty entries without evicting active hot objects.
+     * Expired entries are also evicted after a successful flush.
+     * Throws on persistence failure while retaining dirty state for retry.
      */
     public void flush() {
         flushLock.lock();
         try {
-            flushDirtySnapshots(collectDirtyAndPrune(false).dirtySnapshots());
+            ScanResult<K, V> scan = collectDirtyAndPrune(expireAfterAccessNanos > 0);
+            flushDirtySnapshots(scan.dirtySnapshots());
+            evictExpiredAfterFlush(scan.expiredDirtySnapshots());
         } finally {
             flushLock.unlock();
         }
@@ -284,7 +418,7 @@ public class PBHCache<K, V> implements AutoCloseable {
      * and enforces {@code maxSize} if exceeded.
      */
     void runMaintenance() {
-        if (closed.get()) {
+        if (closed) {
             return;
         }
         try {
@@ -296,16 +430,39 @@ public class PBHCache<K, V> implements AutoCloseable {
     }
 
     /**
-     * Fast, lock-free removal of clean entries (no disk I/O).
+     * Runs expiry-only maintenance when {@code flushInterval} is {@code null} and {@code expireAfterAccess} is set.
+     * Active (non-expired) dirty entries are not flushed by this task.
+     */
+    void runExpiryOnlyMaintenance() {
+        if (closed) {
+            return;
+        }
+        try {
+            flushLock.lock();
+            try {
+                ScanResult<K, V> scan = collectDirtyAndPrune(true);
+                List<FlushSnapshot<K, V>> expiredDirty = scan.expiredDirtySnapshots();
+                if (!expiredDirty.isEmpty()) {
+                    flushDirtySnapshots(expiredDirty);
+                    evictExpiredAfterFlush(expiredDirty);
+                }
+            } finally {
+                flushLock.unlock();
+            }
+            evictOverCapacity();
+        } catch (Throwable t) {
+            log.error("Expiry maintenance failed for cache '{}'", name, t);
+        }
+    }
+
+    /**
+     * Fast removal of clean entries (no disk I/O), preserving active writes via {@link #removeIfClean}.
      */
     void releaseCleanEntries() {
         long removed = 0;
         for (Map.Entry<K, CacheEntry<V>> mapEntry : map.entrySet()) {
-            CacheEntry<V> entry = mapEntry.getValue();
-            if (!entry.isDirty()) {
-                if (map.remove(mapEntry.getKey(), entry)) {
-                    removed++;
-                }
+            if (removeIfClean(mapEntry.getKey(), mapEntry.getValue())) {
+                removed++;
             }
         }
         if (removed > 0) {
@@ -325,7 +482,9 @@ public class PBHCache<K, V> implements AutoCloseable {
         try {
             List<FlushSnapshot<K, V>> dirty = collectDirtyAndPrune(false).dirtySnapshots();
             if (!dirty.isEmpty()) {
-                if (!flushDirtySnapshots(dirty)) {
+                try {
+                    flushDirtySnapshots(dirty);
+                } catch (Throwable t) {
                     return;
                 }
             }
@@ -344,7 +503,7 @@ public class PBHCache<K, V> implements AutoCloseable {
             long removed = 0;
             for (int i = 0; i < Math.min(targetEvict, cleanCandidates.size()); i++) {
                 Map.Entry<K, CacheEntry<V>> candidate = cleanCandidates.get(i);
-                if (!candidate.getValue().isDirty() && map.remove(candidate.getKey(), candidate.getValue())) {
+                if (removeIfClean(candidate.getKey(), candidate.getValue())) {
                     removed++;
                 }
             }
@@ -358,8 +517,9 @@ public class PBHCache<K, V> implements AutoCloseable {
 
     /**
      * Critical-level memory pressure relief: immediately drops clean entries, attempts an emergency
-     * flush of dirty entries, and clears the cache. If the flush itself throws {@link OutOfMemoryError}
-     * or any other error, the cache is still cleared immediately to keep the JVM alive.
+     * flush of dirty entries, and removes only entries that remain clean after the flush.
+     * If the flush itself throws {@link OutOfMemoryError} or any other error, force-clears the cache
+     * immediately to keep the JVM alive.
      */
     void evictAllOnCriticalMemory() {
         releaseCleanEntries();
@@ -382,12 +542,18 @@ public class PBHCache<K, V> implements AutoCloseable {
                     }
                 } catch (Throwable t) {
                     log.error("Emergency flush failed for cache '{}' under critical memory pressure; clearing cache to prevent OOM.", name, t);
+                    forceClearOnOom();
+                    return;
                 }
             }
-            long remaining = map.size();
-            map.clear();
-            if (remaining > 0) {
-                memoryPressureEvictionCount.add(remaining);
+            long removed = 0;
+            for (Map.Entry<K, CacheEntry<V>> entry : map.entrySet()) {
+                if (removeIfClean(entry.getKey(), entry.getValue())) {
+                    removed++;
+                }
+            }
+            if (removed > 0) {
+                memoryPressureEvictionCount.add(removed);
             }
         } finally {
             flushLock.unlock();
@@ -396,29 +562,61 @@ public class PBHCache<K, V> implements AutoCloseable {
 
     void forceClearOnOom() {
         long remaining = map.size();
-        map.clear();
+        invalidateAll();
         if (remaining > 0) {
             memoryPressureEvictionCount.add(remaining);
         }
     }
 
+    /**
+     * Waits for in-flight mutations, flushes all dirty entries, and closes the cache.
+     * If the final flush fails, the exception is propagated and the cache remains open with
+     * all dirty entries retained so {@code close()} or {@code flush()} can be retried.
+     */
     @Override
     public void close() {
-        if (!closed.compareAndSet(false, true)) {
-            return;
-        }
-        if (maintenanceTask != null) {
-            maintenanceTask.cancel(false);
-        }
-        if (memoryGuardEnabled) {
-            PBHCacheMemoryGuard.getInstance().unregister(this);
-        }
-        flushLock.lock();
+        lifecycleLock.writeLock().lock();
         try {
-            flushDirtySnapshots(collectDirtyAndPrune(false).dirtySnapshots());
-            map.clear();
+            if (closed) {
+                return;
+            }
+            flushLock.lock();
+            try {
+                flushDirtySnapshots(collectDirtyAndPrune(false).dirtySnapshots());
+                closed = true;
+                ScheduledFuture<?> task = this.maintenanceTask;
+                if (task != null) {
+                    task.cancel(false);
+                    this.maintenanceTask = null;
+                }
+                if (memoryGuardEnabled) {
+                    PBHCacheMemoryGuard.getInstance().unregister(this);
+                }
+                invalidateAll();
+            } finally {
+                flushLock.unlock();
+            }
         } finally {
-            flushLock.unlock();
+            lifecycleLock.writeLock().unlock();
+        }
+    }
+
+    /**
+     * Reopens a previously closed cache, restoring memory-guard registration and maintenance scheduling.
+     */
+    public void reopen() {
+        lifecycleLock.writeLock().lock();
+        try {
+            if (!closed) {
+                return;
+            }
+            closed = false;
+            if (memoryGuardEnabled) {
+                PBHCacheMemoryGuard.getInstance().register(this);
+            }
+            startMaintenance();
+        } finally {
+            lifecycleLock.writeLock().unlock();
         }
     }
 
@@ -426,13 +624,16 @@ public class PBHCache<K, V> implements AutoCloseable {
         long now = System.nanoTime();
         CacheEntry<V> existing = map.get(key);
         if (existing != null) {
-            if (existing.getValue(now) != null) {
+            if (isExpired(existing, now) && removeIfClean(key, existing)) {
+                existing = null;
+            } else if (existing.getValue(now) != null) {
                 if (countStats) {
                     hitCount.increment();
                 }
                 return existing;
+            } else {
+                removeIfClean(key, existing);
             }
-            map.remove(key, existing);
         }
         if (loader == null) {
             if (countStats) {
@@ -443,9 +644,19 @@ public class PBHCache<K, V> implements AutoCloseable {
         boolean[] wasHit = {false};
         CacheEntry<V> result = map.compute(key, (k, cur) -> {
             long computeNow = System.nanoTime();
-            if (cur != null && cur.getValue(computeNow) != null) {
-                wasHit[0] = true;
-                return cur;
+            if (cur != null) {
+                synchronized (cur) {
+                    if (!cur.isRetired()) {
+                        if (isExpired(cur, computeNow) && !cur.isDirty()) {
+                            cur.retired = true;
+                        } else if (cur.getValue(computeNow) != null) {
+                            wasHit[0] = true;
+                            return cur;
+                        } else {
+                            cur.retired = true;
+                        }
+                    }
+                }
             }
             V loaded = loader.apply(k);
             if (loaded == null) {
@@ -469,14 +680,14 @@ public class PBHCache<K, V> implements AutoCloseable {
     }
 
     private void triggerEvictionIfNeeded() {
-        if (maxSize <= 0 || closed.get() || map.size() <= maxSize) {
+        if (maxSize <= 0 || closed || map.size() <= maxSize) {
             return;
         }
         if (evictionScheduled.compareAndSet(false, true)) {
             try {
                 scheduler.execute(() -> {
                     try {
-                        if (!closed.get()) {
+                        if (!closed) {
                             evictOverCapacity();
                         }
                     } catch (Throwable t) {
@@ -495,34 +706,27 @@ public class PBHCache<K, V> implements AutoCloseable {
     private void flushDirtyAndEvictExpired() {
         flushLock.lock();
         try {
-            long scanNow = System.nanoTime();
             ScanResult<K, V> scan = collectDirtyAndPrune(true);
             List<FlushSnapshot<K, V>> dirty = scan.dirtySnapshots();
             if (dirty.isEmpty()) {
                 return;
             }
-            if (!flushDirtySnapshots(dirty)) {
-                return;
-            }
-            if (expireAfterAccessNanos <= 0) {
-                return;
-            }
-            long afterFlushNow = System.nanoTime();
-            for (FlushSnapshot<K, V> snapshot : scan.expiredDirtySnapshots()) {
-                if (!snapshot.entry().isDirty() && (afterFlushNow - snapshot.entry().getLastAccessNanos()) > expireAfterAccessNanos) {
-                    map.remove(snapshot.key(), snapshot.entry());
-                }
-            }
-            // Ensure no stale references remain if clock moved minimally
-            if (afterFlushNow < scanNow) {
-                for (FlushSnapshot<K, V> snapshot : scan.expiredDirtySnapshots()) {
-                    if (!snapshot.entry().isDirty()) {
-                        map.remove(snapshot.key(), snapshot.entry());
-                    }
-                }
-            }
+            flushDirtySnapshots(dirty);
+            evictExpiredAfterFlush(scan.expiredDirtySnapshots());
         } finally {
             flushLock.unlock();
+        }
+    }
+
+    private void evictExpiredAfterFlush(@NotNull List<FlushSnapshot<K, V>> expiredDirtySnapshots) {
+        if (expireAfterAccessNanos <= 0 || expiredDirtySnapshots.isEmpty()) {
+            return;
+        }
+        long afterFlushNow = System.nanoTime();
+        for (FlushSnapshot<K, V> snapshot : expiredDirtySnapshots) {
+            if (isExpired(snapshot.entry(), afterFlushNow)) {
+                removeIfClean(snapshot.key(), snapshot.entry());
+            }
         }
     }
 
@@ -552,7 +756,7 @@ public class PBHCache<K, V> implements AutoCloseable {
                 if (evicted >= over) {
                     break;
                 }
-                if (!candidate.getValue().isDirty() && map.remove(candidate.getKey(), candidate.getValue())) {
+                if (removeIfClean(candidate.getKey(), candidate.getValue())) {
                     evicted++;
                 }
             }
@@ -570,11 +774,10 @@ public class PBHCache<K, V> implements AutoCloseable {
                     toFlush.add(snapshot);
                 }
             }
-            if (!toFlush.isEmpty() && flushDirtySnapshots(toFlush)) {
+            if (!toFlush.isEmpty()) {
+                flushDirtySnapshots(toFlush);
                 for (FlushSnapshot<K, V> snapshot : toFlush) {
-                    if (!snapshot.entry().isDirty()) {
-                        map.remove(snapshot.key(), snapshot.entry());
-                    }
+                    removeIfClean(snapshot.key(), snapshot.entry());
                 }
             }
         } finally {
@@ -592,11 +795,10 @@ public class PBHCache<K, V> implements AutoCloseable {
             boolean dirty = entry.isDirty();
             V val = entry.peekValue();
             if (val == null) {
-                map.remove(key, entry);
+                removeIfClean(key, entry);
                 continue;
             }
-            boolean expired = evictExpiredClean && expireAfterAccessNanos > 0
-                    && (now - entry.getLastAccessNanos()) > expireAfterAccessNanos;
+            boolean expired = evictExpiredClean && isExpired(entry, now);
             if (dirty) {
                 FlushSnapshot<K, V> snapshot = entry.snapshotIfDirty(key);
                 if (snapshot != null) {
@@ -606,15 +808,15 @@ public class PBHCache<K, V> implements AutoCloseable {
                     }
                 }
             } else if (expired) {
-                map.remove(key, entry);
+                removeIfClean(key, entry);
             }
         }
         return new ScanResult<>(dirtySnapshots, expiredDirtySnapshots);
     }
 
-    private boolean flushDirtySnapshots(@NotNull List<FlushSnapshot<K, V>> snapshots) {
+    private void flushDirtySnapshots(@NotNull List<FlushSnapshot<K, V>> snapshots) {
         if (snapshots.isEmpty()) {
-            return true;
+            return;
         }
         if (flusher != null) {
             List<Map.Entry<K, V>> batch = new ArrayList<>(snapshots.size());
@@ -625,7 +827,13 @@ public class PBHCache<K, V> implements AutoCloseable {
                 flusher.accept(batch);
             } catch (Throwable t) {
                 log.error("Failed to flush {} dirty entries for cache '{}'; retaining dirty state for retry.", snapshots.size(), name, t);
-                return false;
+                if (t instanceof RuntimeException re) {
+                    throw re;
+                }
+                if (t instanceof Error err) {
+                    throw err;
+                }
+                throw new RuntimeException("Failed to flush cache '" + name + "'", t);
             }
         }
         flushCount.increment();
@@ -633,7 +841,6 @@ public class PBHCache<K, V> implements AutoCloseable {
         for (FlushSnapshot<K, V> snapshot : snapshots) {
             snapshot.entry().markFlushed(snapshot.version(), softCleanValues);
         }
-        return true;
     }
 
     public record CacheStats(
@@ -672,6 +879,7 @@ public class PBHCache<K, V> implements AutoCloseable {
         private volatile long lastAccessNanos;
         private long writeVersion;
         private long flushedVersion;
+        private boolean retired;
 
         @Nullable V getValue(long nowNanos) {
             this.lastAccessNanos = nowNanos;
@@ -694,6 +902,10 @@ public class PBHCache<K, V> implements AutoCloseable {
             return lastAccessNanos;
         }
 
+        synchronized boolean isRetired() {
+            return retired;
+        }
+
         synchronized boolean isDirty() {
             if (writeVersion > flushedVersion) {
                 return true;
@@ -707,10 +919,14 @@ public class PBHCache<K, V> implements AutoCloseable {
             return false;
         }
 
-        synchronized void setDirtyValue(@NotNull V value, long nowNanos) {
+        synchronized boolean setDirtyValueIfActive(@NotNull V value, long nowNanos) {
+            if (retired) {
+                return false;
+            }
             this.ref = value;
             this.writeVersion++;
             this.lastAccessNanos = nowNanos;
+            return true;
         }
 
         synchronized void setCleanValue(@NotNull V value, long nowNanos, boolean softClean) {
@@ -725,13 +941,17 @@ public class PBHCache<K, V> implements AutoCloseable {
             }
         }
 
-        synchronized void markDirty(long nowNanos) {
+        synchronized boolean markDirtyIfActive(long nowNanos) {
+            if (retired) {
+                return false;
+            }
             V value = peekValue();
             if (value != null) {
                 this.ref = value;
                 this.writeVersion++;
                 this.lastAccessNanos = nowNanos;
             }
+            return true;
         }
 
         synchronized @Nullable <K> FlushSnapshot<K, V> snapshotIfDirty(@NotNull K key) {
