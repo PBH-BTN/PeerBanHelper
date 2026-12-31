@@ -89,6 +89,22 @@ public class PBHCache<K, V> implements RemovalListener<K, V>, AutoCloseable, Cac
         }
     }
 
+    public void clear() {
+        flushLock.lock();
+        try {
+            pendingRemovals.clear();
+            suppressRemoval.set(true);
+            try {
+                delegate.invalidateAll();
+            } finally {
+                suppressRemoval.remove();
+            }
+            pendingRemovals.clear();
+        } finally {
+            flushLock.unlock();
+        }
+    }
+
     public void flushPendingRemovals() {
         if (removeCallback == null) return;
         flushLock.lock();

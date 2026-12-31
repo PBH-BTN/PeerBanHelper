@@ -28,6 +28,7 @@ import org.jetbrains.annotations.NotNull;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
@@ -105,14 +106,18 @@ public final class BtnAbilitySubmitSwarm extends AbstractBtnAbility {
                     var pair = getMemCursor();
                     long lastTimeSeen = pair.getLeft();
                     long id = pair.getRight();
+                    OffsetDateTime cursorTime = OffsetDateTime.ofInstant(Instant.ofEpochMilli(lastTimeSeen), ZoneId.systemDefault());
                     var result = swarmDao.page(page, new LambdaQueryWrapper<TrackedSwarmEntity>()
-                            .ge(TrackedSwarmEntity::getLastTimeSeen, java.time.OffsetDateTime.ofInstant(Instant.ofEpochMilli(lastTimeSeen), ZoneId.systemDefault()))
-                            .gt(TrackedSwarmEntity::getId, id)
+                            .and(w -> w.gt(TrackedSwarmEntity::getLastTimeSeen, cursorTime)
+                                    .or(o -> o.eq(TrackedSwarmEntity::getLastTimeSeen, cursorTime)
+                                            .gt(TrackedSwarmEntity::getId, id)))
                             .orderByAsc(TrackedSwarmEntity::getLastTimeSeen, TrackedSwarmEntity::getId)
                     );
                     if (result.getRecords().isEmpty()) break;
                     var resultPair = createSubmitRequest(result.getRecords());
-                    setMemCursor(resultPair.getLeft(), resultPair.getRight());
+                    if (!setMemCursor(resultPair.getLeft(), resultPair.getRight())) {
+                        log.warn("Failed to persist BtnAbilitySubmitSwarm.cursor={},{}", resultPair.getLeft(), resultPair.getRight());
+                    }
                     requests++;
                     size += result.getRecords().size();
                 } while (page.hasNext());
@@ -146,6 +151,8 @@ public final class BtnAbilitySubmitSwarm extends AbstractBtnAbility {
             } else {
                 return Pair.of(swarmEntities.getLast().getLastTimeSeen().toInstant().toEpochMilli(), swarmEntities.getLast().getId());
             }
+        } catch (IllegalStateException e) {
+            throw e;
         } catch (Exception e) {
             log.error(tlUI(Lang.BTN_REQUEST_FAILS, e.getMessage()), e);
             setLastStatus(false, new TranslationComponent(Lang.BTN_HTTP_ERROR, -1, e.getMessage()));

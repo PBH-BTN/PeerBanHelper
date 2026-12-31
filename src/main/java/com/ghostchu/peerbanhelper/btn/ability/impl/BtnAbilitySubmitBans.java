@@ -101,9 +101,14 @@ public final class BtnAbilitySubmitBans extends AbstractBtnAbility {
                 int requests = 0;
                 Page<HistoryEntity> page = new Page<>(1, 100); // 每页处理 100 条
                 do {
-                    var result = historyDao.page(page, new LambdaQueryWrapper<HistoryEntity>().gt(HistoryEntity::getId, getMemCursor()));
+                    var result = historyDao.page(page, new LambdaQueryWrapper<HistoryEntity>()
+                            .gt(HistoryEntity::getId, getMemCursor())
+                            .orderByAsc(HistoryEntity::getId));
                     if (result.getRecords().isEmpty()) break;
-                    setMemCursor(createSubmitRequest(result.getRecords()));
+                    long newCursor = createSubmitRequest(result.getRecords());
+                    if (!setMemCursor(newCursor)) {
+                        log.warn("Failed to persist BtnAbilitySubmitBans.cursor={}", newCursor);
+                    }
                     requests++;
                     size += result.getRecords().size();
                 } while (page.hasNext());
@@ -143,6 +148,8 @@ public final class BtnAbilitySubmitBans extends AbstractBtnAbility {
             } else {
                 return historyEntities.getLast().getId();
             }
+        } catch (IllegalStateException e) {
+            throw e;
         } catch (Exception e) {
             log.error(tlUI(Lang.BTN_REQUEST_FAILS, e.getMessage()), e);
             setLastStatus(false, new TranslationComponent(Lang.BTN_HTTP_ERROR, -1, e.getMessage()));
