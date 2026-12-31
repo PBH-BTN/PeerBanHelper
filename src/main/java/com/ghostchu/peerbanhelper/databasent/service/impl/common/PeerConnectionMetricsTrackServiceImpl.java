@@ -29,7 +29,7 @@ public class PeerConnectionMetricsTrackServiceImpl extends AbstractCommonService
     private final PBHCache<@NotNull CacheKey, @NotNull PeerConnectionMetricsTrackEntity> cache = PBHCache
             .<CacheKey, PeerConnectionMetricsTrackEntity>builder()
             .name("peer-connection-metrics")
-            .maxSize(ExternalSwitch.parseInt("pbh.module.session-analyse-service-module.cache-size", 1000))
+            .maxSize(ExternalSwitch.parseInt("pbh.module.session-analyse-service-module.cache-size", 4000))
             .expireAfterAccess(Duration.ofMinutes(3))
             .flushInterval(Duration.ofSeconds(30))
             .softCleanValues(true)
@@ -45,7 +45,12 @@ public class PeerConnectionMetricsTrackServiceImpl extends AbstractCommonService
 
     @Override
     public void flushAll() {
-        cache.flush();
+        cache.flushAll();
+    }
+
+    @Override
+    public void withFlushLock(@NotNull Runnable action) {
+        cache.withFlushLock(action);
     }
 
     @Override
@@ -53,16 +58,22 @@ public class PeerConnectionMetricsTrackServiceImpl extends AbstractCommonService
         cache.close();
     }
 
-    private void batchFlushDatabase(List<PeerConnectionMetricsTrackEntity> entities) {
+    private void batchFlushDatabase(List<PeerConnectionMetricsTrackEntity> list) {
+        if (list.isEmpty()) return;
         transactionTemplate.execute(_ -> {
-            entities.forEach(baseMapper::upsert);
+            list.forEach(baseMapper::upsert);
             return null;
         });
     }
 
     @Override
     public int deleteEntries(@NotNull List<PeerConnectionMetricsTrackEntity> entities) {
-        return baseMapper.deleteByIds(entities);
+        if (entities.isEmpty()) return 0;
+        int deleted = 0;
+        for (int i = 0; i < entities.size(); i += 500) {
+            deleted += baseMapper.deleteByIds(entities.subList(i, Math.min(i + 500, entities.size())));
+        }
+        return deleted;
     }
 
     @Override

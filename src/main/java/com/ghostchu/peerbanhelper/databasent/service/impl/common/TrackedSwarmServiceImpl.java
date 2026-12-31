@@ -22,16 +22,19 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicLong;
 
 @Component
 @Slf4j
 public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmMapper, TrackedSwarmEntity> implements TrackedSwarmService {
+    private static final Duration LAST_TIME_SEEN_REFRESH_INTERVAL = Duration.ofHours(1);
     @Autowired
     private TransactionTemplate transactionTemplate;
+    private final AtomicLong purgedCount = new AtomicLong(0);
     private final PBHCache<@NotNull CacheKey, @NotNull TrackedSwarmEntity> cache = PBHCache
             .<CacheKey, TrackedSwarmEntity>builder()
             .name("tracked-swarm")
-            .maxSize(ExternalSwitch.parseInt("pbh.module.swarm-tracking-module.cache-size", 1000))
+            .maxSize(ExternalSwitch.parseInt("pbh.module.swarm-tracking-module.cache-size", 4000))
             .expireAfterAccess(Duration.ofMinutes(3))
             .flushInterval(Duration.ofSeconds(30))
             .softCleanValues(true)
@@ -94,7 +97,8 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
                     OffsetDateTime.now(),
                     OffsetDateTime.now(),
                     peer.getDownloadSpeed(),
-                    peer.getUploadSpeed()
+                    peer.getUploadSpeed(),
+                    peer.getExtensions()
             );
             entity.setDirty(true);
             return entity;
@@ -112,15 +116,21 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
             cachedEntity.setClientName(peer.getClientName());
             cachedEntity.setPeerId(peer.getPeerId());
             cachedEntity.setLastFlags(peer.getFlags() == null ? "" : peer.getFlags().getLtStdString());
-            cachedEntity.setLastTimeSeen(OffsetDateTime.now());
             cachedEntity.setDownloadSpeedMax(Math.max(peer.getDownloadSpeed(), cachedEntity.getDownloadSpeedMax()));
             cachedEntity.setUploadSpeedMax(Math.max(peer.getUploadSpeed(), cachedEntity.getUploadSpeedMax()));
+            cachedEntity.setExtensions(peer.getExtensions());
+            OffsetDateTime now = OffsetDateTime.now();
+            if (cachedEntity.isDirty()
+                    || cachedEntity.getLastTimeSeen() == null
+                    || cachedEntity.getLastTimeSeen().isBefore(now.minus(LAST_TIME_SEEN_REFRESH_INTERVAL))) {
+                cachedEntity.setLastTimeSeen(now);
+            }
         });
     }
 
     @Override
     public void flushAll() {
-        cache.flush();
+        cache.flushAll();
     }
 
     @Override
@@ -129,16 +139,42 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
     }
 
     private void batchFlushDatabase(List<TrackedSwarmEntity> entities) {
-        transactionTemplate.execute(_ -> {
-            entities.forEach(baseMapper::upsert);
-            return null;
-        });
+        var list = entities.stream()
+                .filter(TrackedSwarmEntity::isDirty)
+                .toList();
+        if (list.isEmpty()) return;
+        list.forEach(entity -> entity.setDirty(false));
+        try {
+            transactionTemplate.execute(_ -> {
+                list.forEach(baseMapper::upsert);
+                return null;
+            });
+        } catch (Throwable t) {
+            list.forEach(entity -> entity.setDirty(true));
+            throw t;
+        }
     }
 
     @Override
     public void resetTable() {
-        cache.invalidateAll();
-        baseMapper.resetTable();
+        cache.withFlushLock(() -> {
+            baseMapper.resetTable();
+            cache.invalidateAll();
+            purgedCount.set(0);
+        });
+    }
+
+    @Override
+    public long cleanup(@NotNull OffsetDateTime before) {
+        flushAll();
+        return splitBatchDelete(new LambdaQueryWrapper<TrackedSwarmEntity>()
+                .select(TrackedSwarmEntity::getId)
+                .lt(TrackedSwarmEntity::getLastTimeSeen, before), purgedCount::addAndGet);
+    }
+
+    @Override
+    public long getTotalTrackedCount() {
+        return count() + purgedCount.get();
     }
 
     record CacheKey(String ip, int port, String infoHash, String downloader) {

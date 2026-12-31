@@ -2,6 +2,16 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.ghostchu.peerbanhelper.databasent.mapper.java.PeerRecordMapper">
 
+    <select id="sessionBetween" resultType="long">
+        SELECT COUNT(DISTINCT address)
+        FROM peer_records
+        WHERE last_time_seen &gt;= #{startAt}
+          AND first_time_seen &lt;= #{endAt}
+        <if test="downloader != null and downloader != '' and downloader != &quot;%&quot;">
+            AND downloader = #{downloader}
+        </if>
+    </select>
+
     <resultMap id="queryAddressTotalTraffic" type="com.ghostchu.peerbanhelper.databasent.dto.IPAddressTotalTraffic">
         <result property="totalUploaded" column="uploaded_total"/>
         <result property="totalDownloaded" column="downloaded_total"/>
@@ -26,6 +36,25 @@
         GROUP BY address
     </select>
 
+    <resultMap id="queryAddressSummary" type="com.ghostchu.peerbanhelper.databasent.dto.IPAddressSummary">
+        <result property="recordCount" column="record_count"/>
+        <result property="totalUploaded" column="uploaded_total"/>
+        <result property="totalDownloaded" column="downloaded_total"/>
+        <result property="firstTimeSeen" column="firstTimeSeen"/>
+        <result property="lastTimeSeen" column="lastTimeSeen"/>
+    </resultMap>
+
+    <select id="queryAddressSummary" resultMap="queryAddressSummary">
+        SELECT COUNT(*) AS record_count,
+               SUM(uploaded) AS uploaded_total,
+               SUM(downloaded) AS downloaded_total,
+               MIN(first_time_seen) AS firstTimeSeen,
+               MAX(last_time_seen) AS lastTimeSeen
+        FROM peer_records
+        WHERE address = #{address}
+        GROUP BY address
+    </select>
+
     <select id="queryAccessHistoryByIp" resultType="com.ghostchu.peerbanhelper.databasent.table.PeerRecordEntity">
         SELECT * FROM peer_records
         WHERE address = #{ip}
@@ -33,8 +62,8 @@
     </select>
 
     <resultMap id="queryClientAnalyse" type="com.ghostchu.peerbanhelper.databasent.dto.ClientAnalyseResult">
-        <result property="peerId" column="peerId"/>
-        <result property="clientName" column="clientName"/>
+        <result property="peerId" column="peer_id"/>
+        <result property="clientName" column="client_name"/>
         <result property="uploaded" column="uploaded"/>
         <result property="downloaded" column="downloaded"/>
         <result property="count" column="ct"/>
@@ -49,6 +78,19 @@
         </if>
         GROUP BY peer_id, client_name
         ORDER BY ${orderBySql}
+    </select>
+
+    <select id="countClientAnalyse" resultType="long">
+        SELECT COUNT(*)
+        FROM (
+            SELECT 1
+            FROM peer_records
+            WHERE first_time_seen &gt;= #{startAt} AND last_time_seen &lt;= #{endAt} AND uploaded &gt; 0 AND downloaded &gt; 0
+            <if test="downloader != null">
+                AND downloader = #{downloader}
+            </if>
+            GROUP BY peer_id, client_name
+        ) grouped_clients
     </select>
 
     <!-- 批量统计Torrent的访问记录数量 -->
@@ -80,7 +122,7 @@
         uploaded, uploaded_offset, upload_speed,
         downloaded, downloaded_offset, download_speed,
         last_flags, first_time_seen, last_time_seen,
-        peer_geoip
+        peer_geoip, extensions
         )
         VALUES (
         #{e.address}, #{e.port}, #{e.torrentId}, #{e.downloader},
@@ -88,7 +130,8 @@
         #{e.uploaded}, #{e.uploadedOffset}, #{e.uploadSpeed},
         #{e.downloaded}, #{e.downloadedOffset}, #{e.downloadSpeed},
         #{e.lastFlags}, #{e.firstTimeSeen}, #{e.lastTimeSeen},
-        #{e.peerGeoIp, typeHandler=com.ghostchu.peerbanhelper.databasent.driver.common.JsonTypeHandlerForwarder}
+        #{e.peerGeoIp, typeHandler=com.ghostchu.peerbanhelper.databasent.driver.common.JsonTypeHandlerForwarder},
+        #{e.extensions, typeHandler=com.ghostchu.peerbanhelper.databasent.driver.common.JsonTypeHandlerForwarder}
         )
         ON CONFLICT (address, torrent_id, downloader) DO UPDATE SET
             uploaded = CASE
@@ -109,7 +152,8 @@
             peer_id = excluded.peer_id,
             client_name = excluded.client_name,
             last_flags = excluded.last_flags,
-            last_time_seen = excluded.last_time_seen
+            last_time_seen = excluded.last_time_seen,
+            extensions = excluded.extensions
         WHERE excluded.last_time_seen >= peer_records.last_time_seen;
     </insert>
 </mapper>

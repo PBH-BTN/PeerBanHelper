@@ -105,9 +105,11 @@ public final class BtnAbilitySubmitSwarm extends AbstractBtnAbility {
                     var pair = getMemCursor();
                     long lastTimeSeen = pair.getLeft();
                     long id = pair.getRight();
+                    var cursorTs = java.time.OffsetDateTime.ofInstant(Instant.ofEpochMilli(lastTimeSeen), ZoneId.systemDefault());
                     var result = swarmDao.page(page, new LambdaQueryWrapper<TrackedSwarmEntity>()
-                            .ge(TrackedSwarmEntity::getLastTimeSeen, java.time.OffsetDateTime.ofInstant(Instant.ofEpochMilli(lastTimeSeen), ZoneId.systemDefault()))
-                            .gt(TrackedSwarmEntity::getId, id)
+                            .and(w -> w.gt(TrackedSwarmEntity::getLastTimeSeen, cursorTs)
+                                    .or(o -> o.eq(TrackedSwarmEntity::getLastTimeSeen, cursorTs)
+                                            .gt(TrackedSwarmEntity::getId, id)))
                             .orderByAsc(TrackedSwarmEntity::getLastTimeSeen, TrackedSwarmEntity::getId)
                     );
                     if (result.getRecords().isEmpty()) break;

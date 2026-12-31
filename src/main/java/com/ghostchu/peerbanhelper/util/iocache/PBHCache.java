@@ -260,6 +260,26 @@ public class PBHCache<K, V> implements AutoCloseable {
     }
 
     /**
+     * Alias for {@link #flush()}.
+     */
+    public void flushAll() {
+        flush();
+    }
+
+    /**
+     * Runs {@code action} while holding this cache's flush lock to serialize against background flushes.
+     */
+    public void withFlushLock(@NotNull Runnable action) {
+        Objects.requireNonNull(action, "action must not be null");
+        flushLock.lock();
+        try {
+            action.run();
+        } finally {
+            flushLock.unlock();
+        }
+    }
+
+    /**
      * Runs a background maintenance pass: flushes dirty entries, evicts idle expired entries,
      * and enforces {@code maxSize} if exceeded.
      */

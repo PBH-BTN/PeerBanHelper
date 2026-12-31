@@ -101,7 +101,9 @@ public final class BtnAbilitySubmitBans extends AbstractBtnAbility {
                 int requests = 0;
                 Page<HistoryEntity> page = new Page<>(1, 100); // 每页处理 100 条
                 do {
-                    var result = historyDao.page(page, new LambdaQueryWrapper<HistoryEntity>().gt(HistoryEntity::getId, getMemCursor()));
+                    var result = historyDao.page(page, new LambdaQueryWrapper<HistoryEntity>()
+                            .gt(HistoryEntity::getId, getMemCursor())
+                            .orderByAsc(HistoryEntity::getId));
                     if (result.getRecords().isEmpty()) break;
                     setMemCursor(createSubmitRequest(result.getRecords()));
                     requests++;

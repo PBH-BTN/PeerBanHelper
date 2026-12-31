@@ -164,6 +164,8 @@ export interface SessionAnalyse {
 export interface SwarmTracking {
   enabled: boolean
   data_flush_interval: number
+  data_retention_time: number
+  data_cleanup_interval: number
 }
 
 export interface PeerRecording {

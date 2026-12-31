@@ -58,14 +58,27 @@ public class PeerRecordingServiceModule extends AbstractFeatureModule implements
     private BackgroundTaskManager backgroundTaskManager;
 
     public void flush() {
-        diskWriteCache.flush();
+        diskWriteCache.flushAll();
     }
 
-    private void batchFlushDatabase(List<PeerRecordServiceImpl.PeerRecordCachingEntire> list) {
-        transactionTemplate.execute(_ -> {
-            list.forEach(peerRecordDao::flushToDatabase);
-            return null;
-        });
+    private void backFlushDatabase0(PeerRecordServiceImpl.PeerRecordCachingEntire value) {
+        peerRecordDao.flushToDatabase(value);
+    }
+
+    private void batchFlushDatabase(List<PeerRecordServiceImpl.PeerRecordCachingEntire> entries) {
+        var dirty = entries.stream()
+                .filter(PeerRecordServiceImpl.PeerRecordCachingEntire::isDirty)
+                .toList();
+        if (dirty.isEmpty()) return;
+        try {
+            transactionTemplate.execute(_ -> {
+                dirty.forEach(this::backFlushDatabase0);
+                return null;
+            });
+        } catch (Throwable t) {
+            dirty.forEach(entry -> entry.setDirty(true));
+            throw t;
+        }
     }
 
 
@@ -89,13 +102,22 @@ public class PeerRecordingServiceModule extends AbstractFeatureModule implements
                     return !peer.isHandshaking();
                 })
                 .forEach(peer -> {
-                    CacheKey cacheKey = new CacheKey(downloader, new TorrentWrapper(torrent), peer.getPeerAddress());
-                    var current = new PeerRecordServiceImpl.PeerRecordCachingEntire(OffsetDateTime.now(),
-                            downloader.getId(), new TorrentWrapper(torrent), new PeerWrapper(peer), true);
-                    var inCache = diskWriteCache.getIfPresent(cacheKey);
-                    if (inCache == null || !inCache.equals(current)) {
-                        diskWriteCache.put(cacheKey, current);
-                    }
+                    TorrentWrapper torrentWrapper = new TorrentWrapper(torrent);
+                    PeerWrapper peerWrapper = new PeerWrapper(peer);
+                    CacheKey cacheKey = new CacheKey(downloader.getId(), torrentWrapper.getHash(), peer.getPeerAddress());
+                    diskWriteCache.update(cacheKey, _ -> new PeerRecordServiceImpl.PeerRecordCachingEntire(
+                            OffsetDateTime.now(), downloader.getId(), torrentWrapper, peerWrapper, true), inCache -> {
+                        boolean torrentChanged = !java.util.Objects.equals(inCache.getTorrent().getName(), torrentWrapper.getName())
+                                || inCache.getTorrent().getSize() != torrentWrapper.getSize()
+                                || inCache.getTorrent().isPrivateTorrent() != torrentWrapper.isPrivateTorrent();
+                        boolean peerChanged = !java.util.Objects.equals(inCache.getPeer(), peerWrapper);
+                        if (torrentChanged || peerChanged) {
+                            inCache.setTimestamp(OffsetDateTime.now());
+                            inCache.setTorrent(torrentWrapper);
+                            inCache.setPeer(peerWrapper);
+                            inCache.setDirty(true);
+                        }
+                    });
                 });
     }
 
@@ -158,7 +180,7 @@ public class PeerRecordingServiceModule extends AbstractFeatureModule implements
         }
     }
 
-    private record CacheKey(Downloader downloader, TorrentWrapper torrent, PeerAddress peerAddress) {
+    private record CacheKey(String downloaderId, String torrentHash, PeerAddress peerAddress) {
 
     }
 }

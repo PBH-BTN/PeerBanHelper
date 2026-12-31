@@ -36,7 +36,7 @@ import java.time.OffsetDateTime;
  */
 @UsesJava8
 public class OffsetDateTimeTypeHandlerForwarder extends BaseTypeHandler<OffsetDateTime> {
-    private BaseTypeHandler<OffsetDateTime> handler;
+    private volatile BaseTypeHandler<OffsetDateTime> handler;
 
     private void prepareTypeHandler() {
         if (handler == null) {

@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.spring.service.IService;
 import com.ghostchu.peerbanhelper.databasent.dto.ClientAnalyseResult;
+import com.ghostchu.peerbanhelper.databasent.dto.IPAddressSummary;
 import com.ghostchu.peerbanhelper.databasent.dto.IPAddressTimeSeen;
 import com.ghostchu.peerbanhelper.databasent.dto.IPAddressTotalTraffic;
 import com.ghostchu.peerbanhelper.databasent.service.impl.common.PeerRecordServiceImpl;
@@ -23,7 +24,7 @@ public interface PeerRecordService extends IService<PeerRecordEntity> {
 
     void flushToDatabase(PeerRecordServiceImpl.PeerRecordCachingEntire tasks);
 
-    long sessionBetween(@NotNull String downloader, @NotNull OffsetDateTime startAt, @NotNull OffsetDateTime endAt);
+    long sessionBetween(@Nullable String downloader, @NotNull OffsetDateTime startAt, @NotNull OffsetDateTime endAt);
 
     @NotNull Page<PeerRecordEntity> getPendingSubmitPeerRecords(@NotNull Pageable pageable, @NotNull OffsetDateTime afterThan);
 
@@ -32,6 +33,8 @@ public interface PeerRecordService extends IService<PeerRecordEntity> {
     IPAddressTotalTraffic queryAddressTotalTraffic(@NotNull InetAddress inet);
 
     IPAddressTimeSeen queryAddressTimeSeen(@NotNull InetAddress inet);
+
+    IPAddressSummary queryAddressSummary(@NotNull InetAddress inet);
 
     @NotNull IPage<PeerRecordEntity> queryAccessHistoryByIp(@NotNull Page<PeerRecordEntity> page, @NotNull InetAddress ip, @NotNull Orderable orderable);
 

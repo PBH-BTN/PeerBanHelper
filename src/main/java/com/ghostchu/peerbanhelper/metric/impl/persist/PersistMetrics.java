@@ -138,7 +138,8 @@ public final class PersistMetrics implements BasicMetrics {
                     metadata.getPeer().getFlags() == null ? null : metadata.getPeer().getFlags(),
                     metadata.getDownloader().id(),
                     metadata.getStructuredData() == null ? null : metadata.getStructuredData(),
-                    geoIpData
+                    geoIpData,
+                    metadata.getPeer().getExtensions()
             ));
         });
     }

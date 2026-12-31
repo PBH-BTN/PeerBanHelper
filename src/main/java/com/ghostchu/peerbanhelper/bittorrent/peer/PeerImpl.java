@@ -5,6 +5,8 @@ import lombok.Setter;
 import org.jetbrains.annotations.NotNull;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.List;
 
 @Setter
 public final class PeerImpl implements Peer {
@@ -18,8 +20,13 @@ public final class PeerImpl implements Peer {
     private double progress;
     private PeerFlag flags;
     private boolean handshaking;
+    private List<String> extensions;
 
     public PeerImpl(PeerAddress peerAddress, byte[] peerId, String clientName, long downloadSpeed, long downloaded, long uploadSpeed, long uploaded, double progress, PeerFlag flags, boolean handshaking) {
+        this(peerAddress, peerId, clientName, downloadSpeed, downloaded, uploadSpeed, uploaded, progress, flags, handshaking, Collections.emptyList());
+    }
+
+    public PeerImpl(PeerAddress peerAddress, byte[] peerId, String clientName, long downloadSpeed, long downloaded, long uploadSpeed, long uploaded, double progress, PeerFlag flags, boolean handshaking, List<String> extensions) {
         this.peerAddress = peerAddress;
         this.peerId = peerId;
         this.clientName = clientName;
@@ -30,6 +37,7 @@ public final class PeerImpl implements Peer {
         this.progress = progress;
         this.flags = flags;
         this.handshaking = handshaking;
+        this.extensions = extensions == null ? Collections.emptyList() : extensions;
     }
 
     @Override
@@ -84,5 +92,10 @@ public final class PeerImpl implements Peer {
 
     public void setPeerAddress(@NotNull PeerAddress peerAddress) {
         this.peerAddress = peerAddress;
+    }
+
+    @Override
+    public List<String> getExtensions() {
+        return extensions;
     }
 }

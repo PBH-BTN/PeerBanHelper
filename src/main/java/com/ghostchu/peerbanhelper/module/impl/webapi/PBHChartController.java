@@ -7,12 +7,14 @@ import com.ghostchu.peerbanhelper.bittorrent.peer.PeerFlag;
 import com.ghostchu.peerbanhelper.databasent.dto.ClientAnalyseResult;
 import com.ghostchu.peerbanhelper.databasent.dto.TrafficDataComputed;
 import com.ghostchu.peerbanhelper.databasent.service.HistoryService;
+import com.ghostchu.peerbanhelper.databasent.service.PeerConnectionExtensionsService;
 import com.ghostchu.peerbanhelper.databasent.service.PeerConnectionMetricsService;
 import com.ghostchu.peerbanhelper.databasent.service.PeerRecordService;
 import com.ghostchu.peerbanhelper.databasent.service.TrafficJournalService;
 import com.ghostchu.peerbanhelper.databasent.table.HistoryEntity;
 import com.ghostchu.peerbanhelper.databasent.table.PeerRecordEntity;
 import com.ghostchu.peerbanhelper.module.AbstractFeatureModule;
+import com.ghostchu.peerbanhelper.module.impl.webapi.dto.PeerConnectionExtensionsDTO;
 import com.ghostchu.peerbanhelper.module.impl.webapi.dto.PeerConnectionMetricsDTO;
 import com.ghostchu.peerbanhelper.module.impl.webapi.dto.SimpleOffsetDateTimeIntKVDTO;
 import com.ghostchu.peerbanhelper.module.impl.webapi.dto.SimpleStringIntKVDTO;
@@ -70,6 +72,8 @@ public final class PBHChartController extends AbstractFeatureModule {
     private IPDBManager iPDBManager;
     @Autowired
     private PeerConnectionMetricsService peerConnectionMetricDao;
+    @Autowired
+    private PeerConnectionExtensionsService peerConnectionExtensionsDao;
 
     @Override
     public boolean isConfigurable() {
@@ -110,6 +114,11 @@ public final class PBHChartController extends AbstractFeatureModule {
                 .get(
                         "/api/chart/sessionAnalyse",
                         this::handleSessionAnalyse,
+                        Role.USER_READ,
+                        Role.PBH_PLUS)
+                .get(
+                        "/api/chart/extensionAnalyse",
+                        this::handleExtensionAnalyse,
                         Role.USER_READ,
                         Role.PBH_PLUS)
                 .get(
@@ -164,6 +173,26 @@ public final class PBHChartController extends AbstractFeatureModule {
     }
 
     @ApiOperation(
+            summary = "Read peer connection extension support metrics over time",
+            response = PeerConnectionExtensionsDTO.class,
+            container = ApiOperation.Container.LIST,
+            tag = "Charts",
+            timeRange = true,
+            parameters = {
+                @ApiParameter(
+                        name = "downloader",
+                        required = false,
+                        description = "Optional downloader identifier.",
+                        type = String.class)
+            })
+    private void handleExtensionAnalyse(@NotNull Context ctx) {
+        var timeQueryModel = WebUtil.parseTimeQueryModel(ctx);
+        var downloader = ctx.queryParam("downloader");
+        var data = peerConnectionExtensionsDao.getExtensionsSince(timeQueryModel.startAt(), timeQueryModel.endAt(), downloader);
+        ctx.json(new StdResp(true, null, data));
+    }
+
+    @ApiOperation(
             summary = "Count sessions overlapping a time range",
             response = Long.class,
             tag = "Charts",
@@ -178,8 +207,8 @@ public final class PBHChartController extends AbstractFeatureModule {
     private void handleSessionBetween(@NotNull Context ctx) {
         var timeQueryModel = WebUtil.parseTimeQueryModel(ctx);
         String downloader = ctx.queryParam("downloader");
-        if (downloader == null || downloader.isBlank()) {
-            downloader = "%";
+        if (downloader != null && downloader.isBlank()) {
+            downloader = null;
         }
         // 从 startAt 到 endAt，每天的开始时间戳
         ctx.json(new StdResp(true, null, peerRecordService.sessionBetween(downloader, timeQueryModel.startAt(), timeQueryModel.endAt())));

@@ -176,8 +176,8 @@ public class BanList {
         try {
             lock.writeLock().lock();
             map.forEach((k, v) -> {
-                if (k == null || v == null) {
-                    log.warn("BanMetadata or IPAddress is null while adding to BanList via addAll, skipping! key={}, value={}", k, v);
+                if (v == null) {
+                    log.warn("BanMetadata is null for IPAddress: {} while adding to BanList via addAll, unexpected!", k);
                 } else {
                     delegate.put(k.toPrefixBlock(), v);
                 }

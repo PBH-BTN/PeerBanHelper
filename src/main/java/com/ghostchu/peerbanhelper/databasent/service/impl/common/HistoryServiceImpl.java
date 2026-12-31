@@ -38,9 +38,30 @@ public class HistoryServiceImpl extends AbstractCommonService<HistoryMapper, His
 
     @Override
     public IPage<PeerBanCount> getBannedIps(@NotNull Page<PeerBanCount> page, @Nullable String filter) {
-        return readOnly.execute(_ -> filter != null && !filter.isEmpty()
-                ? baseMapper.getBannedIpsWithFilter(page, filter)
-                : baseMapper.getBannedIpsWithoutFilter(page));
+        boolean hasFilter = filter != null && !filter.isEmpty();
+        return readOnly.execute(_ -> {
+            if (!page.searchCount()) {
+                return hasFilter
+                        ? baseMapper.getBannedIpsWithFilter(page, filter)
+                        : baseMapper.getBannedIpsWithoutFilter(page);
+            }
+            long total = hasFilter
+                    ? baseMapper.countDistinctIpWithFilter(filter)
+                    : baseMapper.countDistinctIp();
+            page.setTotal(total);
+            if (total == 0) {
+                page.setRecords(Collections.emptyList());
+                return page;
+            }
+            page.setSearchCount(false);
+            try {
+                return hasFilter
+                        ? baseMapper.getBannedIpsWithFilter(page, filter)
+                        : baseMapper.getBannedIpsWithoutFilter(page);
+            } finally {
+                page.setSearchCount(true);
+            }
+        });
     }
 
     @Override
@@ -89,6 +110,7 @@ public class HistoryServiceImpl extends AbstractCommonService<HistoryMapper, His
         field = field.replaceAll("([a-z])([A-Z])", "$1_$2").toLowerCase();
         return switch (field) {
             case "torrent_name" -> "t.name";
+            case "size" -> "t.size";
             case "module" -> "module_name";
             case "module_name" -> "h.module_name";
             case "client_name", "peer_client_name" -> "h.peer_client_name";

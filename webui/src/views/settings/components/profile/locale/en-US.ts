@@ -219,6 +219,14 @@ export default {
     'Data flush interval',
   'page.settings.tab.profile.module.peerAnalyseService.swarmTracking.dataFlushInterval.tips':
     'Time interval to write Peer Swarm data to the temporary on-disk database',
+  'page.settings.tab.profile.module.peerAnalyseService.swarmTracking.dataRetentionTime':
+    'Data retention time',
+  'page.settings.tab.profile.module.peerAnalyseService.swarmTracking.dataRetentionTime.tips':
+    'Retention time for Peer Swarm data; data older than this will be deleted during cleanup (set to 0 or negative to disable)',
+  'page.settings.tab.profile.module.peerAnalyseService.swarmTracking.dataCleanupInterval':
+    'Data cleanup interval',
+  'page.settings.tab.profile.module.peerAnalyseService.swarmTracking.dataCleanupInterval.tips':
+    'Time interval to execute expired data cleanup tasks (set to 0 or negative to disable, takes effect after restart)',
   'page.settings.tab.profile.module.peerAnalyseService.peerRecording.title':
     'Peer Recording Service',
   'page.settings.tab.profile.module.peerAnalyseService.peerRecording.enable.tips':

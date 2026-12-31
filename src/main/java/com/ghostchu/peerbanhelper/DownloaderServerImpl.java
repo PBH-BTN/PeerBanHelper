@@ -371,7 +371,7 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
         banList.forEach((key, v) -> {
             if (v == null || v.getUnbanAt() == null || OffsetDateTime.now().isAfter(v.getUnbanAt())) {
                 removeBan.add(key);
-                if (v != null) {
+                if (v != null) { // NPE bug
                     metadata.add(v);
                 }
             }

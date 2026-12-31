@@ -1,4 +1,4 @@
-config-version: 44
+config-version: 46
 # Check interval (Timeunit: ms)
 # 检查频率（单位：毫秒）
 check-interval: 5000
@@ -488,12 +488,25 @@ module:
       cleanup-interval: 3600000
       # 旧数据轮转删除时间
       data-retention-time: 15552000000
+    # 扩展协议统计与分析服务 - Extension Analyse Service
+    # 记录在统计周期内的 Peer 扩展协议支持情况，生成统计数据报表
+    # Record the peer extension support data in the analyse interval, generate statistical report
+    extension-analyse:
+      enabled: true
+      # 数据刷写间隔时间
+      data-flush-interval: 3600000
+      # 数据汇总和清理间隔时间
+      cleanup-interval: 3600000
+      # 旧数据轮转删除时间
+      data-retention-time: 15552000000
     # 用户群跟踪服务 - Swarm Tracking Service
     # 为 BTN 种群跟踪和其它类似所需该数据的功能提供数据支持，并跟踪本次运行会话期间的对等体数据，在重启后数据将自动删除
     # Provide data support for BTN swarm tracking and other functions that require this data, and track peer data during this running session, data will be automatically deleted after restart
     swarm-tracking:
       enabled: true
       data-flush-interval: 3600000
+      data-retention-time: 259200000
+      data-cleanup-interval: 259200000
     # 对等体跟踪记录服务 - Peer Recording Service
     # 持续跟踪和记录 Peer 的状态、会话、传输、偏移量等数据，为按 IP、Torrent 聚合数据分析和图表生成、BTN 跨用户 Peer 跟踪能力提供数据支持
     # Continuously track and record the status, session, transfer, offset and other data of Peers, provide data support for IP and Torrent aggregated data analysis and chart generation, BTN cross-user Peer tracking capabilities
