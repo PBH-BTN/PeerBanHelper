@@ -25,7 +25,8 @@ import com.ghostchu.peerbanhelper.text.TranslationComponent;
 import com.ghostchu.peerbanhelper.util.*;
 import com.ghostchu.peerbanhelper.util.backgroundtask.BackgroundTaskManager;
 import com.ghostchu.peerbanhelper.util.backgroundtask.FunctionalBackgroundTask;
-import com.ghostchu.peerbanhelper.util.iocache.PBHCache;
+import com.ghostchu.peerbanhelper.util.helpstatus.CanDirty;
+import com.ghostchu.peerbanhelper.util.iocache.WriteBehindStore;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
 import com.ghostchu.peerbanhelper.web.openapi.ApiOperation;
@@ -61,29 +62,41 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.Stream;
 
 @Component
 @Slf4j
 public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implements Reloadable {
-    private final PBHCache<@NotNull CacheKeyPrefix, @NotNull PCBRangeEntity> prefixCache = new PBHCache<>(
-            1024,
-            null,
-            180 * 1000L,
-            false,
-            false,
-            true,
-            this::batchFlushBackDatabasePrefix
-    );
-    private final PBHCache<@NotNull CacheKeyAddr, @NotNull PCBAddressEntity> addrCache = new PBHCache<>(
-            1024,
-            null,
-            180 * 1000L,
-            false,
-            false,
-            true,
-            this::batchFlushBackDatabaseAddr
-    );
+    private final WriteBehindStore<@NotNull CacheKeyPrefix, @NotNull PCBRangeEntity> prefixCache =
+            WriteBehindStore.<@NotNull CacheKeyPrefix, @NotNull PCBRangeEntity>builder("PCBRange")
+                    .maxCapacity(1024)
+                    .expireAfterAccessMillis(180 * 1000L)
+                    .softValues(true)
+                    .scanLiveDirtyOnPeriodicFlush(true)
+                    .dirtyPredicate(CanDirty::isDirty)
+                    .clearDirty(entity -> entity.setDirty(false))
+                    .snapshotter(ProgressCheatBlocker::snapshotRange)
+                    .comparator(Comparator.comparing(PCBRangeEntity::getDownloader, Comparator.nullsFirst(Comparator.naturalOrder()))
+                            .thenComparing(PCBRangeEntity::getTorrentId, Comparator.nullsFirst(Comparator.naturalOrder()))
+                            .thenComparing(PCBRangeEntity::getRange, Comparator.nullsFirst(Comparator.naturalOrder())))
+                    .batchWriter(this::batchFlushBackDatabasePrefix)
+                    .singleWriterFallback(this::flushSinglePrefix)
+                    .build();
+    private final WriteBehindStore<@NotNull CacheKeyAddr, @NotNull PCBAddressEntity> addrCache =
+            WriteBehindStore.<@NotNull CacheKeyAddr, @NotNull PCBAddressEntity>builder("PCBAddress")
+                    .maxCapacity(1024)
+                    .expireAfterAccessMillis(180 * 1000L)
+                    .softValues(true)
+                    .scanLiveDirtyOnPeriodicFlush(true)
+                    .dirtyPredicate(CanDirty::isDirty)
+                    .clearDirty(entity -> entity.setDirty(false))
+                    .snapshotter(ProgressCheatBlocker::snapshotAddr)
+                    .comparator(Comparator.comparing(PCBAddressEntity::getDownloader, Comparator.nullsFirst(Comparator.naturalOrder()))
+                            .thenComparing(PCBAddressEntity::getTorrentId, Comparator.nullsFirst(Comparator.naturalOrder()))
+                            .thenComparing(entity -> entity.getIp() == null ? null : entity.getIp().getHostAddress(), Comparator.nullsFirst(Comparator.naturalOrder()))
+                            .thenComparingInt(PCBAddressEntity::getPort))
+                    .batchWriter(this::batchFlushBackDatabaseAddr)
+                    .singleWriterFallback(this::flushSingleAddr)
+                    .build();
     private long torrentMinimumSize;
     private boolean blockExcessiveClients;
     private double excessiveThreshold;
@@ -140,21 +153,13 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
 
     @Subscribe
     public void onPeerUnBan(PeerUnbanEvent event) {
-        transactionTemplate.execute(_ -> {
-            event.getUnbannedPeers().forEach((addr, meta) -> {
-                String torrentId = meta.getTorrent().getId();
-                InetAddress ip = addr.toInetAddress();
-                pcbAddressDao.deleteEntry(torrentId, ip);
-                addrCache.asMap().entrySet().removeIf(entry -> {
-                    CacheKeyAddr key = entry.getKey();
-                    if (key.torrentId().equals(torrentId) && key.peerAddressIp().equals(ip)) {
-                        entry.getValue().setDirty(false);
-                        return true;
-                    }
-                    return false;
-                });
-            });
-            return null;
+        event.getUnbannedPeers().forEach((addr, meta) -> {
+            String torrentId = meta.getTorrent().getId();
+            InetAddress ip = addr.toInetAddress();
+            addrCache.removeIfAndRun(
+                    key -> key.torrentId().equals(torrentId) && key.peerAddressIp().equals(ip),
+                    () -> transactionTemplate.executeWithoutResult(_ -> pcbAddressDao.deleteEntry(torrentId, ip))
+            );
         });
         log.debug("Deleted unbanned peers");
     }
@@ -634,23 +639,21 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
         CacheKeyPrefix cacheKeyPrefix = new CacheKeyPrefix(downloader, torrentId, peerAddressPrefix);
         CacheKeyAddr cacheKeyAddr = new CacheKeyAddr(downloader, torrentId, peerAddressIp, port);
         try {
-            PCBRangeEntity prefixEntity = prefixCache.get(cacheKeyPrefix, () -> {
+            PCBRangeEntity prefixEntity = prefixCache.getOrLoad(cacheKeyPrefix, () -> {
                 PCBRangeEntity rangeEntity = pcbRangeDao.fetchFromDatabase(torrentId, peerAddressPrefix, downloader);
                 if (rangeEntity == null) {
                     log.debug("Creating new PCBRangeEntity for torrentId={}, peerAddressPrefix={}, downloader={}", torrentId, peerAddressPrefix, downloader);
                     rangeEntity = new PCBRangeEntity(null, peerAddressPrefix, torrentId, 0, 0, 0, 0, 0, OffsetDateTime.now(), OffsetDateTime.now(), downloader, TimeUtil.zeroOffsetDateTime, TimeUtil.zeroOffsetDateTime, 0);
                     rangeEntity.setDirty(true);
-                    //pcbRangeDao.upsert(rangeEntity);
                 }
                 return rangeEntity;
             });
-            PCBAddressEntity addrEntity = addrCache.get(cacheKeyAddr, () -> {
+            PCBAddressEntity addrEntity = addrCache.getOrLoad(cacheKeyAddr, () -> {
                 PCBAddressEntity pcbAddressEntity = pcbAddressDao.fetchFromDatabase(torrentId, peerAddressIp, port, downloader);
                 if (pcbAddressEntity == null) {
                     log.debug("Creating new PCBAddressEntity for torrentId={}, peerAddressIp={}, port={}, downloader={}", torrentId, peerAddressIp, port, downloader);
                     pcbAddressEntity = new PCBAddressEntity(null, peerAddressIp, port, torrentId, 0, 0, 0, 0, 0, OffsetDateTime.now(), OffsetDateTime.now(), downloader, TimeUtil.zeroOffsetDateTime, TimeUtil.zeroOffsetDateTime, 0);
                     pcbAddressEntity.setDirty(true);
-                    //pcbAddressDao.upsert(pcbAddressEntity);
                 }
                 return pcbAddressEntity;
             });
@@ -661,59 +664,71 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
         }
     }
 
-    private synchronized void batchFlushBackDatabasePrefix(Stream<Pair<CacheKeyPrefix, PCBRangeEntity>> stream) {
-        List<PCBRangeEntity> dirtyEntities = stream
-                .map(Pair::getRight)
-                .filter(PCBRangeEntity::isDirty)
-                .sorted(Comparator.comparing(PCBRangeEntity::getDownloader, Comparator.nullsFirst(Comparator.naturalOrder()))
-                        .thenComparing(PCBRangeEntity::getTorrentId, Comparator.nullsFirst(Comparator.naturalOrder()))
-                        .thenComparing(PCBRangeEntity::getRange, Comparator.nullsFirst(Comparator.naturalOrder())))
-                .toList();
-        if (dirtyEntities.isEmpty()) {
-            return;
-        }
-        try {
-            PCBRangeMapper rangeMapper = (PCBRangeMapper) pcbRangeDao.getBaseMapper();
-            transactionTemplate.executeWithoutResult(_ -> dirtyEntities.forEach(rangeMapper::upsert));
-            dirtyEntities.forEach(entity -> entity.setDirty(false));
-        } catch (Exception e) {
-            log.warn("Unable to flush PCBRangeEntity cache back to database, retry in single...", e);
-            for (PCBRangeEntity entity : dirtyEntities) {
-                try {
-                    pcbRangeDao.upsert(entity);
-                } catch (Exception singleException) {
-                    log.warn("Unable to flush single PCBRangeEntity to database: {}", entity, singleException);
-                }
-            }
-        }
+    private static PCBRangeEntity snapshotRange(PCBRangeEntity entity) {
+        PCBRangeEntity copy = new PCBRangeEntity(
+                entity.getId(),
+                entity.getRange(),
+                entity.getTorrentId(),
+                entity.getLastReportProgress(),
+                entity.getLastReportUploaded(),
+                entity.getTrackingUploadedIncreaseTotal(),
+                entity.getRewindCounter(),
+                entity.getProgressDifferenceCounter(),
+                entity.getFirstTimeSeen(),
+                entity.getLastTimeSeen(),
+                entity.getDownloader(),
+                entity.getBanDelayWindowEndAt(),
+                entity.getFastPcbTestExecuteAt(),
+                entity.getLastTorrentCompletedSize()
+        );
+        copy.setDirty(entity.isDirty());
+        return copy;
     }
 
-    private synchronized void batchFlushBackDatabaseAddr(Stream<Pair<CacheKeyAddr, PCBAddressEntity>> stream) {
-        List<PCBAddressEntity> dirtyEntities = stream
-                .map(Pair::getRight)
-                .filter(PCBAddressEntity::isDirty)
-                .sorted(Comparator.comparing(PCBAddressEntity::getDownloader, Comparator.nullsFirst(Comparator.naturalOrder()))
-                        .thenComparing(PCBAddressEntity::getTorrentId, Comparator.nullsFirst(Comparator.naturalOrder()))
-                        .thenComparing(entity -> entity.getIp() == null ? null : entity.getIp().getHostAddress(), Comparator.nullsFirst(Comparator.naturalOrder()))
-                        .thenComparingInt(PCBAddressEntity::getPort))
-                .toList();
+    private static PCBAddressEntity snapshotAddr(PCBAddressEntity entity) {
+        PCBAddressEntity copy = new PCBAddressEntity(
+                entity.getId(),
+                entity.getIp(),
+                entity.getPort(),
+                entity.getTorrentId(),
+                entity.getLastReportProgress(),
+                entity.getLastReportUploaded(),
+                entity.getTrackingUploadedIncreaseTotal(),
+                entity.getRewindCounter(),
+                entity.getProgressDifferenceCounter(),
+                entity.getFirstTimeSeen(),
+                entity.getLastTimeSeen(),
+                entity.getDownloader(),
+                entity.getBanDelayWindowEndAt(),
+                entity.getFastPcbTestExecuteAt(),
+                entity.getLastTorrentCompletedSize()
+        );
+        copy.setDirty(entity.isDirty());
+        return copy;
+    }
+
+    private void flushSinglePrefix(PCBRangeEntity entity) {
+        pcbRangeDao.upsert(entity);
+    }
+
+    private void flushSingleAddr(PCBAddressEntity entity) {
+        pcbAddressDao.upsert(entity);
+    }
+
+    private void batchFlushBackDatabasePrefix(List<PCBRangeEntity> dirtyEntities) {
         if (dirtyEntities.isEmpty()) {
             return;
         }
-        try {
-            PCBAddressMapper addressMapper = (PCBAddressMapper) pcbAddressDao.getBaseMapper();
-            transactionTemplate.executeWithoutResult(_ -> dirtyEntities.forEach(addressMapper::upsert));
-            dirtyEntities.forEach(entity -> entity.setDirty(false));
-        } catch (Exception e) {
-            log.warn("Unable to flush PCBAddressEntity cache back to database, retry in single...", e);
-            for (PCBAddressEntity entity : dirtyEntities) {
-                try {
-                    pcbAddressDao.upsert(entity);
-                } catch (Exception singleException) {
-                    log.warn("Unable to flush single PCBAddressEntity to database: {}", entity, singleException);
-                }
-            }
+        PCBRangeMapper rangeMapper = (PCBRangeMapper) pcbRangeDao.getBaseMapper();
+        transactionTemplate.executeWithoutResult(_ -> dirtyEntities.forEach(rangeMapper::upsert));
+    }
+
+    private void batchFlushBackDatabaseAddr(List<PCBAddressEntity> dirtyEntities) {
+        if (dirtyEntities.isEmpty()) {
+            return;
         }
+        PCBAddressMapper addressMapper = (PCBAddressMapper) pcbAddressDao.getBaseMapper();
+        transactionTemplate.executeWithoutResult(_ -> dirtyEntities.forEach(addressMapper::upsert));
     }
 
 //    @NotNull

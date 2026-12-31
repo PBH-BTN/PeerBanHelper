@@ -20,6 +20,7 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
+@Deprecated
 @Slf4j
 public class PBHCache<K, V> implements RemovalListener<K, V>, AutoCloseable, Cache<K, V> {
     private final Cache<@NotNull K, @NotNull V> delegate;

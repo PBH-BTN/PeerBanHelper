@@ -9,8 +9,7 @@ import com.ghostchu.peerbanhelper.databasent.mapper.java.TrackedSwarmMapper;
 import com.ghostchu.peerbanhelper.databasent.service.TrackedSwarmService;
 import com.ghostchu.peerbanhelper.databasent.table.tmp.TrackedSwarmEntity;
 import com.ghostchu.peerbanhelper.downloader.Downloader;
-import com.ghostchu.peerbanhelper.util.Pair;
-import com.ghostchu.peerbanhelper.util.iocache.PBHCache;
+import com.ghostchu.peerbanhelper.util.iocache.WriteBehindStore;
 import com.ghostchu.peerbanhelper.util.query.Pageable;
 import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NotNull;
@@ -23,7 +22,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
-import java.util.stream.Stream;
 
 @Component
 @Slf4j
@@ -34,20 +32,19 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
             .thenComparing(TrackedSwarmEntity::getInfoHash, Comparator.nullsFirst(Comparator.naturalOrder()))
             .thenComparing(TrackedSwarmEntity::getDownloader, Comparator.nullsFirst(Comparator.naturalOrder()));
 
-    private final PBHCache<@NotNull CacheKey, @NotNull TrackedSwarmEntity> cache = new PBHCache<>(
-            ExternalSwitch.parseInt("pbh.module.swarm-tracking-module.cache-size", 1000),
-            null,
-            3 * 60 * 1000L,
-            false,
-            false,
-            true,
-            this::batchFlushDatabase
-    );
+    private final WriteBehindStore<@NotNull CacheKey, @NotNull TrackedSwarmEntity> store =
+            WriteBehindStore.<@NotNull CacheKey, @NotNull TrackedSwarmEntity>builder("TrackedSwarm")
+                    .maxCapacity(ExternalSwitch.parseInt("pbh.module.swarm-tracking-module.cache-size", 1000))
+                    .expireAfterAccessMillis(3 * 60 * 1000L)
+                    .softValues(true)
+                    .snapshotter(TrackedSwarmServiceImpl::snapshot)
+                    .comparator(NATURAL_KEY_COMPARATOR)
+                    .batchWriter(this::batchFlushDatabase)
+                    .build();
 
     public TrackedSwarmServiceImpl(@NotNull TransactionTemplate transactionTemplate) {
         super(transactionTemplate);
     }
-
 
     @Override
     public @NotNull Page<TrackedSwarmEntity> getPendingSubmitTrackedPeers(@NotNull Pageable pageable, long idAfterThan) {
@@ -62,8 +59,7 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
                 torrent.getHash(),
                 downloader.getId()
         );
-        TrackedSwarmEntity cachedEntity = cache.get(cacheKey, () -> {
-
+        store.update(cacheKey, () -> {
             TrackedSwarmEntity lastData = baseMapper.selectOne(new LambdaQueryWrapper<TrackedSwarmEntity>()
                     .eq(TrackedSwarmEntity::getIp, InetAddress.getByName(cacheKey.ip))
                     .eq(TrackedSwarmEntity::getPort, cacheKey.port)
@@ -72,12 +68,10 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
                     .orderByDesc(TrackedSwarmEntity::getId)
                     .last("LIMIT 1")
             );
-
             if (lastData != null) {
                 lastData.setLastTimeSeen(OffsetDateTime.now());
                 return lastData;
             }
-
             var entity = new TrackedSwarmEntity(
                     null,
                     peer.getPeerAddress().getAddress().toInetAddress(),
@@ -105,8 +99,7 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
             );
             entity.setDirty(true);
             return entity;
-        });
-        synchronized (cachedEntity) {
+        }, cachedEntity -> {
             long newDownloaded = peer.getDownloaded() >= cachedEntity.getDownloadedOffset()
                     ? peer.getDownloaded() - cachedEntity.getDownloadedOffset()
                     : peer.getDownloaded();
@@ -124,67 +117,57 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
             cachedEntity.setDownloadSpeedMax(Math.max(peer.getDownloadSpeed(), cachedEntity.getDownloadSpeedMax()));
             cachedEntity.setUploadSpeedMax(Math.max(peer.getUploadSpeed(), cachedEntity.getUploadSpeedMax()));
             cachedEntity.setExtensions(peer.getExtensions());
-        }
+        });
     }
 
-    private TrackedSwarmEntity snapshot(TrackedSwarmEntity entity) {
-        synchronized (entity) {
-            return new TrackedSwarmEntity(
-                    entity.getId(),
-                    entity.getIp(),
-                    entity.getPort(),
-                    entity.getInfoHash(),
-                    entity.getTorrentIsPrivate(),
-                    entity.getTorrentSize(),
-                    entity.getDownloader(),
-                    entity.getDownloaderProgress(),
-                    entity.getPeerId(),
-                    entity.getClientName(),
-                    entity.getPeerProgress(),
-                    entity.getUploaded(),
-                    entity.getUploadedOffset(),
-                    entity.getUploadSpeed(),
-                    entity.getDownloaded(),
-                    entity.getDownloadedOffset(),
-                    entity.getDownloadSpeed(),
-                    entity.getLastFlags(),
-                    entity.getFirstTimeSeen(),
-                    entity.getLastTimeSeen(),
-                    entity.getDownloadSpeedMax(),
-                    entity.getUploadSpeedMax(),
-                    entity.getExtensions() == null ? null : new ArrayList<>(entity.getExtensions())
-            );
-        }
+    private static TrackedSwarmEntity snapshot(TrackedSwarmEntity entity) {
+        return new TrackedSwarmEntity(
+                entity.getId(),
+                entity.getIp(),
+                entity.getPort(),
+                entity.getInfoHash(),
+                entity.getTorrentIsPrivate(),
+                entity.getTorrentSize(),
+                entity.getDownloader(),
+                entity.getDownloaderProgress(),
+                entity.getPeerId(),
+                entity.getClientName(),
+                entity.getPeerProgress(),
+                entity.getUploaded(),
+                entity.getUploadedOffset(),
+                entity.getUploadSpeed(),
+                entity.getDownloaded(),
+                entity.getDownloadedOffset(),
+                entity.getDownloadSpeed(),
+                entity.getLastFlags(),
+                entity.getFirstTimeSeen(),
+                entity.getLastTimeSeen(),
+                entity.getDownloadSpeedMax(),
+                entity.getUploadSpeedMax(),
+                entity.getExtensions() == null ? null : new ArrayList<>(entity.getExtensions())
+        );
     }
 
     @Override
     public void flushAll() {
-        cache.flushAll();
+        store.flushAll();
     }
 
     @Override
-    public void closeCache() throws Exception {
-        cache.close();
+    public void closeCache() {
+        store.close();
     }
 
-    private void batchFlushDatabase(Stream<Pair<CacheKey, TrackedSwarmEntity>> stream) {
-        List<TrackedSwarmEntity> snapshots = stream
-                .map(Pair::getRight)
-                .map(this::snapshot)
-                .sorted(NATURAL_KEY_COMPARATOR)
-                .toList();
+    private void batchFlushDatabase(List<TrackedSwarmEntity> snapshots) {
         if (snapshots.isEmpty()) {
             return;
         }
-        cache.withFlushLock(() -> transactionTemplate.executeWithoutResult(_ -> snapshots.forEach(baseMapper::upsert)));
+        transactionTemplate.executeWithoutResult(_ -> snapshots.forEach(baseMapper::upsert));
     }
 
     @Override
     public void resetTable() {
-        cache.withFlushLock(() -> {
-            cache.clear();
-            baseMapper.resetTable();
-        });
+        store.clearAndRun(baseMapper::resetTable);
     }
 
     record CacheKey(String ip, int port, String infoHash, String downloader) {
