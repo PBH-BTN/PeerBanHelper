@@ -20,6 +20,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -87,20 +88,18 @@ public class PeerConnectionMetricsServiceImpl extends AbstractCommonService<Peer
 
     @Override
     public void saveAggregating(@NotNull List<PeerConnectionMetricsEntity> buffer, boolean overwrite) {
-        for (PeerConnectionMetricsEntity peerConnectionMetricsEntity : buffer) {
-            PeerConnectionMetricsEntity entityInDb = baseMapper.selectOne(new LambdaQueryWrapper<PeerConnectionMetricsEntity>().eq(PeerConnectionMetricsEntity::getTimeframeAt, peerConnectionMetricsEntity.getTimeframeAt()).eq(PeerConnectionMetricsEntity::getDownloader, peerConnectionMetricsEntity.getDownloader()));
-            if (entityInDb != null) {
-                if (overwrite) {
-                    peerConnectionMetricsEntity.setId(entityInDb.getId());
-                    entityInDb = peerConnectionMetricsEntity;
-                } else {
-                    entityInDb.merge(peerConnectionMetricsEntity);
-                }
-            } else {
-                entityInDb = peerConnectionMetricsEntity;
-            }
-            baseMapper.insertOrUpdate(entityInDb);
-        }
+        buffer.stream()
+                .sorted(Comparator.<PeerConnectionMetricsEntity, Instant>comparing(
+                                e -> e.getTimeframeAt() == null ? null : e.getTimeframeAt().toInstant(),
+                                Comparator.nullsFirst(Comparator.naturalOrder()))
+                        .thenComparing(PeerConnectionMetricsEntity::getDownloader, Comparator.nullsFirst(Comparator.naturalOrder())))
+                .forEach(entity -> {
+                    if (overwrite) {
+                        baseMapper.upsertOverwrite(entity);
+                    } else {
+                        baseMapper.upsertMerge(entity);
+                    }
+                });
     }
 
     @Override

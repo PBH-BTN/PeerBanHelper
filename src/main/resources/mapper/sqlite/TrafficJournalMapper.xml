@@ -28,4 +28,25 @@
         AND timestamp &gt;= #{start}
         AND timestamp &lt;= #{end}
     </select>
+
+    <insert id="upsert">
+        INSERT INTO traffic_journal_v3 (
+            timestamp, downloader,
+            data_overall_uploaded_at_start, data_overall_uploaded,
+            data_overall_downloaded_at_start, data_overall_downloaded,
+            protocol_overall_uploaded_at_start, protocol_overall_uploaded,
+            protocol_overall_downloaded_at_start, protocol_overall_downloaded
+        ) VALUES (
+            #{e.timestamp}, #{e.downloader},
+            #{e.dataOverallUploadedAtStart}, #{e.dataOverallUploaded},
+            #{e.dataOverallDownloadedAtStart}, #{e.dataOverallDownloaded},
+            #{e.protocolOverallUploadedAtStart}, #{e.protocolOverallUploaded},
+            #{e.protocolOverallDownloadedAtStart}, #{e.protocolOverallDownloaded}
+        )
+        ON CONFLICT (timestamp, downloader) DO UPDATE SET
+            data_overall_uploaded = MAX(traffic_journal_v3.data_overall_uploaded, EXCLUDED.data_overall_uploaded),
+            data_overall_downloaded = MAX(traffic_journal_v3.data_overall_downloaded, EXCLUDED.data_overall_downloaded),
+            protocol_overall_uploaded = MAX(traffic_journal_v3.protocol_overall_uploaded, EXCLUDED.protocol_overall_uploaded),
+            protocol_overall_downloaded = MAX(traffic_journal_v3.protocol_overall_downloaded, EXCLUDED.protocol_overall_downloaded)
+    </insert>
 </mapper>

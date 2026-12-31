@@ -1,5 +1,79 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.ghostchu.peerbanhelper.databasent.mapper.java.PeerConnectionMetricsMapper">
+    <insert id="upsertMerge">
+        INSERT INTO peer_connection_metrics (
+            timeframe_at, downloader,
+            total_connections, incoming_connections,
+            remote_refuse_transfer_to_client, remote_accept_transfer_to_client,
+            local_refuse_transfer_to_peer, local_accept_transfer_to_peer,
+            local_not_interested, question_status, optimistic_unchoke,
+            from_dht, from_pex, from_lsd, from_tracker_or_other,
+            rc4_encrypted, plain_text_encrypted, utp_socket, tcp_socket
+        ) VALUES (
+            #{e.timeframeAt}, #{e.downloader},
+            #{e.totalConnections}, #{e.incomingConnections},
+            #{e.remoteRefuseTransferToClient}, #{e.remoteAcceptTransferToClient},
+            #{e.localRefuseTransferToPeer}, #{e.localAcceptTransferToPeer},
+            #{e.localNotInterested}, #{e.questionStatus}, #{e.optimisticUnchoke},
+            #{e.fromDHT}, #{e.fromPEX}, #{e.fromLSD}, #{e.fromTrackerOrOther},
+            #{e.rc4Encrypted}, #{e.plainTextEncrypted}, #{e.utpSocket}, #{e.tcpSocket}
+        )
+        ON CONFLICT (timeframe_at, downloader) DO UPDATE SET
+            total_connections = peer_connection_metrics.total_connections + EXCLUDED.total_connections,
+            incoming_connections = peer_connection_metrics.incoming_connections + EXCLUDED.incoming_connections,
+            remote_refuse_transfer_to_client = peer_connection_metrics.remote_refuse_transfer_to_client + EXCLUDED.remote_refuse_transfer_to_client,
+            remote_accept_transfer_to_client = peer_connection_metrics.remote_accept_transfer_to_client + EXCLUDED.remote_accept_transfer_to_client,
+            local_refuse_transfer_to_peer = peer_connection_metrics.local_refuse_transfer_to_peer + EXCLUDED.local_refuse_transfer_to_peer,
+            local_accept_transfer_to_peer = peer_connection_metrics.local_accept_transfer_to_peer + EXCLUDED.local_accept_transfer_to_peer,
+            local_not_interested = peer_connection_metrics.local_not_interested + EXCLUDED.local_not_interested,
+            question_status = peer_connection_metrics.question_status + EXCLUDED.question_status,
+            optimistic_unchoke = peer_connection_metrics.optimistic_unchoke + EXCLUDED.optimistic_unchoke,
+            from_dht = peer_connection_metrics.from_dht + EXCLUDED.from_dht,
+            from_pex = peer_connection_metrics.from_pex + EXCLUDED.from_pex,
+            from_lsd = peer_connection_metrics.from_lsd + EXCLUDED.from_lsd,
+            from_tracker_or_other = peer_connection_metrics.from_tracker_or_other + EXCLUDED.from_tracker_or_other,
+            rc4_encrypted = peer_connection_metrics.rc4_encrypted + EXCLUDED.rc4_encrypted,
+            plain_text_encrypted = peer_connection_metrics.plain_text_encrypted + EXCLUDED.plain_text_encrypted,
+            utp_socket = peer_connection_metrics.utp_socket + EXCLUDED.utp_socket,
+            tcp_socket = peer_connection_metrics.tcp_socket + EXCLUDED.tcp_socket
+    </insert>
 
+    <insert id="upsertOverwrite">
+        INSERT INTO peer_connection_metrics (
+            timeframe_at, downloader,
+            total_connections, incoming_connections,
+            remote_refuse_transfer_to_client, remote_accept_transfer_to_client,
+            local_refuse_transfer_to_peer, local_accept_transfer_to_peer,
+            local_not_interested, question_status, optimistic_unchoke,
+            from_dht, from_pex, from_lsd, from_tracker_or_other,
+            rc4_encrypted, plain_text_encrypted, utp_socket, tcp_socket
+        ) VALUES (
+            #{e.timeframeAt}, #{e.downloader},
+            #{e.totalConnections}, #{e.incomingConnections},
+            #{e.remoteRefuseTransferToClient}, #{e.remoteAcceptTransferToClient},
+            #{e.localRefuseTransferToPeer}, #{e.localAcceptTransferToPeer},
+            #{e.localNotInterested}, #{e.questionStatus}, #{e.optimisticUnchoke},
+            #{e.fromDHT}, #{e.fromPEX}, #{e.fromLSD}, #{e.fromTrackerOrOther},
+            #{e.rc4Encrypted}, #{e.plainTextEncrypted}, #{e.utpSocket}, #{e.tcpSocket}
+        )
+        ON CONFLICT (timeframe_at, downloader) DO UPDATE SET
+            total_connections = EXCLUDED.total_connections,
+            incoming_connections = EXCLUDED.incoming_connections,
+            remote_refuse_transfer_to_client = EXCLUDED.remote_refuse_transfer_to_client,
+            remote_accept_transfer_to_client = EXCLUDED.remote_accept_transfer_to_client,
+            local_refuse_transfer_to_peer = EXCLUDED.local_refuse_transfer_to_peer,
+            local_accept_transfer_to_peer = EXCLUDED.local_accept_transfer_to_peer,
+            local_not_interested = EXCLUDED.local_not_interested,
+            question_status = EXCLUDED.question_status,
+            optimistic_unchoke = EXCLUDED.optimistic_unchoke,
+            from_dht = EXCLUDED.from_dht,
+            from_pex = EXCLUDED.from_pex,
+            from_lsd = EXCLUDED.from_lsd,
+            from_tracker_or_other = EXCLUDED.from_tracker_or_other,
+            rc4_encrypted = EXCLUDED.rc4_encrypted,
+            plain_text_encrypted = EXCLUDED.plain_text_encrypted,
+            utp_socket = EXCLUDED.utp_socket,
+            tcp_socket = EXCLUDED.tcp_socket
+    </insert>
 </mapper>

@@ -1,6 +1,5 @@
 package com.ghostchu.peerbanhelper.databasent.service.impl.common;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.ghostchu.peerbanhelper.databasent.dto.TrafficDataComputed;
 import com.ghostchu.peerbanhelper.databasent.mapper.java.TrafficJournalMapper;
 import com.ghostchu.peerbanhelper.databasent.service.TrafficJournalService;
@@ -36,31 +35,18 @@ public class TrafficJournalServiceImpl extends AbstractCommonService<TrafficJour
     private void updateHourlyData(String downloader, long overallDownloaded, long overallUploaded,
                                   long overallDownloadedProtocol, long overallUploadedProtocol) {
         OffsetDateTime timestamp = TimeUtil.getStartOfHour(System.currentTimeMillis());
-        TrafficJournalEntity entityInDb = baseMapper.selectOne(new LambdaQueryWrapper<TrafficJournalEntity>()
-                .eq(TrafficJournalEntity::getDownloader, downloader)
-                .eq(TrafficJournalEntity::getTimestamp, timestamp));
-        if (entityInDb == null) {
-            entityInDb = new TrafficJournalEntity();
-            entityInDb.setTimestamp(timestamp);
-            entityInDb.setDownloader(downloader);
-            entityInDb.setDataOverallDownloadedAtStart(overallDownloaded);
-            entityInDb.setDataOverallUploadedAtStart(overallUploaded);
-            entityInDb.setProtocolOverallDownloadedAtStart(overallDownloadedProtocol);
-            entityInDb.setProtocolOverallUploadedAtStart(overallUploadedProtocol);
-        }
-        if (entityInDb.getDataOverallDownloaded() < overallDownloaded) {
-            entityInDb.setDataOverallDownloaded(overallDownloaded);
-        }
-        if (entityInDb.getDataOverallUploaded() < overallUploaded) {
-            entityInDb.setDataOverallUploaded(overallUploaded);
-        }
-        if (entityInDb.getProtocolOverallDownloaded() < overallDownloadedProtocol) {
-            entityInDb.setProtocolOverallDownloaded(overallDownloadedProtocol);
-        }
-        if (entityInDb.getProtocolOverallUploaded() < overallUploadedProtocol) {
-            entityInDb.setProtocolOverallUploaded(overallUploadedProtocol);
-        }
-        baseMapper.insertOrUpdate(entityInDb);
+        TrafficJournalEntity entity = new TrafficJournalEntity();
+        entity.setTimestamp(timestamp);
+        entity.setDownloader(downloader);
+        entity.setDataOverallDownloadedAtStart(overallDownloaded);
+        entity.setDataOverallUploadedAtStart(overallUploaded);
+        entity.setProtocolOverallDownloadedAtStart(overallDownloadedProtocol);
+        entity.setProtocolOverallUploadedAtStart(overallUploadedProtocol);
+        entity.setDataOverallDownloaded(Math.max(0L, overallDownloaded));
+        entity.setDataOverallUploaded(Math.max(0L, overallUploaded));
+        entity.setProtocolOverallDownloaded(Math.max(0L, overallDownloadedProtocol));
+        entity.setProtocolOverallUploaded(Math.max(0L, overallUploadedProtocol));
+        baseMapper.upsert(entity);
     }
 
     @Override

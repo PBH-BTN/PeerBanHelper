@@ -28,4 +28,25 @@
         AND `timestamp` &gt;= #{start}
         AND `timestamp` &lt;= #{end}
     </select>
+
+    <insert id="upsert">
+        INSERT INTO traffic_journal_v3 (
+            `timestamp`, downloader,
+            data_overall_uploaded_at_start, data_overall_uploaded,
+            data_overall_downloaded_at_start, data_overall_downloaded,
+            protocol_overall_uploaded_at_start, protocol_overall_uploaded,
+            protocol_overall_downloaded_at_start, protocol_overall_downloaded
+        ) VALUES (
+            #{e.timestamp}, #{e.downloader},
+            #{e.dataOverallUploadedAtStart}, #{e.dataOverallUploaded},
+            #{e.dataOverallDownloadedAtStart}, #{e.dataOverallDownloaded},
+            #{e.protocolOverallUploadedAtStart}, #{e.protocolOverallUploaded},
+            #{e.protocolOverallDownloadedAtStart}, #{e.protocolOverallDownloaded}
+        )
+        ON DUPLICATE KEY UPDATE
+            data_overall_uploaded = GREATEST(data_overall_uploaded, #{e.dataOverallUploaded}),
+            data_overall_downloaded = GREATEST(data_overall_downloaded, #{e.dataOverallDownloaded}),
+            protocol_overall_uploaded = GREATEST(protocol_overall_uploaded, #{e.protocolOverallUploaded}),
+            protocol_overall_downloaded = GREATEST(protocol_overall_downloaded, #{e.protocolOverallDownloaded})
+    </insert>
 </mapper>

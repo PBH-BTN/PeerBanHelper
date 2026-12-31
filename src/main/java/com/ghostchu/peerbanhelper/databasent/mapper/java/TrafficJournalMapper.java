@@ -18,4 +18,6 @@ public interface TrafficJournalMapper extends BaseMapper<TrafficJournalEntity> {
             @Param("downloader") @NotNull String downloader,
             @Param("start") @NotNull OffsetDateTime start,
             @Param("end") @NotNull OffsetDateTime end);
+
+    int upsert(@Param("e") @NotNull TrafficJournalEntity entity);
 }

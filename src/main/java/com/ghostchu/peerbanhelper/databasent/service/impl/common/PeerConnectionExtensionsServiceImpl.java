@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -55,23 +56,19 @@ public class PeerConnectionExtensionsServiceImpl extends AbstractCommonService<P
 
     @Override
     public void saveAggregating(@NotNull List<PeerConnectionExtensionsEntity> buffer, boolean overwrite) {
-        for (PeerConnectionExtensionsEntity entity : buffer) {
-            PeerConnectionExtensionsEntity entityInDb = baseMapper.selectOne(new LambdaQueryWrapper<PeerConnectionExtensionsEntity>()
-                    .eq(PeerConnectionExtensionsEntity::getTimeframeAt, entity.getTimeframeAt())
-                    .eq(PeerConnectionExtensionsEntity::getDownloader, entity.getDownloader())
-                    .eq(PeerConnectionExtensionsEntity::getExtension, entity.getExtension()));
-            if (entityInDb != null) {
-                if (overwrite) {
-                    entity.setId(entityInDb.getId());
-                    entityInDb = entity;
-                } else {
-                    entityInDb.merge(entity);
-                }
-            } else {
-                entityInDb = entity;
-            }
-            baseMapper.insertOrUpdate(entityInDb);
-        }
+        buffer.stream()
+                .sorted(Comparator.<PeerConnectionExtensionsEntity, Instant>comparing(
+                                e -> e.getTimeframeAt() == null ? null : e.getTimeframeAt().toInstant(),
+                                Comparator.nullsFirst(Comparator.naturalOrder()))
+                        .thenComparing(PeerConnectionExtensionsEntity::getDownloader, Comparator.nullsFirst(Comparator.naturalOrder()))
+                        .thenComparing(PeerConnectionExtensionsEntity::getExtension, Comparator.nullsFirst(Comparator.naturalOrder())))
+                .forEach(entity -> {
+                    if (overwrite) {
+                        baseMapper.upsertOverwrite(entity);
+                    } else {
+                        baseMapper.upsertMerge(entity);
+                    }
+                });
     }
 
     @Override

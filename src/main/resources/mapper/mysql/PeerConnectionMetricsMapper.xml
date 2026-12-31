@@ -1,5 +1,79 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.ghostchu.peerbanhelper.databasent.mapper.java.PeerConnectionMetricsMapper">
+    <insert id="upsertMerge">
+        INSERT INTO peer_connection_metrics (
+            timeframe_at, downloader,
+            total_connections, incoming_connections,
+            remote_refuse_transfer_to_client, remote_accept_transfer_to_client,
+            local_refuse_transfer_to_peer, local_accept_transfer_to_peer,
+            local_not_interested, question_status, optimistic_unchoke,
+            from_dht, from_pex, from_lsd, from_tracker_or_other,
+            rc4_encrypted, plain_text_encrypted, utp_socket, tcp_socket
+        ) VALUES (
+            #{e.timeframeAt}, #{e.downloader},
+            #{e.totalConnections}, #{e.incomingConnections},
+            #{e.remoteRefuseTransferToClient}, #{e.remoteAcceptTransferToClient},
+            #{e.localRefuseTransferToPeer}, #{e.localAcceptTransferToPeer},
+            #{e.localNotInterested}, #{e.questionStatus}, #{e.optimisticUnchoke},
+            #{e.fromDHT}, #{e.fromPEX}, #{e.fromLSD}, #{e.fromTrackerOrOther},
+            #{e.rc4Encrypted}, #{e.plainTextEncrypted}, #{e.utpSocket}, #{e.tcpSocket}
+        )
+        ON DUPLICATE KEY UPDATE
+            total_connections = total_connections + #{e.totalConnections},
+            incoming_connections = incoming_connections + #{e.incomingConnections},
+            remote_refuse_transfer_to_client = remote_refuse_transfer_to_client + #{e.remoteRefuseTransferToClient},
+            remote_accept_transfer_to_client = remote_accept_transfer_to_client + #{e.remoteAcceptTransferToClient},
+            local_refuse_transfer_to_peer = local_refuse_transfer_to_peer + #{e.localRefuseTransferToPeer},
+            local_accept_transfer_to_peer = local_accept_transfer_to_peer + #{e.localAcceptTransferToPeer},
+            local_not_interested = local_not_interested + #{e.localNotInterested},
+            question_status = question_status + #{e.questionStatus},
+            optimistic_unchoke = optimistic_unchoke + #{e.optimisticUnchoke},
+            from_dht = from_dht + #{e.fromDHT},
+            from_pex = from_pex + #{e.fromPEX},
+            from_lsd = from_lsd + #{e.fromLSD},
+            from_tracker_or_other = from_tracker_or_other + #{e.fromTrackerOrOther},
+            rc4_encrypted = rc4_encrypted + #{e.rc4Encrypted},
+            plain_text_encrypted = plain_text_encrypted + #{e.plainTextEncrypted},
+            utp_socket = utp_socket + #{e.utpSocket},
+            tcp_socket = tcp_socket + #{e.tcpSocket}
+    </insert>
 
+    <insert id="upsertOverwrite">
+        INSERT INTO peer_connection_metrics (
+            timeframe_at, downloader,
+            total_connections, incoming_connections,
+            remote_refuse_transfer_to_client, remote_accept_transfer_to_client,
+            local_refuse_transfer_to_peer, local_accept_transfer_to_peer,
+            local_not_interested, question_status, optimistic_unchoke,
+            from_dht, from_pex, from_lsd, from_tracker_or_other,
+            rc4_encrypted, plain_text_encrypted, utp_socket, tcp_socket
+        ) VALUES (
+            #{e.timeframeAt}, #{e.downloader},
+            #{e.totalConnections}, #{e.incomingConnections},
+            #{e.remoteRefuseTransferToClient}, #{e.remoteAcceptTransferToClient},
+            #{e.localRefuseTransferToPeer}, #{e.localAcceptTransferToPeer},
+            #{e.localNotInterested}, #{e.questionStatus}, #{e.optimisticUnchoke},
+            #{e.fromDHT}, #{e.fromPEX}, #{e.fromLSD}, #{e.fromTrackerOrOther},
+            #{e.rc4Encrypted}, #{e.plainTextEncrypted}, #{e.utpSocket}, #{e.tcpSocket}
+        )
+        ON DUPLICATE KEY UPDATE
+            total_connections = #{e.totalConnections},
+            incoming_connections = #{e.incomingConnections},
+            remote_refuse_transfer_to_client = #{e.remoteRefuseTransferToClient},
+            remote_accept_transfer_to_client = #{e.remoteAcceptTransferToClient},
+            local_refuse_transfer_to_peer = #{e.localRefuseTransferToPeer},
+            local_accept_transfer_to_peer = #{e.localAcceptTransferToPeer},
+            local_not_interested = #{e.localNotInterested},
+            question_status = #{e.questionStatus},
+            optimistic_unchoke = #{e.optimisticUnchoke},
+            from_dht = #{e.fromDHT},
+            from_pex = #{e.fromPEX},
+            from_lsd = #{e.fromLSD},
+            from_tracker_or_other = #{e.fromTrackerOrOther},
+            rc4_encrypted = #{e.rc4Encrypted},
+            plain_text_encrypted = #{e.plainTextEncrypted},
+            utp_socket = #{e.utpSocket},
+            tcp_socket = #{e.tcpSocket}
+    </insert>
 </mapper>

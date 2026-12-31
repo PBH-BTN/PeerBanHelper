@@ -1,4 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.ghostchu.peerbanhelper.databasent.mapper.java.PeerConnectionExtensionsMapper">
+    <insert id="upsertMerge">
+        INSERT INTO peer_connection_extensions (timeframe_at, downloader, extension, counter)
+        VALUES (#{e.timeframeAt}, #{e.downloader}, #{e.extension}, #{e.supportCounter})
+        ON CONFLICT (timeframe_at, downloader, extension) DO UPDATE
+            SET counter = peer_connection_extensions.counter + EXCLUDED.counter
+    </insert>
+
+    <insert id="upsertOverwrite">
+        INSERT INTO peer_connection_extensions (timeframe_at, downloader, extension, counter)
+        VALUES (#{e.timeframeAt}, #{e.downloader}, #{e.extension}, #{e.supportCounter})
+        ON CONFLICT (timeframe_at, downloader, extension) DO UPDATE
+            SET counter = EXCLUDED.counter
+    </insert>
 </mapper>
