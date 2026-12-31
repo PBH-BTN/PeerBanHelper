@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.ghostchu.peerbanhelper.bittorrent.peer.Peer;
 import com.ghostchu.peerbanhelper.bittorrent.peer.PeerFlag;
 import com.ghostchu.peerbanhelper.bittorrent.torrent.Torrent;
+import com.ghostchu.peerbanhelper.btn.ability.impl.BtnAbilitySubmitSwarm;
 import com.ghostchu.peerbanhelper.configuration.DatabaseDriverConfig;
 import com.ghostchu.peerbanhelper.configuration.SentryMyBatisInterceptor;
 import com.ghostchu.peerbanhelper.databasent.driver.AbstractDatabaseDriver;
@@ -13,6 +14,7 @@ import com.ghostchu.peerbanhelper.databasent.mapper.java.*;
 import com.ghostchu.peerbanhelper.databasent.service.TorrentService;
 import com.ghostchu.peerbanhelper.databasent.service.impl.common.PeerConnectionMetricsServiceImpl;
 import com.ghostchu.peerbanhelper.databasent.service.impl.common.PeerConnectionMetricsTrackServiceImpl;
+import com.ghostchu.peerbanhelper.databasent.service.impl.common.TrackedSwarmServiceImpl;
 import com.ghostchu.peerbanhelper.databasent.table.*;
 import com.ghostchu.peerbanhelper.databasent.table.tmp.TrackedSwarmEntity;
 import com.ghostchu.peerbanhelper.downloader.Downloader;
@@ -42,6 +44,7 @@ import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.sql.ResultSet;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.*;
@@ -52,6 +55,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
 class DatabaseRegressionTest {
     @TempDir
@@ -267,15 +271,15 @@ class DatabaseRegressionTest {
             var session = new SqlSessionTemplate(factory);
             var trackMapper = session.getMapper(PeerConnectionMetricsTrackMapper.class);
             var metricsMapper = session.getMapper(PeerConnectionMetricsMapper.class);
-            var torrentService = mock(TorrentService.class);
+            var torrentService = mock(TorrentService.class, withSettings().stubOnly());
             when(torrentService.createIfNotExists(any())).thenReturn(new TorrentEntity(1L, "hash1", "name1", 1024L, false));
 
             var trackService = createMetricsTrackService(tx, trackMapper, torrentService);
             var metricsService = createMetricsService(tx, metricsMapper);
 
-            Downloader downloader = mock(Downloader.class);
+            Downloader downloader = mock(Downloader.class, withSettings().stubOnly());
             when(downloader.getId()).thenReturn("dl-1");
-            Torrent torrent = mock(Torrent.class);
+            Torrent torrent = mock(Torrent.class, withSettings().stubOnly());
             when(torrent.getHash()).thenReturn("hash1");
             when(torrent.getName()).thenReturn("name1");
             when(torrent.getSize()).thenReturn(1024L);
@@ -283,9 +287,9 @@ class DatabaseRegressionTest {
 
             List<Peer> peers = new ArrayList<>();
             for (int i = 1; i <= 40; i++) {
-                Peer p = mock(Peer.class);
+                Peer p = mock(Peer.class, withSettings().stubOnly());
                 IPAddress ipAddress = new IPAddressString("192.0.2." + i).getAddress();
-                PeerAddress addr = mock(PeerAddress.class);
+                PeerAddress addr = mock(PeerAddress.class, withSettings().stubOnly());
                 when(addr.getAddress()).thenReturn(ipAddress);
                 when(addr.getPort()).thenReturn(5000 + i);
                 when(addr.getIp()).thenReturn("192.0.2." + i);
@@ -301,9 +305,10 @@ class DatabaseRegressionTest {
             assertNotNull(store);
 
             List<Throwable> errors = new CopyOnWriteArrayList<>();
-            try (var pool = Executors.newFixedThreadPool(4)) {
+            ExecutorService pool = Executors.newFixedThreadPool(4);
+            List<Future<?>> futures = new ArrayList<>();
+            try {
                 CountDownLatch start = new CountDownLatch(1);
-                List<Future<?>> futures = new ArrayList<>();
                 for (int w = 0; w < 2; w++) {
                     int workerId = w;
                     futures.add(pool.submit(() -> {
@@ -351,6 +356,9 @@ class DatabaseRegressionTest {
                     f.get(30, TimeUnit.SECONDS);
                 }
             } finally {
+                futures.forEach(f -> f.cancel(true));
+                pool.shutdownNow();
+                pool.awaitTermination(5, TimeUnit.SECONDS);
                 trackService.closeCache();
             }
             assertTrue(errors.isEmpty(), () -> "Unexpected concurrent errors: " + errors);
@@ -536,7 +544,7 @@ class DatabaseRegressionTest {
                 .flushIntervalMillis(0)
                 .batchThreshold(1000)
                 .maxRetries(2)
-                .initialBackoffMillis(10)
+                .initialBackoffMillis(200)
                 .snapshotter(sb -> new StringBuilder(sb.toString()))
                 .comparator(Comparator.comparing(StringBuilder::toString))
                 .batchWriter(batch -> {
@@ -561,12 +569,20 @@ class DatabaseRegressionTest {
 
             // 1st periodic flush fails -> retains entry with backoff
             store.flushPending();
+            assertEquals(1, attempts.get());
             assertEquals(1, store.pendingSize());
             assertTrue(written.isEmpty());
+            assertTrue(fallbackItems.isEmpty());
+
+            // Flush before backoff deadline must skip retry
+            store.flushPending();
+            assertEquals(1, attempts.get());
+            assertTrue(fallbackItems.isEmpty());
 
             // 2nd periodic flush after backoff hits maxRetries -> invokes single-item fallback
-            Thread.sleep(25);
+            Thread.sleep(250);
             store.flushPending();
+            assertEquals(2, attempts.get());
             assertEquals(List.of("k1=v2"), fallbackItems);
             assertEquals(0, store.pendingSize());
 
@@ -599,6 +615,181 @@ class DatabaseRegressionTest {
             assertNotNull(in);
             String xml = new String(in.readAllBytes(), StandardCharsets.UTF_8);
             assertFalse(xml.contains("<select id=\"resetTable\""), "PostgreSQL TrackedSwarmMapper.xml must not declare resetTable as <select>");
+        }
+    }
+
+    @Test
+    void writeBehindStoreVersionedInvalidationFallbackRequeueAndCloseDrain() throws Exception {
+        // 1. Versioned invalidation preserves concurrent updates and clears consumed pending entries
+        Map<String, String> written = new ConcurrentHashMap<>();
+        AtomicInteger batchCalls = new AtomicInteger();
+        CountDownLatch inFirstBatch = new CountDownLatch(1);
+        CountDownLatch allowFirstBatchToFinish = new CountDownLatch(1);
+
+        try (var store = WriteBehindStore.<String, StringBuilder>builder("VersionTest")
+                .maxCapacity(100)
+                .flushIntervalMillis(0)
+                .batchThreshold(1000)
+                .snapshotter(sb -> new StringBuilder(sb.toString()))
+                .batchWriter(batch -> {
+                    int call = batchCalls.incrementAndGet();
+                    if (call == 1) {
+                        inFirstBatch.countDown();
+                        try {
+                            assertTrue(allowFirstBatchToFinish.await(5, TimeUnit.SECONDS));
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            throw new RuntimeException(e);
+                        }
+                    }
+                    for (StringBuilder sb : batch) {
+                        String[] parts = sb.toString().split("=");
+                        written.put(parts[0], parts[1]);
+                    }
+                })
+                .build()) {
+            store.update("k1", StringBuilder::new, sb -> sb.append("k1=v1"));
+            try (var exec = Executors.newSingleThreadExecutor()) {
+                Future<?> flushFuture = exec.submit(() -> store.flushAndRun(true, () -> {}));
+                assertTrue(inFirstBatch.await(5, TimeUnit.SECONDS));
+                // Concurrent update while v1 is being written
+                store.update("k1", StringBuilder::new, sb -> {
+                    sb.setLength(0);
+                    sb.append("k1=v2");
+                });
+                allowFirstBatchToFinish.countDown();
+                flushFuture.get(5, TimeUnit.SECONDS);
+            }
+            // Newer entry must NOT have been invalidated or dropped
+            assertEquals(1, store.size());
+            assertEquals(1, store.pendingSize());
+            store.flushAndRun(true, () -> {});
+            assertEquals("v2", written.get("k1"));
+            assertEquals(0, store.size());
+            assertEquals(0, store.pendingSize());
+        }
+
+        // 2. Fallback failure requeues entry with backoff instead of silently dropping it
+        AtomicInteger fallbackCalls = new AtomicInteger();
+        try (var store = WriteBehindStore.<String, StringBuilder>builder("FallbackRequeueTest")
+                .maxCapacity(100)
+                .flushIntervalMillis(0)
+                .batchThreshold(1000)
+                .maxRetries(1)
+                .initialBackoffMillis(10)
+                .snapshotter(sb -> new StringBuilder(sb.toString()))
+                .batchWriter(batch -> {
+                    throw new IllegalStateException("batch fail");
+                })
+                .singleWriterFallback(sb -> {
+                    fallbackCalls.incrementAndGet();
+                    throw new IllegalStateException("single fail");
+                })
+                .build()) {
+            store.update("r1", StringBuilder::new, sb -> sb.append("r1=keep"));
+            store.flushPending();
+            assertEquals(1, fallbackCalls.get());
+            assertEquals(1, store.pendingSize());
+        }
+
+        // 3. Close drain runs retries and single-entry fallback when batch writes fail
+        List<String> closeFallback = new CopyOnWriteArrayList<>();
+        var closeStore = WriteBehindStore.<String, StringBuilder>builder("CloseDrainTest")
+                .maxCapacity(100)
+                .flushIntervalMillis(0)
+                .batchThreshold(1000)
+                .maxRetries(5)
+                .initialBackoffMillis(10)
+                .snapshotter(sb -> new StringBuilder(sb.toString()))
+                .batchWriter(batch -> {
+                    throw new IllegalStateException("persistent batch failure");
+                })
+                .singleWriterFallback(sb -> closeFallback.add(sb.toString()))
+                .build();
+        closeStore.update("c1", StringBuilder::new, sb -> sb.append("c1=saved"));
+        closeStore.close();
+        assertEquals(List.of("c1=saved"), closeFallback);
+    }
+
+    @Test
+    void trackedSwarmServiceReactivatesStoreAfterClose() throws Exception {
+        var tx = mock(TransactionTemplate.class);
+        var mapper = mock(TrackedSwarmMapper.class);
+        var service = new TrackedSwarmServiceImpl(tx);
+        setField(service, "baseMapper", mapper);
+
+        service.closeCache();
+        assertDoesNotThrow(service::resetTable);
+        Downloader downloader = mock(Downloader.class, withSettings().stubOnly());
+        when(downloader.getId()).thenReturn("dl-1");
+        Torrent torrent = mock(Torrent.class, withSettings().stubOnly());
+        when(torrent.getHash()).thenReturn("hash1");
+        when(torrent.isPrivate()).thenReturn(false);
+        when(torrent.getSize()).thenReturn(1024L);
+        when(torrent.getProgress()).thenReturn(0.5);
+        Peer peer = mock(Peer.class, withSettings().stubOnly());
+        IPAddress ipAddress = new IPAddressString("192.0.2.10").getAddress();
+        PeerAddress addr = mock(PeerAddress.class, withSettings().stubOnly());
+        when(addr.getAddress()).thenReturn(ipAddress);
+        when(addr.getPort()).thenReturn(6881);
+        when(peer.getPeerAddress()).thenReturn(addr);
+        when(peer.getPeerId()).thenReturn("-qB5000-");
+        when(peer.getClientName()).thenReturn("qBittorrent");
+        when(peer.getFlags()).thenReturn(new PeerFlag("D"));
+
+        assertDoesNotThrow(() -> service.syncPeers(downloader, torrent, peer));
+        assertDoesNotThrow(service::flushAll);
+        service.closeCache();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void btnSubmitSwarmCursorPreservesMicrosecondsAndReadsLegacyFormat() throws Exception {
+        var formatMethod = BtnAbilitySubmitSwarm.class.getDeclaredMethod("formatCursor", Instant.class, long.class);
+        formatMethod.setAccessible(true);
+        var parseMethod = BtnAbilitySubmitSwarm.class.getDeclaredMethod("parseCursor", String.class);
+        parseMethod.setAccessible(true);
+
+        Instant microInstant = Instant.ofEpochSecond(1_700_000_000L, 123_456_000L);
+        String encoded = (String) formatMethod.invoke(null, microInstant, 99L);
+        assertTrue(encoded.startsWith("v2,"));
+        Pair<Instant, Long> parsed = (Pair<Instant, Long>) parseMethod.invoke(null, encoded);
+        assertEquals(microInstant, parsed.getLeft());
+        assertEquals(99L, parsed.getRight());
+
+        Pair<Instant, Long> legacy = (Pair<Instant, Long>) parseMethod.invoke(null, "1700000000123,42");
+        assertEquals(Instant.ofEpochMilli(1_700_000_000_123L), legacy.getLeft());
+        assertEquals(42L, legacy.getRight());
+    }
+
+    @Test
+    void pbhCacheFlushAndInvalidateAllSuppressesOnlyFlushedKeys() throws Exception {
+        Set<String> observed = ConcurrentHashMap.newKeySet();
+        try (var cache = new PBHCache<String, String>(
+                100,
+                60L,
+                null,
+                false,
+                false,
+                false,
+                stream -> stream.forEach(p -> observed.add(p.getLeft()))
+        )) {
+            for (int i = 0; i < 16; i++) {
+                cache.put("exp-" + i, "v");
+            }
+            Thread.sleep(90);
+            for (int i = 0; i < 16; i++) {
+                cache.put("live-" + i, "v");
+            }
+            cache.flushAndInvalidateAll();
+            cache.flushPendingRemovals();
+            cache.cleanUp();
+            cache.flushPendingRemovals();
+
+            for (int i = 0; i < 16; i++) {
+                assertTrue(observed.contains("live-" + i), "Missing live-" + i);
+                assertTrue(observed.contains("exp-" + i), "Missing exp-" + i);
+            }
         }
     }
 }
