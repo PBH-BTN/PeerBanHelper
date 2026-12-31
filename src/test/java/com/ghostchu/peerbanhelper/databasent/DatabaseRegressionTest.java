@@ -868,6 +868,79 @@ class DatabaseRegressionTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    void writeBehindStoreIsolatesPoisonPillAndStripsNulBytes() throws Exception {
+        List<String> persisted = new CopyOnWriteArrayList<>();
+        AtomicInteger actionRuns = new AtomicInteger();
+
+        try (var store = WriteBehindStore.<String, StringBuilder>builder("PoisonPillTest")
+                .maxCapacity(100)
+                .flushIntervalMillis(0)
+                .batchThreshold(1000)
+                .maxRetries(3)
+                .snapshotter(sb -> new StringBuilder(sb.toString()))
+                .batchWriter(batch -> {
+                    for (StringBuilder sb : batch) {
+                        if (sb.toString().contains("poison")) {
+                            throw new RuntimeException("bad row", new java.sql.SQLException("invalid byte sequence", "22021"));
+                        }
+                    }
+                    batch.forEach(sb -> persisted.add(sb.toString()));
+                })
+                .singleWriterFallback(sb -> {
+                    if (sb.toString().contains("poison")) {
+                        throw new RuntimeException("bad row", new java.sql.SQLException("invalid byte sequence", "22021"));
+                    }
+                    persisted.add(sb.toString());
+                })
+                .build()) {
+            store.update("good", StringBuilder::new, sb -> sb.append("good=ok"));
+            store.update("bad", StringBuilder::new, sb -> sb.append("poison=bad"));
+
+            // Non-transient SQLState 22021 isolates poison pill, writes healthy row, discards poison, and runs action
+            assertDoesNotThrow(() -> store.flushAndRun(true, actionRuns::incrementAndGet));
+            assertEquals(List.of("good=ok"), persisted);
+            assertEquals(1, actionRuns.get());
+            assertEquals(0, store.pendingSize());
+            assertEquals(0, store.size());
+        }
+
+        // Verify NUL bytes in peerId/clientName are stripped before persistence
+        var tx = mock(TransactionTemplate.class);
+        doAnswer(inv -> {
+            ((Consumer<Object>) inv.getArgument(0)).accept(null);
+            return null;
+        }).when(tx).executeWithoutResult(any());
+        var mapper = mock(PeerConnectionMetricsTrackMapper.class);
+        var torrentService = mock(TorrentService.class, withSettings().stubOnly());
+        when(torrentService.createIfNotExists(any())).thenReturn(new TorrentEntity(1L, "h1", "t1", 100L, false));
+        var trackService = createMetricsTrackService(tx, mapper, torrentService);
+
+        Downloader dl = mock(Downloader.class, withSettings().stubOnly());
+        when(dl.getId()).thenReturn("dl-1");
+        Torrent torrent = mock(Torrent.class, withSettings().stubOnly());
+        when(torrent.getHash()).thenReturn("h1");
+        Peer peer = mock(Peer.class, withSettings().stubOnly());
+        IPAddress ip = new IPAddressString("192.0.2.55").getAddress();
+        PeerAddress addr = mock(PeerAddress.class, withSettings().stubOnly());
+        when(addr.getAddress()).thenReturn(ip);
+        when(addr.getPort()).thenReturn(51413);
+        when(peer.getPeerAddress()).thenReturn(addr);
+        when(peer.getPeerId()).thenReturn("-TR\u00004000-");
+        when(peer.getClientName()).thenReturn("Trans\u0000mission");
+        when(peer.getFlags()).thenReturn(new PeerFlag("D"));
+
+        try {
+            trackService.syncPeers(dl, torrent, List.of(peer));
+            trackService.flushAll();
+            verify(mapper).upsert(argThat(e ->
+                    "-TR4000-".equals(e.getPeerId()) && "Transmission".equals(e.getClientName())));
+        } finally {
+            trackService.closeCache();
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void btnSubmitSwarmCursorPreservesMicrosecondsAndReadsLegacyFormat() throws Exception {
         var formatMethod = BtnAbilitySubmitSwarm.class.getDeclaredMethod("formatCursor", Instant.class, long.class);
         formatMethod.setAccessible(true);
