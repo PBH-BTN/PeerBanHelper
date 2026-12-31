@@ -1,0 +1,543 @@
+package com.ghostchu.peerbanhelper.databasent;
+
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.ghostchu.peerbanhelper.bittorrent.peer.Peer;
+import com.ghostchu.peerbanhelper.bittorrent.peer.PeerFlag;
+import com.ghostchu.peerbanhelper.bittorrent.torrent.Torrent;
+import com.ghostchu.peerbanhelper.configuration.DatabaseDriverConfig;
+import com.ghostchu.peerbanhelper.configuration.SentryMyBatisInterceptor;
+import com.ghostchu.peerbanhelper.databasent.driver.AbstractDatabaseDriver;
+import com.ghostchu.peerbanhelper.databasent.driver.common.basic.BasicInetTypeHandler;
+import com.ghostchu.peerbanhelper.databasent.driver.common.basic.BasicJsonTypeHandler;
+import com.ghostchu.peerbanhelper.databasent.mapper.java.*;
+import com.ghostchu.peerbanhelper.databasent.service.TorrentService;
+import com.ghostchu.peerbanhelper.databasent.service.impl.common.PeerConnectionMetricsServiceImpl;
+import com.ghostchu.peerbanhelper.databasent.service.impl.common.PeerConnectionMetricsTrackServiceImpl;
+import com.ghostchu.peerbanhelper.databasent.table.*;
+import com.ghostchu.peerbanhelper.databasent.table.tmp.TrackedSwarmEntity;
+import com.ghostchu.peerbanhelper.downloader.Downloader;
+import com.ghostchu.peerbanhelper.text.TranslationComponent;
+import com.ghostchu.peerbanhelper.util.Pair;
+import com.ghostchu.peerbanhelper.util.TimeUtil;
+import com.ghostchu.peerbanhelper.util.iocache.PBHCache;
+import com.ghostchu.peerbanhelper.wrapper.PeerAddress;
+import inet.ipaddr.IPAddress;
+import inet.ipaddr.IPAddressString;
+import org.apache.ibatis.session.SqlSessionFactory;
+import org.flywaydb.core.Flyway;
+import org.jetbrains.annotations.NotNull;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.mybatis.spring.SqlSessionTemplate;
+import org.sqlite.SQLiteConfig;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.stone.beecp.BeeDataSource;
+import org.stone.beecp.BeeDataSourceConfig;
+
+import javax.sql.DataSource;
+import java.io.IOException;
+import java.lang.reflect.Field;
+import java.net.InetAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.sql.ResultSet;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+class DatabaseRegressionTest {
+    @TempDir
+    Path tempDir;
+
+    private static final class TestH2Driver extends AbstractDatabaseDriver {
+        private final BeeDataSource dataSource;
+
+        TestH2Driver(String dbName) {
+            BeeDataSourceConfig config = new BeeDataSourceConfig();
+            config.setJdbcUrl("jdbc:h2:mem:" + dbName + ";MODE=MySQL;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=60000");
+            config.setDriverClassName("org.h2.Driver");
+            config.setMaxActive(10);
+            config.setMaxWait(30000);
+            config.setAliveTestSql("SELECT 1");
+            config.setFairMode(true);
+            config.setRegisterJvmHook(false);
+            this.dataSource = new BeeDataSource(config);
+        }
+
+        @Override
+        public @NotNull DatabaseType getType() {
+            return DatabaseType.H2;
+        }
+
+        @Override
+        protected @NotNull DataSource createDataSource() {
+            return dataSource;
+        }
+
+        @Override
+        public void close() throws Exception {
+            try (var conn = getDataSource().getConnection();
+                 var stmt = conn.createStatement()) {
+                stmt.execute("SHUTDOWN");
+            } catch (Exception ignored) {
+            } finally {
+                super.close();
+            }
+        }
+    }
+
+    private static final class TestSQLiteDriver extends AbstractDatabaseDriver {
+        private final BeeDataSource dataSource;
+
+        TestSQLiteDriver(Path dir) throws IOException {
+            java.nio.file.Files.createDirectories(dir);
+            BeeDataSourceConfig config = new BeeDataSourceConfig();
+            config.setJdbcUrl("jdbc:sqlite:" + dir.resolve("peerbanhelper-nt.db").toAbsolutePath());
+            config.setDriverClassName("org.sqlite.JDBC");
+            config.setMaxActive(1);
+            config.setMaxWait(30000);
+            config.setAliveTestSql("SELECT 1");
+            config.setFairMode(true);
+            config.setRegisterJvmHook(false);
+            config.addConnectionFactoryProperty(SQLiteConfig.Pragma.TRANSACTION_MODE.getPragmaName(), SQLiteConfig.TransactionMode.IMMEDIATE.getValue());
+            config.addConnectionFactoryProperty(SQLiteConfig.Pragma.JOURNAL_MODE.getPragmaName(), SQLiteConfig.JournalMode.WAL.getValue());
+            config.addConnectionFactoryProperty(SQLiteConfig.Pragma.BUSY_TIMEOUT.getPragmaName(), "60000");
+            this.dataSource = new BeeDataSource(config);
+        }
+
+        @Override
+        public @NotNull DatabaseType getType() {
+            return DatabaseType.SQLITE;
+        }
+
+        @Override
+        protected @NotNull DataSource createDataSource() {
+            return dataSource;
+        }
+    }
+
+    private static SqlSessionFactory setupDatabase(DatabaseDriver driver) throws Exception {
+        Flyway.configure()
+                .dataSource(driver.getDataSource())
+                .locations("classpath:db/migration/" + driver.getType().getMigrationType())
+                .baselineOnMigrate(true)
+                .load()
+                .migrate();
+        var config = new DatabaseDriverConfig();
+        var factory = config.sqlSessionFactory(config.mybatisPlusInterceptor(driver), new SentryMyBatisInterceptor(), driver);
+        var mybatisConfig = factory.getConfiguration();
+        mybatisConfig.addMapper(MetadataMapper.class);
+        mybatisConfig.addMapper(HistoryMapper.class);
+        mybatisConfig.addMapper(PeerRecordMapper.class);
+        mybatisConfig.addMapper(TrackedSwarmMapper.class);
+        mybatisConfig.addMapper(TrafficJournalMapper.class);
+        mybatisConfig.addMapper(PeerConnectionMetricsMapper.class);
+        mybatisConfig.addMapper(PeerConnectionMetricsTrackMapper.class);
+        mybatisConfig.addMapper(TorrentMapper.class);
+        return factory;
+    }
+
+    private static void withDriver(DatabaseDriver driver, ThrowingConsumer<SqlSessionFactory> body) throws Exception {
+        DatabaseDriver previous = DatabaseDriverConfig.databaseDriver;
+        DatabaseDriverConfig.databaseDriver = driver;
+        try {
+            SqlSessionFactory factory = setupDatabase(driver);
+            body.accept(factory);
+        } finally {
+            DatabaseDriverConfig.databaseDriver = previous;
+            driver.close();
+        }
+    }
+
+    @FunctionalInterface
+    private interface ThrowingConsumer<T> {
+        void accept(T value) throws Exception;
+    }
+
+    private static void setField(Object target, String name, Object value) {
+        Class<?> cls = target.getClass();
+        while (cls != null) {
+            try {
+                Field f = cls.getDeclaredField(name);
+                f.setAccessible(true);
+                f.set(target, value);
+                return;
+            } catch (NoSuchFieldException ignored) {
+                cls = cls.getSuperclass();
+            } catch (IllegalAccessException e) {
+                throw new RuntimeException(e);
+            }
+        }
+        throw new IllegalArgumentException("Field not found: " + name + " on " + target.getClass());
+    }
+
+    private static Object getField(Object target, String name) {
+        Class<?> cls = target.getClass();
+        while (cls != null) {
+            try {
+                Field f = cls.getDeclaredField(name);
+                f.setAccessible(true);
+                return f.get(target);
+            } catch (NoSuchFieldException ignored) {
+                cls = cls.getSuperclass();
+            } catch (IllegalAccessException e) {
+                throw new RuntimeException(e);
+            }
+        }
+        throw new IllegalArgumentException("Field not found: " + name + " on " + target.getClass());
+    }
+
+    private static PeerConnectionMetricsServiceImpl createMetricsService(TransactionTemplate tx, PeerConnectionMetricsMapper mapper) {
+        var service = new PeerConnectionMetricsServiceImpl(tx);
+        setField(service, "baseMapper", mapper);
+        return service;
+    }
+
+    private static PeerConnectionMetricsTrackServiceImpl createMetricsTrackService(TransactionTemplate tx, PeerConnectionMetricsTrackMapper mapper, TorrentService torrentService) {
+        var service = new PeerConnectionMetricsTrackServiceImpl(tx);
+        setField(service, "baseMapper", mapper);
+        setField(service, "torrentService", torrentService);
+        return service;
+    }
+
+    @Test
+    void h2MigrationsAndExtensionsRoundTrip() throws Exception {
+        var driver = new TestH2Driver("ext_roundtrip_" + UUID.randomUUID());
+        withDriver(driver, factory -> {
+            var session = new SqlSessionTemplate(factory);
+            var peerRecordMapper = session.getMapper(PeerRecordMapper.class);
+            var historyMapper = session.getMapper(HistoryMapper.class);
+            var trackedSwarmMapper = session.getMapper(TrackedSwarmMapper.class);
+
+            List<String> expectedExtensions = List.of("ut_metadata", "ut_pex");
+            OffsetDateTime now = OffsetDateTime.now().withNano(0);
+            InetAddress ip = InetAddress.getByName("198.51.100.10");
+
+            PeerRecordEntity record = new PeerRecordEntity(
+                    null, ip, 6881, 1L, "dl-1", "-qB5000-", "qBittorrent/5.0.0",
+                    100L, 100L, 10L, 200L, 200L, 20L,
+                    "D", now, now, null, expectedExtensions
+            );
+            peerRecordMapper.upsert(record);
+            PeerRecordEntity loadedRecord = peerRecordMapper.selectList(null).getFirst();
+            assertEquals(expectedExtensions, loadedRecord.getExtensions());
+
+            HistoryEntity history = new HistoryEntity(
+                    null, now, now.plusHours(1), ip, 6881, "-qB5000-", "qBittorrent/5.0.0",
+                    100L, 200L, 0.5, 0.8, 1L, "mod",
+                    new TranslationComponent("rule.key"), new TranslationComponent("desc.key"),
+                    "D", "dl-1", Map.of("k", "v"), null, expectedExtensions
+            );
+            historyMapper.insert(history);
+            HistoryEntity loadedHistory = historyMapper.selectById(history.getId());
+            assertEquals(expectedExtensions, loadedHistory.getExtensions());
+
+            TrackedSwarmEntity swarm = new TrackedSwarmEntity(
+                    null, ip, 6881, "abcd1234", null, 1024L, "dl-1", 0.5,
+                    "-qB5000-", "qBittorrent/5.0.0", 0.5, 10L, 10L, 1L,
+                    20L, 20L, 2L, "D", now, now, 2L, 1L, expectedExtensions
+            );
+            trackedSwarmMapper.upsert(swarm);
+            TrackedSwarmEntity loadedSwarm = trackedSwarmMapper.selectList(null).getFirst();
+            assertEquals(expectedExtensions, loadedSwarm.getExtensions());
+            assertNull(loadedSwarm.getTorrentIsPrivate());
+
+            // Verify legacy double-encoded H2 JSON string recovery
+            Field extensionsField = PeerRecordEntity.class.getDeclaredField("extensions");
+            var handler = new BasicJsonTypeHandler(List.class, extensionsField);
+            @SuppressWarnings("unchecked")
+            List<String> unwrapped = (List<String>) handler.parse("\"[\"ut_metadata\",\"ut_pex\"]\"".replace("[\"ut_metadata\",\"ut_pex\"]", "[\\\"ut_metadata\\\",\\\"ut_pex\\\"]"));
+            assertEquals(expectedExtensions, unwrapped);
+            assertNull(handler.parse(""));
+            assertNull(handler.parse(null));
+        });
+    }
+
+    @Test
+    void h2ConcurrentMetricsTrackNoDeadlock() throws Exception {
+        var driver = new TestH2Driver("deadlock_test_" + UUID.randomUUID());
+        withDriver(driver, factory -> {
+            var config = new DatabaseDriverConfig();
+            var tx = config.transactionTemplate(config.transactionManager(driver));
+            var session = new SqlSessionTemplate(factory);
+            var trackMapper = session.getMapper(PeerConnectionMetricsTrackMapper.class);
+            var metricsMapper = session.getMapper(PeerConnectionMetricsMapper.class);
+            var torrentService = mock(TorrentService.class);
+            when(torrentService.createIfNotExists(any())).thenReturn(new TorrentEntity(1L, "hash1", "name1", 1024L, false));
+
+            var trackService = createMetricsTrackService(tx, trackMapper, torrentService);
+            var metricsService = createMetricsService(tx, metricsMapper);
+
+            Downloader downloader = mock(Downloader.class);
+            when(downloader.getId()).thenReturn("dl-1");
+            Torrent torrent = mock(Torrent.class);
+            when(torrent.getHash()).thenReturn("hash1");
+            when(torrent.getName()).thenReturn("name1");
+            when(torrent.getSize()).thenReturn(1024L);
+            when(torrent.isPrivate()).thenReturn(false);
+
+            List<Peer> peers = new ArrayList<>();
+            for (int i = 1; i <= 40; i++) {
+                Peer p = mock(Peer.class);
+                IPAddress ipAddress = new IPAddressString("192.0.2." + i).getAddress();
+                PeerAddress addr = mock(PeerAddress.class);
+                when(addr.getAddress()).thenReturn(ipAddress);
+                when(addr.getPort()).thenReturn(5000 + i);
+                when(addr.getIp()).thenReturn("192.0.2." + i);
+                when(p.isHandshaking()).thenReturn(false);
+                when(p.getPeerAddress()).thenReturn(addr);
+                when(p.getPeerId()).thenReturn("-qB5000-");
+                when(p.getClientName()).thenReturn("qBittorrent");
+                when(p.getFlags()).thenReturn(new PeerFlag("D I"));
+                peers.add(p);
+            }
+
+            PBHCache<?, ?> cache = (PBHCache<?, ?>) getField(trackService, "cache");
+            assertNotNull(cache);
+
+            List<Throwable> errors = new CopyOnWriteArrayList<>();
+            try (var pool = Executors.newFixedThreadPool(4)) {
+                CountDownLatch start = new CountDownLatch(1);
+                List<Future<?>> futures = new ArrayList<>();
+                for (int w = 0; w < 2; w++) {
+                    int workerId = w;
+                    futures.add(pool.submit(() -> {
+                        try {
+                            start.await();
+                            for (int i = 0; i < 60; i++) {
+                                List<Peer> slice = new ArrayList<>(peers);
+                                if (workerId == 1) Collections.reverse(slice);
+                                trackService.syncPeers(downloader, torrent, slice);
+                            }
+                        } catch (Throwable t) {
+                            errors.add(t);
+                        }
+                    }));
+                }
+                futures.add(pool.submit(() -> {
+                    try {
+                        start.await();
+                        for (int i = 0; i < 60; i++) {
+                            cache.flushPendingRemovals();
+                            trackService.flushAll();
+                        }
+                    } catch (Throwable t) {
+                        errors.add(t);
+                    }
+                }));
+                futures.add(pool.submit(() -> {
+                    try {
+                        start.await();
+                        for (int i = 0; i < 40; i++) {
+                            trackService.flushAndRun(() -> tx.executeWithoutResult(_ -> {
+                                var rows = trackService.list();
+                                if (!rows.isEmpty()) {
+                                    metricsService.saveAggregating(metricsService.aggregating(rows), false);
+                                    trackService.deleteEntries(rows);
+                                }
+                            }));
+                        }
+                    } catch (Throwable t) {
+                        errors.add(t);
+                    }
+                }));
+                start.countDown();
+                for (Future<?> f : futures) {
+                    f.get(30, TimeUnit.SECONDS);
+                }
+            } finally {
+                trackService.closeCache();
+            }
+            assertTrue(errors.isEmpty(), () -> "Unexpected concurrent errors: " + errors);
+        });
+    }
+
+    @Test
+    void metricsOverwriteTimezoneMergeAndLocalNotInterested() throws Exception {
+        var driver = new TestH2Driver("metrics_agg_" + UUID.randomUUID());
+        withDriver(driver, factory -> {
+            var config = new DatabaseDriverConfig();
+            var tx = config.transactionTemplate(config.transactionManager(driver));
+            var session = new SqlSessionTemplate(factory);
+            var mapper = session.getMapper(PeerConnectionMetricsMapper.class);
+            var service = createMetricsService(tx, mapper);
+
+            OffsetDateTime utcTime = OffsetDateTime.of(2026, 12, 31, 0, 0, 0, 0, ZoneOffset.UTC);
+            OffsetDateTime plus8SameInstant = utcTime.withOffsetSameInstant(ZoneOffset.ofHours(8));
+
+            var t1 = new PeerConnectionMetricsTrackEntity(null, utcTime, "dl-1", 1L, InetAddress.getByName("198.51.100.1"), 1001, "-qB", "qB", "K");
+            var t2 = new PeerConnectionMetricsTrackEntity(null, plus8SameInstant, "dl-1", 1L, InetAddress.getByName("198.51.100.2"), 1002, "-qB", "qB", "K");
+
+            List<PeerConnectionMetricsEntity> agg = service.aggregating(List.of(t1, t2));
+            assertEquals(1, agg.size());
+            assertEquals(2L, agg.getFirst().getTotalConnections());
+            assertEquals(2L, agg.getFirst().getLocalNotInterested());
+
+            service.saveAggregating(agg, false);
+            PeerConnectionMetricsEntity replacement = new PeerConnectionMetricsEntity();
+            replacement.setTimeframeAt(agg.getFirst().getTimeframeAt());
+            replacement.setDownloader("dl-1");
+            replacement.setTotalConnections(99L);
+            replacement.setLocalNotInterested(42L);
+            service.saveAggregating(List.of(replacement), true);
+
+            PeerConnectionMetricsEntity stored = mapper.selectList(null).getFirst();
+            assertEquals(99L, stored.getTotalConnections());
+            assertEquals(42L, stored.getLocalNotInterested());
+
+            PeerConnectionMetricsEntity a = new PeerConnectionMetricsEntity();
+            a.setLocalNotInterested(5L);
+            PeerConnectionMetricsEntity b = new PeerConnectionMetricsEntity();
+            b.setLocalNotInterested(7L);
+            a.merge(b);
+            assertEquals(12L, a.getLocalNotInterested());
+        });
+    }
+
+    @Test
+    void mappersAndQueriesWorkOnH2AndSQLite() throws Exception {
+        runMapperAssertions(new TestH2Driver("mappers_h2_" + UUID.randomUUID()));
+        runMapperAssertions(new TestSQLiteDriver(tempDir.resolve("sqlite-mappers")));
+    }
+
+    private void runMapperAssertions(DatabaseDriver driver) throws Exception {
+        withDriver(driver, factory -> {
+            var session = new SqlSessionTemplate(factory);
+            var peerRecordMapper = session.getMapper(PeerRecordMapper.class);
+            var historyMapper = session.getMapper(HistoryMapper.class);
+            var trafficMapper = session.getMapper(TrafficJournalMapper.class);
+            var swarmMapper = session.getMapper(TrackedSwarmMapper.class);
+            var metadataMapper = session.getMapper(MetadataMapper.class);
+            var torrentMapper = session.getMapper(TorrentMapper.class);
+
+            OffsetDateTime base = TimeUtil.getStartOfHour(System.currentTimeMillis());
+            torrentMapper.insert(new TorrentEntity(null, "hash-a", "Torrent A", 4096L, false));
+            Long torrentId = torrentMapper.selectList(null).getFirst().getId();
+
+            InetAddress ip1 = InetAddress.getByName("203.0.113.1");
+            InetAddress ip2 = InetAddress.getByName("203.0.113.2");
+            peerRecordMapper.upsert(new PeerRecordEntity(null, ip1, 6881, torrentId, "dl-1", "-qB5000-", "qBittorrent", 500L, 500L, 10L, 250L, 250L, 5L, "D", base, base.plusMinutes(5), null, List.of("ut_pex")));
+            peerRecordMapper.upsert(new PeerRecordEntity(null, ip2, 6882, torrentId, "dl-2", "-TR4000-", "Transmission", 800L, 800L, 20L, 400L, 400L, 8L, "U", base, base.plusMinutes(5), null, List.of("ut_metadata")));
+
+            // sessionBetween with specific downloader, null, and "%"
+            assertEquals(1L, peerRecordMapper.sessionBetween("dl-1", base.minusMinutes(1), base.plusMinutes(10)));
+            assertEquals(2L, peerRecordMapper.sessionBetween(null, base.minusMinutes(1), base.plusMinutes(10)));
+            assertEquals(2L, peerRecordMapper.sessionBetween("%", base.minusMinutes(1), base.plusMinutes(10)));
+
+            // queryClientAnalyse maps peer_id and client_name
+            var analysePage = peerRecordMapper.queryClientAnalyse(new Page<>(1, 10), base.minusMinutes(1), base.plusMinutes(10), null, "uploaded DESC");
+            assertEquals(2, analysePage.getRecords().size());
+            assertNotNull(analysePage.getRecords().getFirst().getPeerId());
+            assertNotNull(analysePage.getRecords().getFirst().getClientName());
+
+            // queryAccessHistoryByIp deserializes extensions via TypeHandler
+            var accessPage = peerRecordMapper.queryAccessHistoryByIp(new Page<>(1, 10), ip1, "last_time_seen DESC");
+            assertEquals(1, accessPage.getRecords().size());
+            assertEquals(List.of("ut_pex"), accessPage.getRecords().getFirst().getExtensions());
+
+            // HistoryMapper.sumField on numeric column h.peer_uploaded
+            historyMapper.insert(new HistoryEntity(null, base, base.plusHours(1), ip1, 6881, "-qB5000-", "qBittorrent", 1024L, 2048L, 0.5, 0.5, torrentId, "mod", new TranslationComponent("r"), new TranslationComponent("d"), "D", "dl-1", Map.of(), null, List.of("ut_pex")));
+            var summed = historyMapper.sumField("h.peer_uploaded", 0.0, null, null);
+            assertEquals(1, summed.size());
+            assertEquals(1024L, summed.getFirst().getCount());
+
+            // TrafficJournal underflow clamping on both queries
+            trafficMapper.insert(new TrafficJournalEntity(null, base, "dl-1", 1000L, 500L, 1000L, 800L, 0L, 0L, 0L, 0L));
+            trafficMapper.insert(new TrafficJournalEntity(null, base, "dl-2", 100L, 350L, 100L, 200L, 0L, 0L, 0L, 0L));
+            var allTraffic = trafficMapper.selectAllDownloadersOverallData(base.minusMinutes(1), base.plusMinutes(1));
+            assertEquals(1, allTraffic.size());
+            assertEquals(250L, allTraffic.getFirst().getDataOverallUploaded());
+            assertEquals(100L, allTraffic.getFirst().getDataOverallDownloaded());
+            var dl1Traffic = trafficMapper.selectSpecificDownloaderOverallData("dl-1", base.minusMinutes(1), base.plusMinutes(1));
+            assertEquals(1, dl1Traffic.size());
+            assertEquals(0L, dl1Traffic.getFirst().getDataOverallUploaded());
+            assertEquals(0L, dl1Traffic.getFirst().getDataOverallDownloaded());
+
+            // TrackedSwarm upsert and resetTable
+            swarmMapper.upsert(new TrackedSwarmEntity(null, ip1, 6881, "hash-a", false, 4096L, "dl-1", 0.5, "-qB5000-", "qB", 0.5, 10L, 10L, 1L, 20L, 20L, 2L, "D", base, base, 2L, 1L, List.of("ut_pex")));
+            assertEquals(1L, swarmMapper.selectCount(null));
+            swarmMapper.resetTable();
+            assertEquals(0L, swarmMapper.selectCount(null));
+
+            // Concurrent MetadataMapper.upsert
+            try (var pool = Executors.newFixedThreadPool(4)) {
+                CountDownLatch start = new CountDownLatch(1);
+                List<Future<?>> futures = new ArrayList<>();
+                for (int i = 0; i < 8; i++) {
+                    String val = "v" + i;
+                    futures.add(pool.submit(() -> {
+                        start.await();
+                        metadataMapper.upsert("concurrent.key", val);
+                        return null;
+                    }));
+                }
+                start.countDown();
+                for (Future<?> f : futures) {
+                    f.get(15, TimeUnit.SECONDS);
+                }
+            }
+            assertNotNull(metadataMapper.selectById("concurrent.key").getValue());
+
+            // Ensure BasicInetTypeHandler handles null ResultSet value cleanly
+            ResultSet rs = mock(ResultSet.class);
+            when(rs.getString("ip")).thenReturn(null);
+            assertNull(BasicInetTypeHandler.INSTANCE.getResult(rs, "ip"));
+        });
+    }
+
+    @Test
+    void pbhCacheIgnoresReplacedDeduplicatesAndClears() throws Exception {
+        AtomicInteger callbackCount = new AtomicInteger();
+        List<Pair<String, String>> flushed = new CopyOnWriteArrayList<>();
+        try (var cache = new PBHCache<String, String>(100, null, null, false, false, false, stream -> {
+            callbackCount.incrementAndGet();
+            stream.forEach(flushed::add);
+        })) {
+            cache.put("k1", "v1");
+            cache.put("k1", "v2");
+            cache.flushPendingRemovals();
+            assertEquals(0, callbackCount.get(), "RemovalCause.REPLACED must not enqueue removal callbacks");
+
+            cache.invalidate("k1");
+            cache.put("k1", "v3");
+            cache.flushAll();
+            assertEquals(1, flushed.size());
+            assertEquals("k1", flushed.getFirst().getLeft());
+            assertEquals("v3", flushed.getFirst().getRight());
+
+            flushed.clear();
+            cache.put("k2", "a");
+            cache.flushAndInvalidateAll();
+            assertEquals(2, flushed.size());
+            assertEquals(0, cache.size());
+
+            flushed.clear();
+            cache.put("k3", "discard");
+            cache.invalidate("k3");
+            cache.clear();
+            cache.flushPendingRemovals();
+            assertTrue(flushed.isEmpty());
+        }
+    }
+
+    @Test
+    void postgresXmlMappersContainNoMysqlArtifacts() throws IOException {
+        try (var in = getClass().getClassLoader().getResourceAsStream("mapper/postgres/TrafficJournalMapper.xml")) {
+            assertNotNull(in);
+            String xml = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            assertFalse(xml.contains("`"), "PostgreSQL TrafficJournalMapper.xml must not contain MySQL backticks");
+        }
+        try (var in = getClass().getClassLoader().getResourceAsStream("mapper/postgres/TrackedSwarmMapper.xml")) {
+            assertNotNull(in);
+            String xml = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            assertFalse(xml.contains("<select id=\"resetTable\""), "PostgreSQL TrackedSwarmMapper.xml must not declare resetTable as <select>");
+        }
+    }
+}
