@@ -13,6 +13,7 @@ import org.jetbrains.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -81,10 +82,10 @@ public class PeerConnectionExtensionsServiceImpl extends AbstractCommonService<P
             if (ext == null || ext.isBlank()) {
                 continue;
             }
-            AggregationKey key = new AggregationKey(trackEntity.getTimeframeAt(), trackEntity.getDownloader(), ext);
+            AggregationKey key = new AggregationKey(trackEntity.getTimeframeAt().toInstant(), trackEntity.getDownloader(), ext);
             PeerConnectionExtensionsEntity entity = bufferMap.computeIfAbsent(key, k -> {
                 PeerConnectionExtensionsEntity created = new PeerConnectionExtensionsEntity();
-                created.setTimeframeAt(OffsetDateTime.ofInstant(k.timeframeAt().toInstant(), ZoneId.systemDefault()));
+                created.setTimeframeAt(OffsetDateTime.ofInstant(k.timeframeAt(), ZoneId.systemDefault()));
                 created.setDownloader(k.downloader());
                 created.setExtension(k.extension());
                 created.setSupportCounter(0L);
@@ -103,6 +104,6 @@ public class PeerConnectionExtensionsServiceImpl extends AbstractCommonService<P
         log.info(tlUI(Lang.CONNECTION_METRICS_SERVICE_CLEANED_UP, deleted));
     }
 
-    private record AggregationKey(OffsetDateTime timeframeAt, String downloader, String extension) {
+    private record AggregationKey(Instant timeframeAt, String downloader, String extension) {
     }
 }

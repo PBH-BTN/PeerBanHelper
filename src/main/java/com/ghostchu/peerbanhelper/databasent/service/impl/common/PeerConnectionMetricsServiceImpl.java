@@ -16,10 +16,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -90,6 +92,7 @@ public class PeerConnectionMetricsServiceImpl extends AbstractCommonService<Peer
             if (entityInDb != null) {
                 if (overwrite) {
                     peerConnectionMetricsEntity.setId(entityInDb.getId());
+                    entityInDb = peerConnectionMetricsEntity;
                 } else {
                     entityInDb.merge(peerConnectionMetricsEntity);
                 }
@@ -103,9 +106,16 @@ public class PeerConnectionMetricsServiceImpl extends AbstractCommonService<Peer
     @Override
     public List<PeerConnectionMetricsEntity> aggregating(@NotNull List<PeerConnectionMetricsTrackEntity> fullPeerSessions) {
 
-        List<PeerConnectionMetricsEntity> buffer = new ArrayList<>();
+        Map<AggregationKey, PeerConnectionMetricsEntity> bufferMap = new LinkedHashMap<>();
         for (PeerConnectionMetricsTrackEntity peerSessionEntity : fullPeerSessions) {
-            var entity = findOrCreateBuffer(buffer, peerSessionEntity.getTimeframeAt(), peerSessionEntity.getDownloader());
+            Instant instant = peerSessionEntity.getTimeframeAt().toInstant();
+            AggregationKey key = new AggregationKey(instant, peerSessionEntity.getDownloader());
+            var entity = bufferMap.computeIfAbsent(key, k -> {
+                PeerConnectionMetricsEntity created = new PeerConnectionMetricsEntity();
+                created.setTimeframeAt(OffsetDateTime.ofInstant(k.timeframeAt(), ZoneId.systemDefault()));
+                created.setDownloader(k.downloader());
+                return created;
+            });
             entity.setTotalConnections(entity.getTotalConnections() + 1);
             var flags = peerSessionEntity.getLastFlags();
             if (flags != null) {
@@ -144,7 +154,7 @@ public class PeerConnectionMetricsServiceImpl extends AbstractCommonService<Peer
                     entity.setTcpSocket(entity.getTcpSocket() + 1);
             }
         }
-        return buffer;
+        return new ArrayList<>(bufferMap.values());
     }
 
     @Override
@@ -176,18 +186,7 @@ public class PeerConnectionMetricsServiceImpl extends AbstractCommonService<Peer
         target.setTcpSocket(target.getTcpSocket() + source.getTcpSocket());
     }
 
-    @NotNull
-    private PeerConnectionMetricsEntity findOrCreateBuffer(List<PeerConnectionMetricsEntity> buffer, OffsetDateTime timestamp, String downloader) {
-        for (PeerConnectionMetricsEntity peerConnectionMetricsEntity : buffer) {
-            if (peerConnectionMetricsEntity.getTimeframeAt().equals(timestamp) && peerConnectionMetricsEntity.getDownloader().equals(downloader)) {
-                return peerConnectionMetricsEntity;
-            }
-        }
-        PeerConnectionMetricsEntity entity = new PeerConnectionMetricsEntity();
-        entity.setTimeframeAt(OffsetDateTime.ofInstant(timestamp.toInstant(), ZoneId.systemDefault()));
-        entity.setDownloader(downloader);
-        buffer.add(entity);
-        return entity;
+    private record AggregationKey(Instant timeframeAt, String downloader) {
     }
 
 }
