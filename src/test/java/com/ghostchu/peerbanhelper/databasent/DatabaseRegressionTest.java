@@ -49,6 +49,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
@@ -797,6 +798,71 @@ class DatabaseRegressionTest {
             });
             assertEquals(0, loaderCalls.get());
             assertEquals("k1=retained", reloaded.toString());
+        }
+    }
+
+    @Test
+    void writeBehindStoreFlushKeyAndDirtyOnlyFlushAll() throws Exception {
+        List<String> written = new CopyOnWriteArrayList<>();
+        AtomicBoolean failWrite = new AtomicBoolean(false);
+
+        try (var store = WriteBehindStore.<String, com.ghostchu.peerbanhelper.databasent.table.PCBRangeEntity>builder("FlushKeyTest")
+                .maxCapacity(100)
+                .flushIntervalMillis(0)
+                .batchThreshold(1000)
+                .maxRetries(3)
+                .initialBackoffMillis(100)
+                .dirtyPredicate(com.ghostchu.peerbanhelper.databasent.table.PCBRangeEntity::isDirty)
+                .clearDirty(e -> e.setDirty(false))
+                .snapshotter(e -> {
+                    var copy = new com.ghostchu.peerbanhelper.databasent.table.PCBRangeEntity();
+                    copy.setRange(e.getRange());
+                    copy.setDirty(true);
+                    return copy;
+                })
+                .batchWriter(batch -> {
+                    if (failWrite.get()) {
+                        throw new IllegalStateException("forced write failure");
+                    }
+                    for (var e : batch) {
+                        written.add(e.getRange());
+                    }
+                })
+                .build()) {
+            var e1 = new com.ghostchu.peerbanhelper.databasent.table.PCBRangeEntity();
+            e1.setRange("r1");
+            e1.setDirty(true);
+            var e2 = new com.ghostchu.peerbanhelper.databasent.table.PCBRangeEntity();
+            e2.setRange("r2");
+            e2.setDirty(true);
+            // Insert via getOrLoad so entries stay live & dirty until flushed
+            store.getOrLoad("k1", () -> e1);
+            store.getOrLoad("k2", () -> e2);
+
+            // flushKey("k1") must persist only k1 and leave k2 dirty
+            store.flushKey("k1");
+            assertEquals(List.of("r1"), written);
+            assertTrue(e2.isDirty());
+            assertFalse(e1.isDirty());
+
+            // flushAll() must skip clean k1 and write only dirty k2
+            written.clear();
+            store.flushAll();
+            assertEquals(List.of("r2"), written);
+
+            // flushAll() again must write nothing when all live entries are clean
+            written.clear();
+            store.flushAll();
+            assertTrue(written.isEmpty());
+
+            // flushKey must propagate failure and retain entry in pending queue
+            var e3 = new com.ghostchu.peerbanhelper.databasent.table.PCBRangeEntity();
+            e3.setRange("r3");
+            e3.setDirty(true);
+            store.getOrLoad("k3", () -> e3);
+            failWrite.set(true);
+            assertThrows(IllegalStateException.class, () -> store.flushKey("k3"));
+            assertEquals(1, store.pendingSize());
         }
     }
 
