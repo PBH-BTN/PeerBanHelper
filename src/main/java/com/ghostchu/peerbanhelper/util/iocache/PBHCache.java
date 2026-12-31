@@ -53,7 +53,7 @@ public class PBHCache<K, V> implements RemovalListener<K, V>, AutoCloseable, Cac
         builder.removalListener(this);
         this.delegate = builder.build();
         this.cleanupTask = CommonUtil.getScheduler().scheduleAtFixedRate(delegate::cleanUp, 5, 5, TimeUnit.MINUTES);
-        this.callbackTask = CommonUtil.getScheduler().scheduleAtFixedRate(this::flushPendingRemovals, 1, 1, TimeUnit.SECONDS);
+        this.callbackTask = CommonUtil.getScheduler().scheduleAtFixedRate(this::flushPendingRemovals, 15, 15, TimeUnit.SECONDS);
     }
 
     @Override
@@ -136,6 +136,9 @@ public class PBHCache<K, V> implements RemovalListener<K, V>, AutoCloseable, Cac
 
     @Override
     public V get(K key, Callable<? extends V> loader) throws ExecutionException {
+        if (removeCallback != null && !pendingRemovals.isEmpty() && delegate.getIfPresent(key) == null) {
+            flushPendingRemovals();
+        }
         return delegate.get(key, loader);
     }
 
