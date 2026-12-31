@@ -22,6 +22,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 
 import static com.ghostchu.peerbanhelper.text.TextManager.tlUI;
@@ -33,7 +34,9 @@ public final class PersistMetrics implements BasicMetrics {
     private final TorrentService torrentDao;
     private final HistoryService historyDao;
     private final IPDBManager ipdbManager;
-    private final ExecutorService asyncWriteIOExecutor = Executors.newVirtualThreadPerTaskExecutor();
+    private final ExecutorService asyncWriteIOExecutor = Executors.newSingleThreadExecutor(
+            Thread.ofVirtual().name("PersistMetrics-Writer-", 0).factory()
+    );
 
 
 
@@ -118,30 +121,39 @@ public final class PersistMetrics implements BasicMetrics {
         } else {
             geoIpData = null;
         }
-        asyncWriteIOExecutor.submit(()->{
-            historyDao.save(new HistoryEntity(
-                    null,
-                    metadata.getBanAt(),
-                    metadata.getUnbanAt(),
-                    address.toInetAddress(),
-                    metadata.getPeer().getAddress().getPort(),
-                    metadata.getPeer().getId(),
-                    metadata.getPeer().getClientName(),
-                    metadata.getPeer().getUploaded(),
-                    metadata.getPeer().getDownloaded(),
-                    metadata.getPeer().getProgress(),
-                    metadata.getTorrent().getProgress(),
-                    torrentEntity.getId(),
-                    metadata.getContext(),
-                    metadata.getRule(),
-                    metadata.getDescription(),
-                    metadata.getPeer().getFlags() == null ? null : metadata.getPeer().getFlags(),
-                    metadata.getDownloader().id(),
-                    metadata.getStructuredData() == null ? null : metadata.getStructuredData(),
-                    geoIpData,
-                    metadata.getPeer().getExtensions()
-            ));
-        });
+        try {
+            asyncWriteIOExecutor.submit(() -> {
+                try {
+                    historyDao.save(new HistoryEntity(
+                            null,
+                            metadata.getBanAt(),
+                            metadata.getUnbanAt(),
+                            address.toInetAddress(),
+                            metadata.getPeer().getAddress().getPort(),
+                            metadata.getPeer().getId(),
+                            metadata.getPeer().getClientName(),
+                            metadata.getPeer().getUploaded(),
+                            metadata.getPeer().getDownloaded(),
+                            metadata.getPeer().getProgress(),
+                            metadata.getTorrent().getProgress(),
+                            torrentEntity.getId(),
+                            metadata.getContext(),
+                            metadata.getRule(),
+                            metadata.getDescription(),
+                            metadata.getPeer().getFlags() == null ? null : metadata.getPeer().getFlags(),
+                            metadata.getDownloader().id(),
+                            metadata.getStructuredData() == null ? null : metadata.getStructuredData(),
+                            geoIpData,
+                            metadata.getPeer().getExtensions()
+                    ));
+                } catch (Throwable e) {
+                    log.error("Failed to persist ban history record", e);
+                    Sentry.captureException(e);
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            log.warn("Dropped ban history write during shutdown for {}", address, e);
+        }
     }
 
     @Override
@@ -155,12 +167,33 @@ public final class PersistMetrics implements BasicMetrics {
 
     @Override
     public void flush() {
-
+        if (asyncWriteIOExecutor.isShutdown()) {
+            return;
+        }
+        try {
+            asyncWriteIOExecutor.submit(() -> {
+            }).get(10, TimeUnit.SECONDS);
+        } catch (RejectedExecutionException ignored) {
+            // Executor shut down concurrently
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.warn("Interrupted while flushing pending ban history writes", e);
+        } catch (Exception e) {
+            log.warn("Failed to flush pending ban history writes", e);
+        }
     }
 
     @Override
     public void close() {
         inMemory.close();
-        flush();
+        asyncWriteIOExecutor.shutdown();
+        try {
+            if (!asyncWriteIOExecutor.awaitTermination(15, TimeUnit.SECONDS)) {
+                log.warn("Timed out waiting for pending ban history writes to finish during shutdown");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.warn("Interrupted while waiting for pending ban history writes during shutdown", e);
+        }
     }
 }
