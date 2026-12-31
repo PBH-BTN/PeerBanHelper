@@ -96,7 +96,7 @@ public class PeerRecordServiceImpl extends AbstractCommonService<PeerRecordMappe
     }
 
     @Override
-    public long sessionBetween(@NotNull String downloader, @NotNull OffsetDateTime startAt, @NotNull OffsetDateTime endAt) {
+    public long sessionBetween(@Nullable String downloader, @NotNull OffsetDateTime startAt, @NotNull OffsetDateTime endAt) {
         // 从 startAt 到 endAt，每天的开始时间戳
         return baseMapper.sessionBetween(downloader, startAt, endAt);
     }

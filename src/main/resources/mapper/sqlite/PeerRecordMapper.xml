@@ -2,6 +2,16 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.ghostchu.peerbanhelper.databasent.mapper.java.PeerRecordMapper">
 
+    <select id="sessionBetween" resultType="long">
+        SELECT COUNT(DISTINCT address)
+        FROM peer_records
+        WHERE last_time_seen &gt;= #{startAt}
+          AND first_time_seen &lt;= #{endAt}
+        <if test="downloader != null and downloader != '' and downloader != &quot;%&quot;">
+            AND downloader = #{downloader}
+        </if>
+    </select>
+
     <resultMap id="queryAddressTotalTraffic" type="com.ghostchu.peerbanhelper.databasent.dto.IPAddressTotalTraffic">
         <result property="totalUploaded" column="uploaded_total"/>
         <result property="totalDownloaded" column="downloaded_total"/>
@@ -41,7 +51,7 @@
     </resultMap>
 
     <select id="queryClientAnalyse" resultMap="queryClientAnalyse">
-        SELECT peer_id, client_name, SUM(uploaded) AS uploaded, SUM(downloaded) AS downloaded, COUNT(*) AS ct
+        SELECT peer_id AS peerId, client_name AS clientName, SUM(uploaded) AS uploaded, SUM(downloaded) AS downloaded, COUNT(*) AS ct
         FROM peer_records
         WHERE first_time_seen >= #{startAt} AND last_time_seen &lt;= #{endAt} AND uploaded > 0 AND downloaded > 0
         <if test="downloader != null">

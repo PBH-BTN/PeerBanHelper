@@ -8,7 +8,6 @@ import com.ghostchu.peerbanhelper.databasent.dto.IPAddressTotalTraffic;
 import com.ghostchu.peerbanhelper.databasent.dto.TorrentCount;
 import com.ghostchu.peerbanhelper.databasent.table.PeerRecordEntity;
 import org.apache.ibatis.annotations.Param;
-import org.apache.ibatis.annotations.Select;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -17,8 +16,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 
 public interface PeerRecordMapper extends BaseMapper<PeerRecordEntity> {
-    @Select("SELECT COUNT(DISTINCT address) FROM peer_records WHERE downloader = #{downloader} AND lastTimeSeen >= #{startAt} AND firstTimeSeen <= #{endAt}")
-    long sessionBetween(@NotNull String downloader, @NotNull OffsetDateTime startAt, @NotNull OffsetDateTime endAt);
+    long sessionBetween(@Param("downloader") @Nullable String downloader, @Param("startAt") @NotNull OffsetDateTime startAt, @Param("endAt") @NotNull OffsetDateTime endAt);
 
     IPAddressTotalTraffic queryAddressTotalTraffic(InetAddress address);
 
