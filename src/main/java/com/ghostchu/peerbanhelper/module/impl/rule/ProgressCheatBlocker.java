@@ -646,42 +646,30 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
     }
 
     private synchronized void batchFlushBackDatabasePrefix(Stream<Pair<CacheKeyPrefix, PCBRangeEntity>> stream) {
+        var dirty = stream.map(Pair::getRight).filter(PCBRangeEntity::isDirty).toList();
+        if (dirty.isEmpty()) return;
         try {
             transactionTemplate.execute((a) -> {
-                stream.map(Pair::getRight).forEach(entity -> {
-                    if (entity.isDirty()) {
-                        pcbRangeDao.upsert(entity);
-                    }
-                });
+                dirty.forEach(pcbRangeDao::upsert);
                 return null;
             });
         } catch (Exception e) {
             log.warn("Unable to flush PCBRangeEntity cache back to database, retry in single...", e);
-            stream.map(Pair::getRight).forEach(entity -> {
-                if (entity.isDirty()) {
-                    pcbRangeDao.upsert(entity);
-                }
-            });
+            dirty.forEach(pcbRangeDao::upsert);
         }
     }
 
     private synchronized void batchFlushBackDatabaseAddr(Stream<Pair<CacheKeyAddr, PCBAddressEntity>> stream) {
+        var dirty = stream.map(Pair::getRight).filter(PCBAddressEntity::isDirty).toList();
+        if (dirty.isEmpty()) return;
         try {
             transactionTemplate.execute((a) -> {
-                stream.map(Pair::getRight).forEach(entity -> {
-                    if (entity.isDirty()) {
-                        pcbAddressDao.upsert(entity);
-                    }
-                });
+                dirty.forEach(pcbAddressDao::upsert);
                 return null;
             });
         } catch (Exception e) {
             log.warn("Unable to flush PCBAddressEntity cache back to database, retry in single...", e);
-            stream.map(Pair::getRight).forEach(entity -> {
-                if (entity.isDirty()) {
-                    pcbAddressDao.upsert(entity);
-                }
-            });
+            dirty.forEach(pcbAddressDao::upsert);
         }
 
     }

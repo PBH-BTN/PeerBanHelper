@@ -17,7 +17,7 @@ import java.sql.SQLException;
 @MappedTypes({Object.class})
 public class JsonTypeHandlerForwarder extends JacksonTypeHandler {
 
-    private JacksonTypeHandler typeHandler;
+    private volatile JacksonTypeHandler typeHandler;
 
     public JsonTypeHandlerForwarder(Class<?> type) {
         super(type);

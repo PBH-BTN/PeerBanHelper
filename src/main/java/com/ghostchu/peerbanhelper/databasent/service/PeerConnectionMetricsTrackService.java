@@ -14,6 +14,8 @@ public interface PeerConnectionMetricsTrackService extends IService<PeerConnecti
 
     void flushAll();
 
+    void withFlushLock(@NotNull Runnable action);
+
     void closeCache() throws Exception;
 
     int deleteEntries(@NotNull List<PeerConnectionMetricsTrackEntity> entities);

@@ -13,6 +13,8 @@ import java.util.concurrent.ExecutionException;
 public interface PeerConnectionExtensionsTrackService extends IService<PeerConnectionExtensionsTrackEntity> {
     void flushAll();
 
+    void withFlushLock(@NotNull Runnable action);
+
     void closeCache() throws Exception;
 
     int deleteEntries(@NotNull List<PeerConnectionExtensionsTrackEntity> entities);

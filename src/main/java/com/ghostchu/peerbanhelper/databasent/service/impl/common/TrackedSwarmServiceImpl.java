@@ -121,12 +121,7 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
 
     @Override
     public void flushAll() {
-        transactionTemplate.execute(_ -> {
-            for (TrackedSwarmEntity entity : cache.asMap().values()) {
-                baseMapper.upsert(entity);
-            }
-            return null;
-        });
+        cache.flushAll();
     }
 
     @Override
@@ -135,15 +130,17 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
     }
 
     private void batchFlushDatabase(Stream<Pair<CacheKey, TrackedSwarmEntity>> stream) {
+        var list = stream.map(Pair::getRight).toList();
+        if (list.isEmpty()) return;
         transactionTemplate.execute(_ -> {
-            stream.map(Pair::getRight).forEach(baseMapper::upsert);
+            list.forEach(baseMapper::upsert);
             return null;
         });
     }
 
     @Override
     public void resetTable() {
-        baseMapper.resetTable();
+        cache.withFlushLock(baseMapper::resetTable);
     }
 
     record CacheKey(String ip, int port, String infoHash, String downloader) {
