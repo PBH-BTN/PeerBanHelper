@@ -90,11 +90,11 @@ public class SQLiteDatabaseDriver extends AbstractDatabaseDriver {
         config.addConnectionFactoryProperty(SQLiteConfig.Pragma.JOURNAL_SIZE_LIMIT.getPragmaName(),
                 String.valueOf(67108864));
         config.addConnectionFactoryProperty(SQLiteConfig.Pragma.WAL_AUTOCHECKPOINT.getPragmaName(),
-                String.valueOf(8000));
+                String.valueOf(6000));
         config.addConnectionFactoryProperty(SQLiteConfig.Pragma.CACHE_SIZE.getPragmaName(),
                 String.valueOf(-16000));
-        config.addConnectionFactoryProperty(SQLiteConfig.Pragma.TEMP_STORE.getPragmaName(),
-                SQLiteConfig.TempStore.MEMORY.getValue());
+//        config.addConnectionFactoryProperty(SQLiteConfig.Pragma.TEMP_STORE.getPragmaName(),
+//                SQLiteConfig.TempStore.MEMORY.getValue());
         config.addConnectionFactoryProperty(SQLiteConfig.Pragma.MMAP_SIZE.getPragmaName(),
                 String.valueOf(134217728));
 
