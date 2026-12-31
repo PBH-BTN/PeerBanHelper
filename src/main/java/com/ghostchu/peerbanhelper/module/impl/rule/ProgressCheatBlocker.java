@@ -66,7 +66,6 @@ import java.util.concurrent.TimeUnit;
 @Component
 @Slf4j
 public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implements Reloadable {
-    private final Object storeLock = new Object();
     private volatile WriteBehindStore<@NotNull CacheKeyPrefix, @NotNull PCBRangeEntity> prefixCache = createPrefixCache();
     private volatile WriteBehindStore<@NotNull CacheKeyAddr, @NotNull PCBAddressEntity> addrCache = createAddrCache();
 
@@ -108,7 +107,7 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
     private WriteBehindStore<@NotNull CacheKeyPrefix, @NotNull PCBRangeEntity> getPrefixCache() {
         WriteBehindStore<@NotNull CacheKeyPrefix, @NotNull PCBRangeEntity> current = this.prefixCache;
         if (current == null || current.isClosed()) {
-            synchronized (storeLock) {
+            synchronized (this) {
                 current = this.prefixCache;
                 if (current == null || current.isClosed()) {
                     current = createPrefixCache();
@@ -122,7 +121,7 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
     private WriteBehindStore<@NotNull CacheKeyAddr, @NotNull PCBAddressEntity> getAddrCache() {
         WriteBehindStore<@NotNull CacheKeyAddr, @NotNull PCBAddressEntity> current = this.addrCache;
         if (current == null || current.isClosed()) {
-            synchronized (storeLock) {
+            synchronized (this) {
                 current = this.addrCache;
                 if (current == null || current.isClosed()) {
                     current = createAddrCache();
@@ -260,7 +259,7 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
         Main.getEventBus().unregister(this);
         Main.getReloadManager().unregister(this);
         try {
-            synchronized (storeLock) {
+            synchronized (this) {
                 WriteBehindStore<@NotNull CacheKeyPrefix, @NotNull PCBRangeEntity> currentPrefix = this.prefixCache;
                 if (currentPrefix != null) {
                     currentPrefix.close();
