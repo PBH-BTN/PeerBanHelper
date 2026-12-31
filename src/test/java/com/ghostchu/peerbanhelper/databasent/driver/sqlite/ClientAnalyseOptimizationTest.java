@@ -67,7 +67,7 @@ class ClientAnalyseOptimizationTest {
                     """);
             jdbc.execute("CREATE INDEX idx_peer_records_client_analyse ON peer_records (downloader, uploaded, downloaded, first_time_seen, last_time_seen)");
 
-            try (var stream = getClass().getClassLoader().getResourceAsStream("db/migration/sqlite/V1_8__optimize_client_analyse_index.sql")) {
+            try (var stream = getClass().getClassLoader().getResourceAsStream("db/migration/sqlite/V1_9__optimize_client_analyse_index.sql")) {
                 assertNotNull(stream);
                 String sql = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
                 for (String stmt : sql.split(";")) {
