@@ -336,7 +336,7 @@ public final class PBHMetricsController extends AbstractFeatureModule {
         map.put("wastedTraffic", metrics.getWastedTraffic());
         //map.put("savedTraffic", metrics.getSavedTraffic());
         try {
-            long trackedPeers = trackedSwarmDao.count();
+            long trackedPeers = trackedSwarmDao.getTotalTrackedCount();
             map.put("trackedSwarmCount", trackedPeers);
             if (trackedPeers > 0) {
                 map.put("peersBlockRate", (double) metrics.getPeerBanCounter() / trackedPeers);
