@@ -34,6 +34,8 @@ import com.ghostchu.peerbanhelper.web.wrapper.StdResp;
 import com.ghostchu.peerbanhelper.wrapper.StructuredData;
 import com.ghostchu.simplereloadlib.ReloadResult;
 import com.ghostchu.simplereloadlib.Reloadable;
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import com.google.common.eventbus.Subscribe;
 import com.google.gson.JsonObject;
 
@@ -80,6 +82,10 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
             true,
             this::batchFlushBackDatabaseAddr
     );
+    private final Cache<@NotNull String, @NotNull Long> completedSizeHighWater = CacheBuilder.newBuilder()
+            .maximumSize(4096)
+            .expireAfterAccess(1, TimeUnit.DAYS)
+            .build();
     private long torrentMinimumSize;
     private boolean blockExcessiveClients;
     private double excessiveThreshold;
@@ -249,7 +255,12 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
         structuredData.add("peerPrefix", peerPrefixString);
         var prefix = String.format("%s,%s,%s,%s,%s", downloader.getId(), torrent.getId(), peerPrefixString, peerIp.toInetAddress(), peer.getPeerAddress().getPort());
         structuredData.add("peerPrefixStr", prefix);
-        if (torrent.getSize() <= 0 || !isUploadingToPeer(peer)) {
+        if (torrent.getSize() <= 0) {
+            return pass(structuredData);
+        }
+        String hwKey = downloader.getId() + ":" + torrent.getId();
+        long highWaterCompletedSize = completedSizeHighWater.asMap().merge(hwKey, torrent.getCompletedSize(), Math::max);
+        if (!isUploadingToPeer(peer)) {
             return pass(structuredData);
         }
         task.setComment(true, "Loading data from DB for: " + prefix);
@@ -275,7 +286,7 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
         try {
             final long torrentSize = torrent.getSize();
             structuredData.add("torrentSize", torrentSize);
-            final long completedSize = torrent.getCompletedSize();
+            final long completedSize = Math.max(torrent.getCompletedSize(), highWaterCompletedSize);
             structuredData.add("completedSize", completedSize);
             final long computedCompletedSize = Math.max(completedSize, Math.max(rangeEntity.getLastTorrentCompletedSize(), addressEntity.getLastTorrentCompletedSize()));
             structuredData.add("computedCompletedSize", computedCompletedSize);
@@ -349,12 +360,12 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
                 addressEntity.setLastReportProgress(peer.getProgress());
                 rangeEntity.setLastReportProgress(peer.getProgress());
             }
-            addressEntity.setLastTorrentCompletedSize(Math.max(torrent.getCompletedSize(), addressEntity.getLastTorrentCompletedSize()));
+            addressEntity.setLastTorrentCompletedSize(Math.max(highWaterCompletedSize, addressEntity.getLastTorrentCompletedSize()));
             if (addressEntity.isDirty()) {
                 addressEntity.setLastTimeSeen(OffsetDateTime.now());
             }
             rangeEntity.setLastReportUploaded(peer.getUploaded());
-            rangeEntity.setLastTorrentCompletedSize(Math.max(torrent.getCompletedSize(), rangeEntity.getLastTorrentCompletedSize()));
+            rangeEntity.setLastTorrentCompletedSize(Math.max(highWaterCompletedSize, rangeEntity.getLastTorrentCompletedSize()));
             if (rangeEntity.isDirty()) {
                 rangeEntity.setLastTimeSeen(OffsetDateTime.now());
             }
