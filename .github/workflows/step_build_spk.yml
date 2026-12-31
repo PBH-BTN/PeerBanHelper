@@ -57,14 +57,32 @@ jobs:
         id: process_version
         run: |
           RAW_VERSION="${{ steps.project_version.outputs.version }}"
-          # Remove any non-numeric suffix (like -alpha1, -beta2, etc.) and replace with build number
-          # Extract base version (e.g., 9.2.3 from 9.2.3-alpha1)
-          BASE_VERSION=$(echo "$RAW_VERSION" | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+).*/\1/')
-          # Create SPK version with build number
-          SPK_VERSION="${BASE_VERSION}-${{ github.run_number }}"
+          # Extract base semantic version (e.g., 9.7.2 from 9.7.2-alpha1)
+          if [[ ! "$RAW_VERSION" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
+            echo "::error::Invalid project version format: $RAW_VERSION"
+            exit 1
+          fi
+          MAJOR="${BASH_REMATCH[1]}"
+          MINOR="${BASH_REMATCH[2]}"
+          PATCH="${BASH_REMATCH[3]}"
+          BASE_VERSION="${MAJOR}.${MINOR}.${PATCH}"
+
+          # Guard against component overflow (minor and patch each occupy 3 decimal digits)
+          if (( 10#$MINOR >= 1000 || 10#$PATCH >= 1000 )); then
+            echo "::error::Minor or patch version exceeds 999: $BASE_VERSION"
+            exit 1
+          fi
+
+          # Compute a deterministic, strictly monotonic numeric build number:
+          # MAJOR * 1000000 + MINOR * 1000 + PATCH
+          # Examples: 9.7.2 -> 9007002, 9.7.10 -> 9007010, 9.8.0 -> 9008000
+          BUILD_NUMBER=$(( 10#$MAJOR * 1000000 + 10#$MINOR * 1000 + 10#$PATCH ))
+          SPK_VERSION="${BASE_VERSION}-${BUILD_NUMBER}"
           echo "raw_version=$RAW_VERSION" >> $GITHUB_OUTPUT
+          echo "build_number=$BUILD_NUMBER" >> $GITHUB_OUTPUT
           echo "spk_version=$SPK_VERSION" >> $GITHUB_OUTPUT
           echo "Raw version: $RAW_VERSION"
+          echo "Build number: $BUILD_NUMBER"
           echo "SPK version: $SPK_VERSION"
       - name: Run build script
         run: sudo PBH_VERSION=${{ env.PBH_VERSION }} SPK_VERSION=${{ env.SPK_VERSION }} IMAGE=${{ env.IMAGE }} bash pkg/synopkg/build-script.sh

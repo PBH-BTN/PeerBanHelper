@@ -28,7 +28,14 @@ public class BanList {
         Map<IPAddress, BanMetadata> map = new HashMap<>();
         try {
             lock.readLock().lock();
-            delegate.forEach(ip -> map.put(ip, delegate.get(ip)));
+            delegate.forEach(ip -> {
+                var value = delegate.get(ip);
+                if (value == null) {
+                    log.warn("BanMetadata is null for IPAddress: {} in BanList.toMap, skipping!", ip);
+                } else {
+                    map.put(ip, value);
+                }
+            });
         } finally {
             lock.readLock().unlock();
         }
@@ -37,6 +44,10 @@ public class BanList {
 
     @Nullable
     public BanMetadata add(@NotNull PeerAddress address, @NotNull BanMetadata metadata) {
+        if (address == null || address.getAddress() == null || metadata == null) {
+            log.warn("Ignoring null address or BanMetadata while adding to BanList: address={}, metadata={}", address, metadata);
+            return null;
+        }
         try {
             lock.writeLock().lock();
             return delegate.put(address.getAddress().toPrefixBlock(), metadata);
@@ -181,6 +192,10 @@ public class BanList {
             lock.readLock().lock();
             delegate.forEach(ip -> {
                 var value = delegate.get(ip);
+                if (value == null) {
+                    log.warn("BanMetadata is null for IPAddress: {} in BanList.forEach, skipping!", ip);
+                    return;
+                }
                 action.accept(ip, value);
             });
         } finally {
