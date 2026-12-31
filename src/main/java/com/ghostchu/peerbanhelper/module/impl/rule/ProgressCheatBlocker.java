@@ -249,6 +249,9 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
         structuredData.add("peerPrefix", peerPrefixString);
         var prefix = String.format("%s,%s,%s,%s,%s", downloader.getId(), torrent.getId(), peerPrefixString, peerIp.toInetAddress(), peer.getPeerAddress().getPort());
         structuredData.add("peerPrefixStr", prefix);
+        if (torrent.getSize() <= 0 || !isUploadingToPeer(peer)) {
+            return pass(structuredData);
+        }
         task.setComment(true, "Loading data from DB for: " + prefix);
         var pair = loadFromDatabase(downloader.getId(), torrent.getId(), peerPrefixString, peerIp.toInetAddress(), peer.getPeerAddress().getPort());
         task.setComment(false, "Executing and determining whether to ban the peer based on loaded data and current report.");
@@ -340,17 +343,21 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
             //return new CheckResult(getClass(), PeerAction.NO_ACTION, "N/A", String.format(Lang.MODULE_PCB_PEER_BAN_INCORRECT_PROGRESS, percent(clientProgress), percent(actualProgress), percent(difference)));
             return pass(structuredData);
         } finally {
-            // 无论如何都写入缓存，同步更改
+            // 值未变化时 setter 不会标脏；仅在已脏时更新 lastTimeSeen
             addressEntity.setLastReportUploaded(peer.getUploaded());
             if (peer.getProgress() != 0.0d) { // 不要保存 0.0d 的，避免覆盖库中数据，导致触发 PCB 立刻封禁
                 addressEntity.setLastReportProgress(peer.getProgress());
                 rangeEntity.setLastReportProgress(peer.getProgress());
             }
             addressEntity.setLastTorrentCompletedSize(Math.max(torrent.getCompletedSize(), addressEntity.getLastTorrentCompletedSize()));
-            addressEntity.setLastTimeSeen(OffsetDateTime.now());
+            if (addressEntity.isDirty()) {
+                addressEntity.setLastTimeSeen(OffsetDateTime.now());
+            }
             rangeEntity.setLastReportUploaded(peer.getUploaded());
             rangeEntity.setLastTorrentCompletedSize(Math.max(torrent.getCompletedSize(), rangeEntity.getLastTorrentCompletedSize()));
-            rangeEntity.setLastTimeSeen(OffsetDateTime.now());
+            if (rangeEntity.isDirty()) {
+                rangeEntity.setLastTimeSeen(OffsetDateTime.now());
+            }
         }
     }
 
