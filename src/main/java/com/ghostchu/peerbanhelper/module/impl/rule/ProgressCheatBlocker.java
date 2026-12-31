@@ -191,6 +191,9 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
     @Subscribe
     public void onPeerUnBan(PeerUnbanEvent event) {
         event.getUnbannedPeers().forEach((addr, meta) -> {
+            if (meta.isBanForDisconnect()) {
+                return;
+            }
             String torrentId = meta.getTorrent().getId();
             InetAddress ip = addr.toInetAddress();
             getAddrCache().removeIfAndRun(
@@ -407,16 +410,20 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
             return pass(structuredData);
         } finally {
             // 无论如何都写入缓存，同步更改
-            addressEntity.setLastReportUploaded(peer.getUploaded());
-            if (peer.getProgress() != 0.0d) { // 不要保存 0.0d 的，避免覆盖库中数据，导致触发 PCB 立刻封禁
-                addressEntity.setLastReportProgress(peer.getProgress());
-                rangeEntity.setLastReportProgress(peer.getProgress());
+            synchronized (rangeEntity) {
+                synchronized (addressEntity) {
+                    addressEntity.setLastReportUploaded(peer.getUploaded());
+                    if (peer.getProgress() != 0.0d) { // 不要保存 0.0d 的，避免覆盖库中数据，导致触发 PCB 立刻封禁
+                        addressEntity.setLastReportProgress(peer.getProgress());
+                        rangeEntity.setLastReportProgress(peer.getProgress());
+                    }
+                    addressEntity.setLastTorrentCompletedSize(Math.max(torrent.getCompletedSize(), addressEntity.getLastTorrentCompletedSize()));
+                    addressEntity.setLastTimeSeen(OffsetDateTime.now());
+                    rangeEntity.setLastReportUploaded(peer.getUploaded());
+                    rangeEntity.setLastTorrentCompletedSize(Math.max(torrent.getCompletedSize(), rangeEntity.getLastTorrentCompletedSize()));
+                    rangeEntity.setLastTimeSeen(OffsetDateTime.now());
+                }
             }
-            addressEntity.setLastTorrentCompletedSize(Math.max(torrent.getCompletedSize(), addressEntity.getLastTorrentCompletedSize()));
-            addressEntity.setLastTimeSeen(OffsetDateTime.now());
-            rangeEntity.setLastReportUploaded(peer.getUploaded());
-            rangeEntity.setLastTorrentCompletedSize(Math.max(torrent.getCompletedSize(), rangeEntity.getLastTorrentCompletedSize()));
-            rangeEntity.setLastTimeSeen(OffsetDateTime.now());
         }
     }
 
@@ -697,7 +704,8 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
                 PCBAddressEntity pcbAddressEntity = pcbAddressDao.fetchFromDatabase(torrentId, peerAddressIp, port, downloader);
                 if (pcbAddressEntity == null) {
                     log.debug("Creating new PCBAddressEntity for torrentId={}, peerAddressIp={}, port={}, downloader={}", torrentId, peerAddressIp, port, downloader);
-                    pcbAddressEntity = new PCBAddressEntity(null, peerAddressIp, port, torrentId, 0, 0, 0, 0, 0, OffsetDateTime.now(), OffsetDateTime.now(), downloader, TimeUtil.zeroOffsetDateTime, TimeUtil.zeroOffsetDateTime, 0);
+                    OffsetDateTime existingFastPcbTestAt = findExistingFastPcbTestExecuteAt(downloader, torrentId, peerAddressIp);
+                    pcbAddressEntity = new PCBAddressEntity(null, peerAddressIp, port, torrentId, 0, 0, 0, 0, 0, OffsetDateTime.now(), OffsetDateTime.now(), downloader, TimeUtil.zeroOffsetDateTime, existingFastPcbTestAt, 0);
                     pcbAddressEntity.setDirty(true);
                 }
                 return pcbAddressEntity;
@@ -707,6 +715,25 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
             Sentry.captureException(e);
             throw new RuntimeException(e.getCause());
         }
+    }
+
+    private @NotNull OffsetDateTime findExistingFastPcbTestExecuteAt(String downloader, String torrentId, InetAddress peerAddressIp) {
+        PCBAddressEntity cachedMatch = getAddrCache().findCachedValue(
+                key -> key.downloader().equals(downloader)
+                        && key.torrentId().equals(torrentId)
+                        && key.peerAddressIp().equals(peerAddressIp),
+                entity -> !entity.getFastPcbTestExecuteAt().isEqual(TimeUtil.zeroOffsetDateTime)
+        );
+        if (cachedMatch != null) {
+            synchronized (cachedMatch) {
+                OffsetDateTime ts = cachedMatch.getFastPcbTestExecuteAt();
+                if (!ts.isEqual(TimeUtil.zeroOffsetDateTime)) {
+                    return ts;
+                }
+            }
+        }
+        OffsetDateTime dbMatch = pcbAddressDao.findLatestFastPcbTestExecuteAt(torrentId, peerAddressIp, downloader);
+        return dbMatch != null ? dbMatch : TimeUtil.zeroOffsetDateTime;
     }
 
     private static PCBRangeEntity snapshotRange(PCBRangeEntity entity) {

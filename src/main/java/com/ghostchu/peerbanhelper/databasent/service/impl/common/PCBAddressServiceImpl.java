@@ -4,7 +4,9 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.ghostchu.peerbanhelper.databasent.mapper.java.PCBAddressMapper;
 import com.ghostchu.peerbanhelper.databasent.service.PCBAddressService;
 import com.ghostchu.peerbanhelper.databasent.table.PCBAddressEntity;
+import com.ghostchu.peerbanhelper.util.TimeUtil;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -33,6 +35,18 @@ public class PCBAddressServiceImpl extends AbstractCanDirtyCommonService<PCBAddr
                 .eq(PCBAddressEntity::getIp, ip)
                 .eq(PCBAddressEntity::getPort, port)
                 .eq(PCBAddressEntity::getDownloader, downloader));
+    }
+
+    @Override
+    public @Nullable OffsetDateTime findLatestFastPcbTestExecuteAt(@NotNull String torrentId, @NotNull InetAddress ip, @NotNull String downloader) {
+        PCBAddressEntity entity = baseMapper.selectOne(new LambdaQueryWrapper<PCBAddressEntity>()
+                .eq(PCBAddressEntity::getTorrentId, torrentId)
+                .eq(PCBAddressEntity::getIp, ip)
+                .eq(PCBAddressEntity::getDownloader, downloader)
+                .gt(PCBAddressEntity::getFastPcbTestExecuteAt, TimeUtil.zeroOffsetDateTime)
+                .orderByDesc(PCBAddressEntity::getFastPcbTestExecuteAt)
+                .last("LIMIT 1"));
+        return entity == null ? null : entity.getFastPcbTestExecuteAt();
     }
 
     @Override

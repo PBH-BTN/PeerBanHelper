@@ -3,6 +3,7 @@ package com.ghostchu.peerbanhelper.databasent.service;
 import com.ghostchu.peerbanhelper.databasent.table.PCBAddressEntity;
 import com.ghostchu.peerbanhelper.databasent.table.PCBRangeEntity;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.net.InetAddress;
 import java.time.OffsetDateTime;
@@ -12,6 +13,8 @@ public interface PCBAddressService extends CommonCanDirtyService<PCBAddressEntit
     List<PCBAddressEntity> fetchFromDatabase(@NotNull String torrentId, @NotNull String downloader);
 
     PCBAddressEntity fetchFromDatabase(@NotNull String torrentId, @NotNull InetAddress ip, int port, @NotNull String downloader);
+
+    @Nullable OffsetDateTime findLatestFastPcbTestExecuteAt(@NotNull String torrentId, @NotNull InetAddress ip, @NotNull String downloader);
 
     int deleteEntry(@NotNull String torrentId, @NotNull InetAddress ip);
 
