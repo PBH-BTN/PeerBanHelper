@@ -3,6 +3,7 @@ package com.ghostchu.peerbanhelper.databasent.mapper.java;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.ghostchu.peerbanhelper.databasent.dto.ClientAnalyseResult;
+import com.ghostchu.peerbanhelper.databasent.dto.IPAddressSummary;
 import com.ghostchu.peerbanhelper.databasent.dto.IPAddressTimeSeen;
 import com.ghostchu.peerbanhelper.databasent.dto.IPAddressTotalTraffic;
 import com.ghostchu.peerbanhelper.databasent.dto.TorrentCount;
@@ -23,6 +24,8 @@ public interface PeerRecordMapper extends BaseMapper<PeerRecordEntity> {
     IPAddressTotalTraffic queryAddressTotalTraffic(InetAddress address);
 
     IPAddressTimeSeen queryAddressTimeSeen(InetAddress address);
+
+    IPAddressSummary queryAddressSummary(InetAddress address);
 
     @NotNull Page<PeerRecordEntity> queryAccessHistoryByIp(@NotNull Page<PeerRecordEntity> page, @NotNull InetAddress ip, @NotNull String orderBySql);
 

@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.ghostchu.peerbanhelper.databasent.dto.ClientAnalyseResult;
+import com.ghostchu.peerbanhelper.databasent.dto.IPAddressSummary;
 import com.ghostchu.peerbanhelper.databasent.dto.IPAddressTimeSeen;
 import com.ghostchu.peerbanhelper.databasent.dto.IPAddressTotalTraffic;
 import com.ghostchu.peerbanhelper.databasent.dto.TorrentCount;
@@ -137,6 +138,15 @@ public class PeerRecordServiceImpl extends AbstractCommonService<PeerRecordMappe
             timeSeen.setLastTimeSeen(zeroOffsetDateTime);
         }
         return timeSeen;
+    }
+
+    @Override
+    public IPAddressSummary queryAddressSummary(@NotNull InetAddress inet) {
+        IPAddressSummary summary = baseMapper.queryAddressSummary(inet);
+        if (summary == null) {
+            return new IPAddressSummary(0, -1, -1, zeroOffsetDateTime, zeroOffsetDateTime);
+        }
+        return summary;
     }
 
     @Override
