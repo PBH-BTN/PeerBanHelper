@@ -39,6 +39,7 @@ public class TrafficJournalServiceImpl extends AbstractCommonService<TrafficJour
         TrafficJournalEntity entityInDb = baseMapper.selectOne(new LambdaQueryWrapper<TrafficJournalEntity>()
                 .eq(TrafficJournalEntity::getDownloader, downloader)
                 .eq(TrafficJournalEntity::getTimestamp, timestamp));
+        boolean changed = false;
         if (entityInDb == null) {
             entityInDb = new TrafficJournalEntity();
             entityInDb.setTimestamp(timestamp);
@@ -47,20 +48,27 @@ public class TrafficJournalServiceImpl extends AbstractCommonService<TrafficJour
             entityInDb.setDataOverallUploadedAtStart(overallUploaded);
             entityInDb.setProtocolOverallDownloadedAtStart(overallDownloadedProtocol);
             entityInDb.setProtocolOverallUploadedAtStart(overallUploadedProtocol);
+            changed = true;
         }
         if (entityInDb.getDataOverallDownloaded() < overallDownloaded) {
             entityInDb.setDataOverallDownloaded(overallDownloaded);
+            changed = true;
         }
         if (entityInDb.getDataOverallUploaded() < overallUploaded) {
             entityInDb.setDataOverallUploaded(overallUploaded);
+            changed = true;
         }
         if (entityInDb.getProtocolOverallDownloaded() < overallDownloadedProtocol) {
             entityInDb.setProtocolOverallDownloaded(overallDownloadedProtocol);
+            changed = true;
         }
         if (entityInDb.getProtocolOverallUploaded() < overallUploadedProtocol) {
             entityInDb.setProtocolOverallUploaded(overallUploadedProtocol);
+            changed = true;
         }
-        baseMapper.insertOrUpdate(entityInDb);
+        if (changed) {
+            baseMapper.insertOrUpdate(entityInDb);
+        }
     }
 
     @Override
