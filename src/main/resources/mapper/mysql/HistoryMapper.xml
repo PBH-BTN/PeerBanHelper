@@ -93,17 +93,7 @@
         ORDER BY count DESC;
     </select>
 
-    <sql id="countFieldSource">
-        SELECT
-        <choose>
-            <when test="substringLength != null">
-                SUBSTRING(${field}, 1, #{substringLength})
-            </when>
-            <otherwise>
-                ${field}
-            </otherwise>
-        </choose>
-        AS field_data
+    <sql id="countFieldFromAndWhere">
         FROM history h
         <if test="field == 't.name'">
             JOIN torrents t ON h.torrent_id = t.id
@@ -114,21 +104,31 @@
             </if>
             AND ${field} IS NOT NULL
             AND ${field} != ''
+            <if test="substringLength != null">
+                AND SUBSTRING(${field}, 1, #{substringLength}) != ''
+            </if>
         </where>
     </sql>
 
-    <!-- MySQL 5.7 can compute the denominator with a scalar aggregate. -->
+    <!-- MySQL 5.7 can compute the denominator with a scalar aggregate without wrapping derived tables. -->
     <select id="countField" resultMap="UniversalFieldNumResultMap">
-        SELECT field_data AS data,
-               COUNT(*) AS count,
-               CAST(COUNT(*) AS DECIMAL(20, 10)) / (
-                   SELECT COUNT(*)
-                   FROM (<include refid="countFieldSource"/>) totals
-                   WHERE field_data IS NOT NULL AND field_data != ''
-               ) AS percent
-        FROM (<include refid="countFieldSource"/>) fields
-        WHERE field_data IS NOT NULL AND field_data != ''
-        GROUP BY field_data
+        SELECT
+        <choose>
+            <when test="substringLength != null">
+                SUBSTRING(${field}, 1, #{substringLength})
+            </when>
+            <otherwise>
+                ${field}
+            </otherwise>
+        </choose>
+        AS data,
+        COUNT(*) AS count,
+        CAST(COUNT(*) AS DECIMAL(20, 10)) / NULLIF((
+            SELECT COUNT(*)
+            <include refid="countFieldFromAndWhere"/>
+        ), 0) AS percent
+        <include refid="countFieldFromAndWhere"/>
+        GROUP BY data
         HAVING percent &gt; #{percentFilter}
         ORDER BY count DESC
     </select>
