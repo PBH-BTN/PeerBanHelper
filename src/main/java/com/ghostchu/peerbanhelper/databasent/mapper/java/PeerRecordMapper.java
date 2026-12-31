@@ -28,6 +28,8 @@ public interface PeerRecordMapper extends BaseMapper<PeerRecordEntity> {
 
     @NotNull Page<ClientAnalyseResult> queryClientAnalyse(@NotNull Page<ClientAnalyseResult> page, @NotNull OffsetDateTime startAt, @NotNull OffsetDateTime endAt, @Nullable String downloader, @NotNull String orderBySql);
 
+    long countClientAnalyse(@Param("startAt") @NotNull OffsetDateTime startAt, @Param("endAt") @NotNull OffsetDateTime endAt, @Param("downloader") @Nullable String downloader);
+
     List<TorrentCount> countByTorrentIds(@Param("torrentIds") List<Long> torrentIds);
 
     List<String> getDistinctIps(@Param("start") java.time.OffsetDateTime start,

@@ -146,7 +146,21 @@ public class PeerRecordServiceImpl extends AbstractCommonService<PeerRecordMappe
 
     @Override
     public @NotNull Page<ClientAnalyseResult> queryClientAnalyse(@NotNull Page<ClientAnalyseResult> page, @NotNull OffsetDateTime startAt, @NotNull OffsetDateTime endAt, @Nullable String downloader, @NotNull String orderBySql) {
-        return baseMapper.queryClientAnalyse(page, startAt, endAt, downloader, orderBySql);
+        if (!page.searchCount()) {
+            return baseMapper.queryClientAnalyse(page, startAt, endAt, downloader, orderBySql);
+        }
+        long total = baseMapper.countClientAnalyse(startAt, endAt, downloader);
+        page.setTotal(total);
+        if (total == 0) {
+            page.setRecords(Collections.emptyList());
+            return page;
+        }
+        page.setSearchCount(false);
+        try {
+            return baseMapper.queryClientAnalyse(page, startAt, endAt, downloader, orderBySql);
+        } finally {
+            page.setSearchCount(true);
+        }
     }
 
     @Override
