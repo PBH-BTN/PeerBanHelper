@@ -50,10 +50,15 @@ import java.time.ZoneOffset;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
@@ -538,6 +543,7 @@ class DatabaseRegressionTest {
         Map<String, String> written = new ConcurrentHashMap<>();
         AtomicInteger attempts = new AtomicInteger();
         List<String> fallbackItems = new CopyOnWriteArrayList<>();
+        AtomicLong now = new AtomicLong(1_000_000L);
 
         try (var store = WriteBehindStore.<String, StringBuilder>builder("TestStore")
                 .maxCapacity(100)
@@ -545,6 +551,7 @@ class DatabaseRegressionTest {
                 .batchThreshold(1000)
                 .maxRetries(2)
                 .initialBackoffMillis(200)
+                .clockMillis(now::get)
                 .snapshotter(sb -> new StringBuilder(sb.toString()))
                 .comparator(Comparator.comparing(StringBuilder::toString))
                 .batchWriter(batch -> {
@@ -575,12 +582,13 @@ class DatabaseRegressionTest {
             assertTrue(fallbackItems.isEmpty());
 
             // Flush before backoff deadline must skip retry
+            now.set(1_000_199L);
             store.flushPending();
             assertEquals(1, attempts.get());
             assertTrue(fallbackItems.isEmpty());
 
-            // 2nd periodic flush after backoff hits maxRetries -> invokes single-item fallback
-            Thread.sleep(250);
+            // 2nd periodic flush at backoff deadline hits maxRetries -> invokes single-item fallback
+            now.set(1_000_200L);
             store.flushPending();
             assertEquals(2, attempts.get());
             assertEquals(List.of("k1=v2"), fallbackItems);
@@ -712,14 +720,20 @@ class DatabaseRegressionTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
     void trackedSwarmServiceReactivatesStoreAfterClose() throws Exception {
         var tx = mock(TransactionTemplate.class);
+        doAnswer(inv -> {
+            ((Consumer<Object>) inv.getArgument(0)).accept(null);
+            return null;
+        }).when(tx).executeWithoutResult(any());
         var mapper = mock(TrackedSwarmMapper.class);
         var service = new TrackedSwarmServiceImpl(tx);
         setField(service, "baseMapper", mapper);
 
         service.closeCache();
         assertDoesNotThrow(service::resetTable);
+        verify(mapper).resetTable();
         Downloader downloader = mock(Downloader.class, withSettings().stubOnly());
         when(downloader.getId()).thenReturn("dl-1");
         Torrent torrent = mock(Torrent.class, withSettings().stubOnly());
@@ -739,7 +753,51 @@ class DatabaseRegressionTest {
 
         assertDoesNotThrow(() -> service.syncPeers(downloader, torrent, peer));
         assertDoesNotThrow(service::flushAll);
+        verify(mapper).upsert(argThat(e ->
+                e.getIp().equals(ipAddress.toInetAddress())
+                        && e.getPort() == 6881
+                        && "hash1".equals(e.getInfoHash())
+                        && "dl-1".equals(e.getDownloader())));
         service.closeCache();
+    }
+
+    @Test
+    void writeBehindStoreLoadsRetainedSnapshotOnCacheMiss() throws Exception {
+        AtomicLong now = new AtomicLong(1_000_000L);
+        AtomicInteger loaderCalls = new AtomicInteger();
+        AtomicInteger batchCalls = new AtomicInteger();
+
+        try (var store = WriteBehindStore.<String, StringBuilder>builder("RetainedReloadTest")
+                .maxCapacity(1)
+                .flushIntervalMillis(0)
+                .batchThreshold(1000)
+                .maxRetries(5)
+                .initialBackoffMillis(500)
+                .clockMillis(now::get)
+                .dirtyPredicate(sb -> sb.length() > 0)
+                .clearDirty(sb -> {})
+                .snapshotter(sb -> new StringBuilder(sb.toString()))
+                .batchWriter(batch -> {
+                    if (batchCalls.incrementAndGet() == 1) {
+                        throw new IllegalStateException("transient DB failure");
+                    }
+                })
+                .build()) {
+            store.update("k1", StringBuilder::new, sb -> sb.append("k1=retained"));
+            // Fail first flush so "k1=retained" stays retained in dirtyMap with backoff
+            store.flushPending();
+            assertEquals(1, store.pendingSize());
+
+            // Evict k1 from the 1-entry cache by loading k2
+            store.getOrLoad("k2", () -> new StringBuilder("k2=other"));
+            // Cache miss on k1 must reload retained snapshot without calling DB loader
+            StringBuilder reloaded = store.getOrLoad("k1", () -> {
+                loaderCalls.incrementAndGet();
+                return new StringBuilder("k1=stale-db");
+            });
+            assertEquals(0, loaderCalls.get());
+            assertEquals("k1=retained", reloaded.toString());
+        }
     }
 
     @Test
