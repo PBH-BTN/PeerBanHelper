@@ -14,6 +14,7 @@ import lombok.experimental.Accessors;
 import java.io.Serial;
 import java.io.Serializable;
 import java.time.OffsetDateTime;
+import java.util.Objects;
 
 @EqualsAndHashCode(callSuper = true)
 @AllArgsConstructor
@@ -55,71 +56,85 @@ public final class PCBRangeEntity extends AbstractCanDirtyEntity implements Seri
     private long lastTorrentCompletedSize;
 
     public void setId(Long id) {
+        if (Objects.equals(this.id, id)) return;
         this.id = id;
         setDirty(true);
     }
 
     public void setRange(String range) {
+        if (Objects.equals(this.range, range)) return;
         this.range = range;
         setDirty(true);
     }
 
     public void setTorrentId(String torrentId) {
+        if (Objects.equals(this.torrentId, torrentId)) return;
         this.torrentId = torrentId;
         setDirty(true);
     }
 
     public void setLastReportProgress(double lastReportProgress) {
+        if (Double.compare(this.lastReportProgress, lastReportProgress) == 0) return;
         this.lastReportProgress = lastReportProgress;
         setDirty(true);
     }
 
     public void setLastReportUploaded(long lastReportUploaded) {
+        if (this.lastReportUploaded == lastReportUploaded) return;
         this.lastReportUploaded = lastReportUploaded;
         setDirty(true);
     }
 
     public void setTrackingUploadedIncreaseTotal(long trackingUploadedIncreaseTotal) {
+        if (this.trackingUploadedIncreaseTotal == trackingUploadedIncreaseTotal) return;
         this.trackingUploadedIncreaseTotal = trackingUploadedIncreaseTotal;
         setDirty(true);
     }
 
     public void setRewindCounter(int rewindCounter) {
+        if (this.rewindCounter == rewindCounter) return;
         this.rewindCounter = rewindCounter;
         setDirty(true);
     }
 
     public void setProgressDifferenceCounter(int progressDifferenceCounter) {
+        if (this.progressDifferenceCounter == progressDifferenceCounter) return;
         this.progressDifferenceCounter = progressDifferenceCounter;
         setDirty(true);
     }
 
     public void setFirstTimeSeen(OffsetDateTime firstTimeSeen) {
+        if (Objects.equals(this.firstTimeSeen, firstTimeSeen)) return;
         this.firstTimeSeen = firstTimeSeen;
         setDirty(true);
     }
 
     public void setLastTimeSeen(OffsetDateTime lastTimeSeen) {
+        if (Objects.equals(this.lastTimeSeen, lastTimeSeen)) return;
         this.lastTimeSeen = lastTimeSeen;
         setDirty(true);
     }
 
     public void setDownloader(String downloader) {
+        if (Objects.equals(this.downloader, downloader)) return;
         this.downloader = downloader;
         setDirty(true);
     }
 
     public void setBanDelayWindowEndAt(OffsetDateTime banDelayWindowEndAt) {
+        if (Objects.equals(this.banDelayWindowEndAt, banDelayWindowEndAt)) return;
         this.banDelayWindowEndAt = banDelayWindowEndAt;
         setDirty(true);
     }
 
     public void setFastPcbTestExecuteAt(OffsetDateTime fastPcbTestExecuteAt) {
+        if (Objects.equals(this.fastPcbTestExecuteAt, fastPcbTestExecuteAt)) return;
         this.fastPcbTestExecuteAt = fastPcbTestExecuteAt;
         setDirty(true);
     }
 
     public void setLastTorrentCompletedSize(long lastTorrentCompletedSize) {
+        if (this.lastTorrentCompletedSize == lastTorrentCompletedSize) return;
         this.lastTorrentCompletedSize = lastTorrentCompletedSize;
         setDirty(true);
     }
