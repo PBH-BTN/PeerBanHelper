@@ -346,6 +346,10 @@ public final class PeerScoringML extends AbstractRuleFeatureModule implements Re
                     String.format(Locale.ROOT, "%.4f", effectiveEnforceThreshold(loaded)),
                     mode + " (" + SOURCE_LOCAL + ")"
             ));
+            if (!loaded.getMissingFeatures().isEmpty()) {
+                log.warn("[PeerScoringML] Model {} expects {} feature(s) not provided by current extractor (defaulting to NaN): {}",
+                        loaded.getVersion(), loaded.getMissingFeatures().size(), loaded.getMissingFeatures());
+            }
         } catch (IOException e) {
             log.error(safeTlUI(Lang.MODULE_PEER_SCORING_ML_MODEL_LOAD_FAILED, file.getAbsolutePath(), e.getMessage()), e);
         }
@@ -381,6 +385,10 @@ public final class PeerScoringML extends AbstractRuleFeatureModule implements Re
                 String.format(Locale.ROOT, "%.4f", effectiveEnforceThreshold(btnModel)),
                 mode + " (" + SOURCE_BTN + ")"
         ));
+        if (!btnModel.getMissingFeatures().isEmpty()) {
+            log.warn("[PeerScoringML] BTN model {} expects {} feature(s) not provided by current extractor (defaulting to NaN): {}",
+                    btnModel.getVersion(), btnModel.getMissingFeatures().size(), btnModel.getMissingFeatures());
+        }
         return true;
     }
 
@@ -486,7 +494,7 @@ public final class PeerScoringML extends AbstractRuleFeatureModule implements Re
         }
 
         IPGeoData geoData = lookupGeoIp(peer);
-        float[] features = PeerFeatureExtractor.extract(
+        float[] rawFeatures = PeerFeatureExtractor.extract(
                 torrent,
                 peer,
                 snapshot.totalUploaded,
@@ -500,6 +508,7 @@ public final class PeerScoringML extends AbstractRuleFeatureModule implements Re
                 model.getGeoRiskTables(),
                 localContext
         );
+        float[] features = model.alignFromExtractor(rawFeatures);
 
         double score = model.predictProba(features);
         double enforceThr = effectiveEnforceThreshold(model);

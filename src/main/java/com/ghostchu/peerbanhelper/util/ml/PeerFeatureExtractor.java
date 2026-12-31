@@ -10,6 +10,7 @@ import org.jetbrains.annotations.Nullable;
 import java.net.InetAddress;
 import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -381,6 +382,38 @@ public final class PeerFeatureExtractor {
                 (float) geoAsnRisk,
                 (float) geoIspRisk
         };
+    }
+
+    public static @NotNull Map<String, Float> toFeatureMap(float @NotNull [] features) {
+        if (features.length != FEATURE_NAMES.size()) {
+            throw new IllegalArgumentException("Expected " + FEATURE_NAMES.size() + " features, got " + features.length);
+        }
+        Map<String, Float> map = new LinkedHashMap<>(FEATURE_NAMES.size() * 2);
+        for (int i = 0; i < FEATURE_NAMES.size(); i++) {
+            map.put(FEATURE_NAMES.get(i), features[i]);
+        }
+        return map;
+    }
+
+    public static @NotNull Map<String, Float> extractAsMap(
+            @NotNull Torrent torrent,
+            @NotNull Peer peer,
+            long cumulativeToPeerBytes,
+            long cumulativeFromPeerBytes,
+            long sessionDurationSeconds,
+            int localTorrentsPerIp,
+            int localPortsPerIp,
+            @Nullable String downloaderType,
+            @Nullable IPGeoData geoData,
+            double seedingProgressThreshold,
+            @Nullable PeerScoringModel.GeoRiskTables geoRiskTables,
+            @Nullable LocalContext localContext
+    ) {
+        return toFeatureMap(extract(
+                torrent, peer, cumulativeToPeerBytes, cumulativeFromPeerBytes,
+                sessionDurationSeconds, localTorrentsPerIp, localPortsPerIp,
+                downloaderType, geoData, seedingProgressThreshold, geoRiskTables, localContext
+        ));
     }
 
     public static @NotNull String subnetKey(@Nullable String ip) {

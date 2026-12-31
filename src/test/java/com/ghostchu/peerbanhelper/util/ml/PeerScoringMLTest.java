@@ -222,6 +222,79 @@ class PeerScoringMLTest {
         assertEquals("btn", module.getActiveModelSource());
     }
 
+    @Test
+    void nameBasedAlignmentHandlesSubsetReorderMissingAndRejectsDisjoint() throws IOException {
+        // 1. Model trained on reordered subset (extractor has extra features inserted in between)
+        String subsetJson = """
+                {
+                  "format": "sparkle3-peerml-gbdt-v1",
+                  "version": "subset-v1",
+                  "schema_version": 5,
+                  "feature_names": ["share_ratio", "overdownload_ratio", "is_ipv6"],
+                  "thresholds": {"shadow": 0.4, "enforce": 0.8},
+                  "base_score": 0.0,
+                  "trees": [
+                    {"f": 0, "t": 0.5, "d": 1, "l": {"v": 1.2}, "r": {"v": -0.8}},
+                    {"f": 1, "t": 1.0, "d": 0, "l": {"v": -0.5}, "r": {"v": 1.5}}
+                  ]
+                }
+                """;
+        PeerScoringModel subsetModel = PeerScoringModel.loadFromBytes(subsetJson.getBytes(StandardCharsets.UTF_8), null);
+        assertFalse(subsetModel.isExactExtractorMatch());
+        assertEquals(3, subsetModel.getMatchedFeatureCount());
+        assertTrue(subsetModel.getMissingFeatures().isEmpty());
+
+        float[] extracted = new float[PeerFeatureExtractor.FEATURE_NAMES.size()];
+        extracted[PeerFeatureExtractor.FEATURE_NAMES.indexOf("overdownload_ratio")] = 2.0f;
+        extracted[PeerFeatureExtractor.FEATURE_NAMES.indexOf("share_ratio")] = 0.1f;
+        extracted[PeerFeatureExtractor.FEATURE_NAMES.indexOf("is_ipv6")] = 1.0f;
+
+        float[] aligned = subsetModel.alignFromExtractor(extracted);
+        assertArrayEquals(new float[]{0.1f, 2.0f, 1.0f}, aligned);
+        double expected = 1.0 / (1.0 + Math.exp(-(1.2 + 1.5)));
+        assertEquals(expected, subsetModel.predictProba(aligned), 1e-6);
+
+        var byName = PeerFeatureExtractor.toFeatureMap(extracted);
+        assertEquals(expected, subsetModel.predictProbaByName(byName), 1e-6);
+        assertFalse(subsetModel.explainTopFeaturesByName(byName, 2).isEmpty());
+
+        // 2. Model expects a feature missing from current extractor -> defaults to NaN and follows default_left
+        String missingJson = """
+                {
+                  "format": "sparkle3-peerml-gbdt-v1",
+                  "version": "future-v1",
+                  "schema_version": 99,
+                  "feature_names": ["overdownload_ratio", "future_unknown_feature"],
+                  "thresholds": {"shadow": 0.4, "enforce": 0.8},
+                  "base_score": 0.0,
+                  "trees": [
+                    {"f": 1, "t": 0.5, "d": 1, "l": {"v": 0.7}, "r": {"v": -0.9}}
+                  ]
+                }
+                """;
+        PeerScoringModel missingModel = PeerScoringModel.loadFromBytes(missingJson.getBytes(StandardCharsets.UTF_8), null);
+        assertEquals(List.of("future_unknown_feature"), missingModel.getMissingFeatures());
+        float[] alignedMissing = missingModel.alignFromExtractor(extracted);
+        assertTrue(Float.isNaN(alignedMissing[1]));
+        double expectedDefaultLeft = 1.0 / (1.0 + Math.exp(-0.7));
+        assertEquals(expectedDefaultLeft, missingModel.predictProba(alignedMissing), 1e-6);
+        assertEquals(expectedDefaultLeft, missingModel.predictProbaByName(java.util.Map.of("overdownload_ratio", 2.0f)), 1e-6);
+
+        // 3. Disjoint model must be rejected
+        String disjointJson = """
+                {
+                  "format": "sparkle3-peerml-gbdt-v1",
+                  "version": "disjoint-v1",
+                  "schema_version": 99,
+                  "feature_names": ["nonexistent_a", "nonexistent_b"],
+                  "trees": [{"v": 0.0}]
+                }
+                """;
+        IOException ex = assertThrows(IOException.class,
+                () -> PeerScoringModel.loadFromBytes(disjointJson.getBytes(StandardCharsets.UTF_8), null));
+        assertTrue(ex.getMessage().contains("no recognized features"));
+    }
+
     private static Torrent stubTorrent(String hash, long size, double progress, boolean isPrivate) {
         return new Torrent() {
             @Override

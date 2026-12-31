@@ -20,12 +20,15 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.zip.GZIPInputStream;
 
 /**
@@ -42,6 +45,14 @@ public final class PeerScoringModel {
     private final int schemaVersion;
     @Getter
     private final List<String> featureNames;
+    private final int[] extractorIndexMap;
+    @Getter
+    private final boolean exactExtractorMatch;
+    @Getter
+    private final int matchedFeatureCount;
+    @Getter
+    private final List<String> missingFeatures;
+    private final int expectedExtractorFeatureCount;
     @Getter
     private final double shadowThreshold;
     @Getter
@@ -84,6 +95,11 @@ public final class PeerScoringModel {
             String version,
             int schemaVersion,
             List<String> featureNames,
+            int[] extractorIndexMap,
+            boolean exactExtractorMatch,
+            int matchedFeatureCount,
+            List<String> missingFeatures,
+            int expectedExtractorFeatureCount,
             double shadowThreshold,
             double enforceThreshold,
             double baseScore,
@@ -94,6 +110,11 @@ public final class PeerScoringModel {
         this.version = version;
         this.schemaVersion = schemaVersion;
         this.featureNames = List.copyOf(featureNames);
+        this.extractorIndexMap = extractorIndexMap;
+        this.exactExtractorMatch = exactExtractorMatch;
+        this.matchedFeatureCount = matchedFeatureCount;
+        this.missingFeatures = List.copyOf(missingFeatures);
+        this.expectedExtractorFeatureCount = expectedExtractorFeatureCount;
         this.shadowThreshold = shadowThreshold;
         this.enforceThreshold = enforceThreshold;
         this.baseScore = baseScore;
@@ -171,17 +192,47 @@ public final class PeerScoringModel {
         int schemaVersion = root.has("schema_version") ? root.get("schema_version").getAsInt() : 1;
 
         List<String> featureNames = new ArrayList<>();
+        Set<String> seenNames = new HashSet<>();
         JsonArray featuresArr = root.getAsJsonArray("feature_names");
         if (featuresArr == null || featuresArr.isEmpty()) {
             throw new IOException("Model JSON missing feature_names");
         }
         for (JsonElement el : featuresArr) {
-            featureNames.add(el.getAsString());
+            if (el == null || !el.isJsonPrimitive() || !el.getAsJsonPrimitive().isString()) {
+                throw new IOException("Model feature_names must contain non-empty strings");
+            }
+            String name = el.getAsString();
+            if (name.isBlank()) {
+                throw new IOException("Model feature_names contains blank feature name");
+            }
+            if (!seenNames.add(name)) {
+                throw new IOException("Model feature_names contains duplicate feature name: '" + name + "'");
+            }
+            featureNames.add(name);
         }
-        if (!featureNames.equals(PeerFeatureExtractor.FEATURE_NAMES)) {
-            throw new IOException("Model feature contract mismatch: expected "
-                    + PeerFeatureExtractor.FEATURE_NAMES.size() + " features, got " + featureNames.size());
+        List<String> expectedFeatures = PeerFeatureExtractor.FEATURE_NAMES;
+        Map<String, Integer> expectedIndex = new HashMap<>(expectedFeatures.size() * 2);
+        for (int i = 0; i < expectedFeatures.size(); i++) {
+            expectedIndex.put(expectedFeatures.get(i), i);
         }
+        int[] extractorIndexMap = new int[featureNames.size()];
+        int matchedFeatureCount = 0;
+        List<String> missingFeatures = new ArrayList<>();
+        for (int i = 0; i < featureNames.size(); i++) {
+            String name = featureNames.get(i);
+            Integer idx = expectedIndex.get(name);
+            if (idx != null) {
+                extractorIndexMap[i] = idx;
+                matchedFeatureCount++;
+            } else {
+                extractorIndexMap[i] = -1;
+                missingFeatures.add(name);
+            }
+        }
+        if (matchedFeatureCount == 0) {
+            throw new IOException("Model has no recognized features for PeerFeatureExtractor");
+        }
+        boolean exactExtractorMatch = featureNames.equals(expectedFeatures);
 
         JsonObject thresholdsObj = root.getAsJsonObject("thresholds");
         double shadowThr = thresholdsObj != null && thresholdsObj.has("shadow")
@@ -200,7 +251,11 @@ public final class PeerScoringModel {
         for (int i = 0; i < treesArr.size(); i++) {
             trees[i] = parseNode(treesArr.get(i).getAsJsonObject(), featureNames.size());
         }
-        return new PeerScoringModel(version, schemaVersion, featureNames, shadowThr, enforceThr, baseScore, sha256, geoRiskTables, trees);
+        return new PeerScoringModel(
+                version, schemaVersion, featureNames,
+                extractorIndexMap, exactExtractorMatch, matchedFeatureCount, missingFeatures, expectedFeatures.size(),
+                shadowThr, enforceThr, baseScore, sha256, geoRiskTables, trees
+        );
     }
 
     private static GeoRiskTables parseGeoRiskTables(@Nullable JsonObject obj) {
@@ -240,6 +295,72 @@ public final class PeerScoringModel {
         TreeNode left = parseNode(obj.getAsJsonObject("l"), numFeatures);
         TreeNode right = parseNode(obj.getAsJsonObject("r"), numFeatures);
         return TreeNode.split(featureIdx, threshold, defaultLeft, left, right);
+    }
+
+    /**
+     * Align a raw vector produced by {@link PeerFeatureExtractor} to this model's {@code feature_names}
+     * order. Extra extractor features are ignored; missing model features are filled with {@code Float.NaN}.
+     */
+    public float @NotNull [] alignFromExtractor(float @NotNull [] extracted) {
+        if (extracted.length != expectedExtractorFeatureCount) {
+            throw new IllegalArgumentException("Expected " + expectedExtractorFeatureCount
+                    + " extractor features, got " + extracted.length);
+        }
+        if (exactExtractorMatch) {
+            return extracted;
+        }
+        float[] aligned = new float[featureNames.size()];
+        for (int i = 0; i < extractorIndexMap.length; i++) {
+            int srcIdx = extractorIndexMap[i];
+            aligned[i] = srcIdx >= 0 ? extracted[srcIdx] : Float.NaN;
+        }
+        return aligned;
+    }
+
+    /**
+     * Align a feature vector with arbitrary source feature names to this model's {@code feature_names} order.
+     */
+    public float @NotNull [] alignFeatures(float @NotNull [] extracted, @NotNull List<String> extractedFeatureNames) {
+        if (extracted.length != extractedFeatureNames.size()) {
+            throw new IllegalArgumentException("Extracted feature array length " + extracted.length
+                    + " does not match feature names length " + extractedFeatureNames.size());
+        }
+        if (featureNames.equals(extractedFeatureNames)) {
+            return extracted;
+        }
+        Map<String, Integer> srcIndex = new HashMap<>(extractedFeatureNames.size() * 2);
+        for (int i = 0; i < extractedFeatureNames.size(); i++) {
+            srcIndex.put(extractedFeatureNames.get(i), i);
+        }
+        float[] aligned = new float[featureNames.size()];
+        Arrays.fill(aligned, Float.NaN);
+        for (int i = 0; i < featureNames.size(); i++) {
+            Integer idx = srcIndex.get(featureNames.get(i));
+            if (idx != null) {
+                aligned[i] = extracted[idx];
+            }
+        }
+        return aligned;
+    }
+
+    /**
+     * Build an aligned feature vector from a name-keyed map (missing/null values become {@code Float.NaN}).
+     */
+    public float @NotNull [] alignFeaturesByName(@NotNull Map<String, ? extends Number> featuresByName) {
+        float[] aligned = new float[featureNames.size()];
+        for (int i = 0; i < featureNames.size(); i++) {
+            Number val = featuresByName.get(featureNames.get(i));
+            aligned[i] = val == null ? Float.NaN : val.floatValue();
+        }
+        return aligned;
+    }
+
+    public double predictProbaByName(@NotNull Map<String, ? extends Number> featuresByName) {
+        return predictProba(alignFeaturesByName(featuresByName));
+    }
+
+    public @NotNull List<FeatureContribution> explainTopFeaturesByName(@NotNull Map<String, ? extends Number> featuresByName, int topK) {
+        return explainTopFeatures(alignFeaturesByName(featuresByName), topK);
     }
 
     /**
