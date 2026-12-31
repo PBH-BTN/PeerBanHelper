@@ -127,6 +127,14 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
     public void close() {
         if (BAN_WAVE_SERVICE != null) {
             BAN_WAVE_SERVICE.shutdown();
+            try {
+                if (!BAN_WAVE_SERVICE.awaitTermination(15, TimeUnit.SECONDS)) {
+                    log.warn("Timed out waiting for active ban wave to finish during shutdown");
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                log.warn("Interrupted waiting for active ban wave to finish during shutdown", e);
+            }
         }
         if (banWaveWatchDog != null) {
             banWaveWatchDog.close();

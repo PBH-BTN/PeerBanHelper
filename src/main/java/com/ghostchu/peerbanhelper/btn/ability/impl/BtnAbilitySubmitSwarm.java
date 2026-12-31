@@ -84,13 +84,25 @@ public final class BtnAbilitySubmitSwarm extends AbstractBtnAbility {
         super.unload();
     }
 
-    private boolean setMemCursor(long lastTimeSeen, long id) {
-        return metadataDao.set("BtnAbilitySubmitSwarm.cursor", lastTimeSeen + "," + id);
+    static String formatCursor(@NotNull Instant lastTimeSeen, long id) {
+        return "v2," + lastTimeSeen.getEpochSecond() + "," + lastTimeSeen.getNano() + "," + id;
     }
 
-    private Pair<Long, Long> getMemCursor() {
-        String[] memCursor = metadataDao.getOrDefault("BtnAbilitySubmitSwarm.cursor", "0,0").split(",");
-        return Pair.of(Long.parseLong(memCursor[0]), Long.parseLong(memCursor[1]));
+    static Pair<Instant, Long> parseCursor(@NotNull String raw) {
+        String[] memCursor = raw.split(",");
+        if (memCursor.length == 4 && "v2".equals(memCursor[0])) {
+            Instant instant = Instant.ofEpochSecond(Long.parseLong(memCursor[1]), Long.parseLong(memCursor[2]));
+            return Pair.of(instant, Long.parseLong(memCursor[3]));
+        }
+        return Pair.of(Instant.ofEpochMilli(Long.parseLong(memCursor[0])), Long.parseLong(memCursor[1]));
+    }
+
+    private boolean setMemCursor(@NotNull Instant lastTimeSeen, long id) {
+        return metadataDao.set("BtnAbilitySubmitSwarm.cursor", formatCursor(lastTimeSeen, id));
+    }
+
+    private Pair<Instant, Long> getMemCursor() {
+        return parseCursor(metadataDao.getOrDefault("BtnAbilitySubmitSwarm.cursor", "0,0"));
     }
 
     private void submit() {
@@ -104,9 +116,9 @@ public final class BtnAbilitySubmitSwarm extends AbstractBtnAbility {
                 Page<TrackedSwarmEntity> page = new Page<>(1, 1000); // 每页处理 1000 条
                 do {
                     var pair = getMemCursor();
-                    long lastTimeSeen = pair.getLeft();
+                    Instant lastTimeSeen = pair.getLeft();
                     long id = pair.getRight();
-                    OffsetDateTime cursorTime = OffsetDateTime.ofInstant(Instant.ofEpochMilli(lastTimeSeen), ZoneId.systemDefault());
+                    OffsetDateTime cursorTime = OffsetDateTime.ofInstant(lastTimeSeen, ZoneId.systemDefault());
                     var result = swarmDao.page(page, new LambdaQueryWrapper<TrackedSwarmEntity>()
                             .and(w -> w.gt(TrackedSwarmEntity::getLastTimeSeen, cursorTime)
                                     .or(o -> o.eq(TrackedSwarmEntity::getLastTimeSeen, cursorTime)
@@ -133,7 +145,7 @@ public final class BtnAbilitySubmitSwarm extends AbstractBtnAbility {
     }
 
 
-    private Pair<Long, Long> createSubmitRequest(List<TrackedSwarmEntity> swarmEntities) throws RuntimeException {
+    private Pair<Instant, Long> createSubmitRequest(List<TrackedSwarmEntity> swarmEntities) throws RuntimeException {
         BtnSwarmPeerPing ping = new BtnSwarmPeerPing(swarmEntities.stream().map(e->BtnSwarm.from(e, btnNetwork.getDownloaderId2TypeMapper())).toList());
         byte[] jsonBytes = JsonUtil.getGson().toJson(ping).getBytes(StandardCharsets.UTF_8);
         RequestBody body = createGzipRequestBody(jsonBytes);
@@ -149,7 +161,7 @@ public final class BtnAbilitySubmitSwarm extends AbstractBtnAbility {
                 setLastStatus(false, new TranslationComponent(Lang.BTN_HTTP_ERROR, resp.code(), responseBody));
                 throw new IllegalStateException(tlUI(new TranslationComponent(Lang.BTN_HTTP_ERROR, resp.code(), responseBody)));
             } else {
-                return Pair.of(swarmEntities.getLast().getLastTimeSeen().toInstant().toEpochMilli(), swarmEntities.getLast().getId());
+                return Pair.of(swarmEntities.getLast().getLastTimeSeen().toInstant(), swarmEntities.getLast().getId());
             }
         } catch (IllegalStateException e) {
             throw e;
