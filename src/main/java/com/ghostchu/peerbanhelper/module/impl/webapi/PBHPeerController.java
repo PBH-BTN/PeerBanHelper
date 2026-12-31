@@ -551,14 +551,12 @@ public final class PBHPeerController extends AbstractFeatureModule {
         var ipAddress = IPAddressUtil.getIPAddress(hostAndPort.getHost());
         InetAddress inet = ipAddress.toInetAddress();
         long banCount = historyDao.countHistoriesByIp(inet);
-        long torrentAccessCount = peerRecordDao.countRecordsByIp(inet);
-
-        IPAddressTotalTraffic upDownResult = peerRecordDao.queryAddressTotalTraffic(inet);
-        long uploadedToPeer = upDownResult.getTotalUploaded();
-        long downloadedFromPeer = upDownResult.getTotalDownloaded();
-        IPAddressTimeSeen timeSeen = peerRecordDao.queryAddressTimeSeen(inet);
-        OffsetDateTime firstTimeSeen = timeSeen.getFirstTimeSeen();
-        OffsetDateTime lastTimeSeen = timeSeen.getLastTimeSeen();
+        var summary = peerRecordDao.queryAddressSummary(inet);
+        long torrentAccessCount = summary.getRecordCount();
+        long uploadedToPeer = summary.getTotalUploaded();
+        long downloadedFromPeer = summary.getTotalDownloaded();
+        OffsetDateTime firstTimeSeen = summary.getFirstTimeSeen();
+        OffsetDateTime lastTimeSeen = summary.getLastTimeSeen();
         IPDB ipdb = iPDBManager.getIpdb();
         IPGeoData geoIP = null;
         try {

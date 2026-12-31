@@ -26,6 +26,25 @@
         GROUP BY address
     </select>
 
+    <resultMap id="queryAddressSummary" type="com.ghostchu.peerbanhelper.databasent.dto.IPAddressSummary">
+        <result property="recordCount" column="record_count"/>
+        <result property="totalUploaded" column="uploaded_total"/>
+        <result property="totalDownloaded" column="downloaded_total"/>
+        <result property="firstTimeSeen" column="firstTimeSeen"/>
+        <result property="lastTimeSeen" column="lastTimeSeen"/>
+    </resultMap>
+
+    <select id="queryAddressSummary" resultMap="queryAddressSummary">
+        SELECT COUNT(*) AS record_count,
+               SUM(uploaded) AS uploaded_total,
+               SUM(downloaded) AS downloaded_total,
+               MIN(first_time_seen) AS firstTimeSeen,
+               MAX(last_time_seen) AS lastTimeSeen
+        FROM peer_records
+        WHERE address = #{address}
+        GROUP BY address
+    </select>
+
     <select id="queryAccessHistoryByIp" resultType="com.ghostchu.peerbanhelper.databasent.table.PeerRecordEntity">
         SELECT * FROM peer_records
         WHERE address = #{ip}
