@@ -24,7 +24,7 @@ public interface PeerRecordService extends IService<PeerRecordEntity> {
 
     void flushToDatabase(PeerRecordServiceImpl.PeerRecordCachingEntire tasks);
 
-    long sessionBetween(@NotNull String downloader, @NotNull OffsetDateTime startAt, @NotNull OffsetDateTime endAt);
+    long sessionBetween(@Nullable String downloader, @NotNull OffsetDateTime startAt, @NotNull OffsetDateTime endAt);
 
     @NotNull Page<PeerRecordEntity> getPendingSubmitPeerRecords(@NotNull Pageable pageable, @NotNull OffsetDateTime afterThan);
 
