@@ -34,15 +34,33 @@ public class PeerConnectionMetricsTrackServiceImpl extends AbstractCommonService
             .thenComparing(e -> e.getAddress() == null ? null : e.getAddress().getHostAddress(), Comparator.nullsFirst(Comparator.naturalOrder()))
             .thenComparingInt(PeerConnectionMetricsTrackEntity::getPort);
 
-    private final WriteBehindStore<@NotNull CacheKey, @NotNull PeerConnectionMetricsTrackEntity> store =
-            WriteBehindStore.<@NotNull CacheKey, @NotNull PeerConnectionMetricsTrackEntity>builder("MetricsTrack")
-                    .maxCapacity(ExternalSwitch.parseInt("pbh.module.session-analyse-service-module.cache-size", 1000))
-                    .expireAfterAccessMillis(3 * 60 * 1000L)
-                    .softValues(true)
-                    .snapshotter(PeerConnectionMetricsTrackServiceImpl::snapshot)
-                    .comparator(NATURAL_KEY_COMPARATOR)
-                    .batchWriter(this::batchFlushDatabase)
-                    .build();
+    private final Object storeLock = new Object();
+    private volatile WriteBehindStore<@NotNull CacheKey, @NotNull PeerConnectionMetricsTrackEntity> store = createStore();
+
+    private WriteBehindStore<@NotNull CacheKey, @NotNull PeerConnectionMetricsTrackEntity> createStore() {
+        return WriteBehindStore.<@NotNull CacheKey, @NotNull PeerConnectionMetricsTrackEntity>builder("MetricsTrack")
+                .maxCapacity(ExternalSwitch.parseInt("pbh.module.session-analyse-service-module.cache-size", 1000))
+                .expireAfterAccessMillis(3 * 60 * 1000L)
+                .softValues(true)
+                .snapshotter(PeerConnectionMetricsTrackServiceImpl::snapshot)
+                .comparator(NATURAL_KEY_COMPARATOR)
+                .batchWriter(this::batchFlushDatabase)
+                .build();
+    }
+
+    private WriteBehindStore<@NotNull CacheKey, @NotNull PeerConnectionMetricsTrackEntity> getStore() {
+        WriteBehindStore<@NotNull CacheKey, @NotNull PeerConnectionMetricsTrackEntity> current = this.store;
+        if (current == null || current.isClosed()) {
+            synchronized (storeLock) {
+                current = this.store;
+                if (current == null || current.isClosed()) {
+                    current = createStore();
+                    this.store = current;
+                }
+            }
+        }
+        return current;
+    }
 
     @Autowired
     private TorrentService torrentService;
@@ -53,17 +71,30 @@ public class PeerConnectionMetricsTrackServiceImpl extends AbstractCommonService
 
     @Override
     public void flushAll() {
-        store.flushAll();
+        WriteBehindStore<@NotNull CacheKey, @NotNull PeerConnectionMetricsTrackEntity> current = this.store;
+        if (current != null && !current.isClosed()) {
+            current.flushAll();
+        }
     }
 
     @Override
     public void flushAndRun(@NotNull Runnable action) {
-        store.flushAndRun(true, action);
+        WriteBehindStore<@NotNull CacheKey, @NotNull PeerConnectionMetricsTrackEntity> current = this.store;
+        if (current != null && !current.isClosed()) {
+            current.flushAndRun(true, action);
+        } else {
+            action.run();
+        }
     }
 
     @Override
     public void closeCache() {
-        store.close();
+        synchronized (storeLock) {
+            WriteBehindStore<@NotNull CacheKey, @NotNull PeerConnectionMetricsTrackEntity> current = this.store;
+            if (current != null) {
+                current.close();
+            }
+        }
     }
 
     private static PeerConnectionMetricsTrackEntity snapshot(PeerConnectionMetricsTrackEntity entity) {
@@ -93,12 +124,20 @@ public class PeerConnectionMetricsTrackServiceImpl extends AbstractCommonService
             return 0;
         }
         int[] total = {0};
-        store.runSerialized(() -> {
+        WriteBehindStore<@NotNull CacheKey, @NotNull PeerConnectionMetricsTrackEntity> current = this.store;
+        if (current != null && !current.isClosed()) {
+            current.runSerialized(() -> {
+                for (int i = 0; i < entities.size(); i += DELETE_BATCH_SIZE) {
+                    var batch = entities.subList(i, Math.min(i + DELETE_BATCH_SIZE, entities.size()));
+                    total[0] += baseMapper.deleteByIds(batch);
+                }
+            });
+        } else {
             for (int i = 0; i < entities.size(); i += DELETE_BATCH_SIZE) {
                 var batch = entities.subList(i, Math.min(i + DELETE_BATCH_SIZE, entities.size()));
                 total[0] += baseMapper.deleteByIds(batch);
             }
-        });
+        }
         return total[0];
     }
 
@@ -121,7 +160,7 @@ public class PeerConnectionMetricsTrackServiceImpl extends AbstractCommonService
                     peer.getPeerAddress().getAddress().toCompressedString(),
                     peer.getPeerAddress().getPort()
             );
-            store.update(cacheKey, () -> {
+            getStore().update(cacheKey, () -> {
                 PeerConnectionMetricsTrackEntity entity = baseMapper.selectOne(new LambdaQueryWrapper<PeerConnectionMetricsTrackEntity>()
                         .eq(PeerConnectionMetricsTrackEntity::getTimeframeAt, cacheKey.timeframeAt())
                         .eq(PeerConnectionMetricsTrackEntity::getDownloader, cacheKey.downloader())

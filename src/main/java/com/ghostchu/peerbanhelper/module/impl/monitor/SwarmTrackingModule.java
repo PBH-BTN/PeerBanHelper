@@ -92,7 +92,14 @@ public final class SwarmTrackingModule extends AbstractFeatureModule implements 
                 .get("/api/modules/swarm-tracking/details", this::handleDetails, Role.USER_READ);
         trackedSwarmDao.resetTable();
         registerScheduledTask(
-                trackedSwarmDao::flushAll,
+                () -> {
+                    try {
+                        trackedSwarmDao.flushAll();
+                    } catch (Throwable throwable) {
+                        log.error("Unable to flush tracked swarm cache", throwable);
+                        Sentry.captureException(throwable);
+                    }
+                },
                 0,
                 getConfig().getLong("data-flush-interval"),
                 TimeUnit.MILLISECONDS);

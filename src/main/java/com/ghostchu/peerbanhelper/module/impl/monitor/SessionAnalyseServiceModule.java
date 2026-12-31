@@ -79,7 +79,14 @@ public class SessionAnalyseServiceModule extends AbstractFeatureModule implement
         this.cleanupInterval = getConfig().getLong("cleanup-interval");
         this.dataFlushInterval = getConfig().getLong("data-flush-interval");
         CommonUtil.getBgCleanupScheduler().scheduleWithFixedDelay(this::cleanup, 0, this.cleanupInterval, TimeUnit.MILLISECONDS);
-        registerScheduledTask(this::flushData, 0, this.dataFlushInterval, TimeUnit.MILLISECONDS);
+        registerScheduledTask(() -> {
+            try {
+                flushData();
+            } catch (Throwable throwable) {
+                log.error("Unable to flush session analyse data", throwable);
+                Sentry.captureException(throwable);
+            }
+        }, 0, this.dataFlushInterval, TimeUnit.MILLISECONDS);
         Main.getReloadManager().register(this);
     }
 

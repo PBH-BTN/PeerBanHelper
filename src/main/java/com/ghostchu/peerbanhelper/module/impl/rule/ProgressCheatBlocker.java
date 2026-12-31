@@ -66,37 +66,72 @@ import java.util.concurrent.TimeUnit;
 @Component
 @Slf4j
 public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implements Reloadable {
-    private final WriteBehindStore<@NotNull CacheKeyPrefix, @NotNull PCBRangeEntity> prefixCache =
-            WriteBehindStore.<@NotNull CacheKeyPrefix, @NotNull PCBRangeEntity>builder("PCBRange")
-                    .maxCapacity(1024)
-                    .expireAfterAccessMillis(180 * 1000L)
-                    .softValues(true)
-                    .scanLiveDirtyOnPeriodicFlush(true)
-                    .dirtyPredicate(CanDirty::isDirty)
-                    .clearDirty(entity -> entity.setDirty(false))
-                    .snapshotter(ProgressCheatBlocker::snapshotRange)
-                    .comparator(Comparator.comparing(PCBRangeEntity::getDownloader, Comparator.nullsFirst(Comparator.naturalOrder()))
-                            .thenComparing(PCBRangeEntity::getTorrentId, Comparator.nullsFirst(Comparator.naturalOrder()))
-                            .thenComparing(PCBRangeEntity::getRange, Comparator.nullsFirst(Comparator.naturalOrder())))
-                    .batchWriter(this::batchFlushBackDatabasePrefix)
-                    .singleWriterFallback(this::flushSinglePrefix)
-                    .build();
-    private final WriteBehindStore<@NotNull CacheKeyAddr, @NotNull PCBAddressEntity> addrCache =
-            WriteBehindStore.<@NotNull CacheKeyAddr, @NotNull PCBAddressEntity>builder("PCBAddress")
-                    .maxCapacity(1024)
-                    .expireAfterAccessMillis(180 * 1000L)
-                    .softValues(true)
-                    .scanLiveDirtyOnPeriodicFlush(true)
-                    .dirtyPredicate(CanDirty::isDirty)
-                    .clearDirty(entity -> entity.setDirty(false))
-                    .snapshotter(ProgressCheatBlocker::snapshotAddr)
-                    .comparator(Comparator.comparing(PCBAddressEntity::getDownloader, Comparator.nullsFirst(Comparator.naturalOrder()))
-                            .thenComparing(PCBAddressEntity::getTorrentId, Comparator.nullsFirst(Comparator.naturalOrder()))
-                            .thenComparing(entity -> entity.getIp() == null ? null : entity.getIp().getHostAddress(), Comparator.nullsFirst(Comparator.naturalOrder()))
-                            .thenComparingInt(PCBAddressEntity::getPort))
-                    .batchWriter(this::batchFlushBackDatabaseAddr)
-                    .singleWriterFallback(this::flushSingleAddr)
-                    .build();
+    private final Object storeLock = new Object();
+    private volatile WriteBehindStore<@NotNull CacheKeyPrefix, @NotNull PCBRangeEntity> prefixCache = createPrefixCache();
+    private volatile WriteBehindStore<@NotNull CacheKeyAddr, @NotNull PCBAddressEntity> addrCache = createAddrCache();
+
+    private WriteBehindStore<@NotNull CacheKeyPrefix, @NotNull PCBRangeEntity> createPrefixCache() {
+        return WriteBehindStore.<@NotNull CacheKeyPrefix, @NotNull PCBRangeEntity>builder("PCBRange")
+                .maxCapacity(1024)
+                .expireAfterAccessMillis(180 * 1000L)
+                .softValues(true)
+                .scanLiveDirtyOnPeriodicFlush(true)
+                .dirtyPredicate(CanDirty::isDirty)
+                .clearDirty(entity -> entity.setDirty(false))
+                .snapshotter(ProgressCheatBlocker::snapshotRange)
+                .comparator(Comparator.comparing(PCBRangeEntity::getDownloader, Comparator.nullsFirst(Comparator.naturalOrder()))
+                        .thenComparing(PCBRangeEntity::getTorrentId, Comparator.nullsFirst(Comparator.naturalOrder()))
+                        .thenComparing(PCBRangeEntity::getRange, Comparator.nullsFirst(Comparator.naturalOrder())))
+                .batchWriter(this::batchFlushBackDatabasePrefix)
+                .singleWriterFallback(this::flushSinglePrefix)
+                .build();
+    }
+
+    private WriteBehindStore<@NotNull CacheKeyAddr, @NotNull PCBAddressEntity> createAddrCache() {
+        return WriteBehindStore.<@NotNull CacheKeyAddr, @NotNull PCBAddressEntity>builder("PCBAddress")
+                .maxCapacity(1024)
+                .expireAfterAccessMillis(180 * 1000L)
+                .softValues(true)
+                .scanLiveDirtyOnPeriodicFlush(true)
+                .dirtyPredicate(CanDirty::isDirty)
+                .clearDirty(entity -> entity.setDirty(false))
+                .snapshotter(ProgressCheatBlocker::snapshotAddr)
+                .comparator(Comparator.comparing(PCBAddressEntity::getDownloader, Comparator.nullsFirst(Comparator.naturalOrder()))
+                        .thenComparing(PCBAddressEntity::getTorrentId, Comparator.nullsFirst(Comparator.naturalOrder()))
+                        .thenComparing(entity -> entity.getIp() == null ? null : entity.getIp().getHostAddress(), Comparator.nullsFirst(Comparator.naturalOrder()))
+                        .thenComparingInt(PCBAddressEntity::getPort))
+                .batchWriter(this::batchFlushBackDatabaseAddr)
+                .singleWriterFallback(this::flushSingleAddr)
+                .build();
+    }
+
+    private WriteBehindStore<@NotNull CacheKeyPrefix, @NotNull PCBRangeEntity> getPrefixCache() {
+        WriteBehindStore<@NotNull CacheKeyPrefix, @NotNull PCBRangeEntity> current = this.prefixCache;
+        if (current == null || current.isClosed()) {
+            synchronized (storeLock) {
+                current = this.prefixCache;
+                if (current == null || current.isClosed()) {
+                    current = createPrefixCache();
+                    this.prefixCache = current;
+                }
+            }
+        }
+        return current;
+    }
+
+    private WriteBehindStore<@NotNull CacheKeyAddr, @NotNull PCBAddressEntity> getAddrCache() {
+        WriteBehindStore<@NotNull CacheKeyAddr, @NotNull PCBAddressEntity> current = this.addrCache;
+        if (current == null || current.isClosed()) {
+            synchronized (storeLock) {
+                current = this.addrCache;
+                if (current == null || current.isClosed()) {
+                    current = createAddrCache();
+                    this.addrCache = current;
+                }
+            }
+        }
+        return current;
+    }
     private long torrentMinimumSize;
     private boolean blockExcessiveClients;
     private double excessiveThreshold;
@@ -141,6 +176,8 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
     @Override
     public void onEnable() {
         reloadConfig();
+        getPrefixCache();
+        getAddrCache();
         webContainer
                 .documentedRoutes()
                 .get("/api/modules/" + getConfigName(), this::handleConfig, Role.USER_READ);
@@ -156,7 +193,7 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
         event.getUnbannedPeers().forEach((addr, meta) -> {
             String torrentId = meta.getTorrent().getId();
             InetAddress ip = addr.toInetAddress();
-            addrCache.removeIfAndRun(
+            getAddrCache().removeIfAndRun(
                     key -> key.torrentId().equals(torrentId) && key.peerAddressIp().equals(ip),
                     () -> transactionTemplate.executeWithoutResult(_ -> pcbAddressDao.deleteEntry(torrentId, ip))
             );
@@ -220,8 +257,16 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
         Main.getEventBus().unregister(this);
         Main.getReloadManager().unregister(this);
         try {
-            prefixCache.close();
-            addrCache.close();
+            synchronized (storeLock) {
+                WriteBehindStore<@NotNull CacheKeyPrefix, @NotNull PCBRangeEntity> currentPrefix = this.prefixCache;
+                if (currentPrefix != null) {
+                    currentPrefix.close();
+                }
+                WriteBehindStore<@NotNull CacheKeyAddr, @NotNull PCBAddressEntity> currentAddr = this.addrCache;
+                if (currentAddr != null) {
+                    currentAddr.close();
+                }
+            }
         } catch (Exception e) {
             log.warn("Unable to close cache instance", e);
         }
@@ -639,7 +684,7 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
         CacheKeyPrefix cacheKeyPrefix = new CacheKeyPrefix(downloader, torrentId, peerAddressPrefix);
         CacheKeyAddr cacheKeyAddr = new CacheKeyAddr(downloader, torrentId, peerAddressIp, port);
         try {
-            PCBRangeEntity prefixEntity = prefixCache.getOrLoad(cacheKeyPrefix, () -> {
+            PCBRangeEntity prefixEntity = getPrefixCache().getOrLoad(cacheKeyPrefix, () -> {
                 PCBRangeEntity rangeEntity = pcbRangeDao.fetchFromDatabase(torrentId, peerAddressPrefix, downloader);
                 if (rangeEntity == null) {
                     log.debug("Creating new PCBRangeEntity for torrentId={}, peerAddressPrefix={}, downloader={}", torrentId, peerAddressPrefix, downloader);
@@ -648,7 +693,7 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
                 }
                 return rangeEntity;
             });
-            PCBAddressEntity addrEntity = addrCache.getOrLoad(cacheKeyAddr, () -> {
+            PCBAddressEntity addrEntity = getAddrCache().getOrLoad(cacheKeyAddr, () -> {
                 PCBAddressEntity pcbAddressEntity = pcbAddressDao.fetchFromDatabase(torrentId, peerAddressIp, port, downloader);
                 if (pcbAddressEntity == null) {
                     log.debug("Creating new PCBAddressEntity for torrentId={}, peerAddressIp={}, port={}, downloader={}", torrentId, peerAddressIp, port, downloader);

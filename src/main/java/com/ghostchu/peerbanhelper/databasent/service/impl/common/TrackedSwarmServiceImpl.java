@@ -32,15 +32,33 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
             .thenComparing(TrackedSwarmEntity::getInfoHash, Comparator.nullsFirst(Comparator.naturalOrder()))
             .thenComparing(TrackedSwarmEntity::getDownloader, Comparator.nullsFirst(Comparator.naturalOrder()));
 
-    private final WriteBehindStore<@NotNull CacheKey, @NotNull TrackedSwarmEntity> store =
-            WriteBehindStore.<@NotNull CacheKey, @NotNull TrackedSwarmEntity>builder("TrackedSwarm")
-                    .maxCapacity(ExternalSwitch.parseInt("pbh.module.swarm-tracking-module.cache-size", 1000))
-                    .expireAfterAccessMillis(3 * 60 * 1000L)
-                    .softValues(true)
-                    .snapshotter(TrackedSwarmServiceImpl::snapshot)
-                    .comparator(NATURAL_KEY_COMPARATOR)
-                    .batchWriter(this::batchFlushDatabase)
-                    .build();
+    private final Object storeLock = new Object();
+    private volatile WriteBehindStore<@NotNull CacheKey, @NotNull TrackedSwarmEntity> store = createStore();
+
+    private WriteBehindStore<@NotNull CacheKey, @NotNull TrackedSwarmEntity> createStore() {
+        return WriteBehindStore.<@NotNull CacheKey, @NotNull TrackedSwarmEntity>builder("TrackedSwarm")
+                .maxCapacity(ExternalSwitch.parseInt("pbh.module.swarm-tracking-module.cache-size", 1000))
+                .expireAfterAccessMillis(3 * 60 * 1000L)
+                .softValues(true)
+                .snapshotter(TrackedSwarmServiceImpl::snapshot)
+                .comparator(NATURAL_KEY_COMPARATOR)
+                .batchWriter(this::batchFlushDatabase)
+                .build();
+    }
+
+    private WriteBehindStore<@NotNull CacheKey, @NotNull TrackedSwarmEntity> getStore() {
+        WriteBehindStore<@NotNull CacheKey, @NotNull TrackedSwarmEntity> current = this.store;
+        if (current == null || current.isClosed()) {
+            synchronized (storeLock) {
+                current = this.store;
+                if (current == null || current.isClosed()) {
+                    current = createStore();
+                    this.store = current;
+                }
+            }
+        }
+        return current;
+    }
 
     public TrackedSwarmServiceImpl(@NotNull TransactionTemplate transactionTemplate) {
         super(transactionTemplate);
@@ -59,7 +77,7 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
                 torrent.getHash(),
                 downloader.getId()
         );
-        store.update(cacheKey, () -> {
+        getStore().update(cacheKey, () -> {
             TrackedSwarmEntity lastData = baseMapper.selectOne(new LambdaQueryWrapper<TrackedSwarmEntity>()
                     .eq(TrackedSwarmEntity::getIp, InetAddress.getByName(cacheKey.ip))
                     .eq(TrackedSwarmEntity::getPort, cacheKey.port)
@@ -150,12 +168,20 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
 
     @Override
     public void flushAll() {
-        store.flushAll();
+        WriteBehindStore<@NotNull CacheKey, @NotNull TrackedSwarmEntity> current = this.store;
+        if (current != null && !current.isClosed()) {
+            current.flushAll();
+        }
     }
 
     @Override
     public void closeCache() {
-        store.close();
+        synchronized (storeLock) {
+            WriteBehindStore<@NotNull CacheKey, @NotNull TrackedSwarmEntity> current = this.store;
+            if (current != null) {
+                current.close();
+            }
+        }
     }
 
     private void batchFlushDatabase(List<TrackedSwarmEntity> snapshots) {
@@ -167,7 +193,7 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
 
     @Override
     public void resetTable() {
-        store.clearAndRun(baseMapper::resetTable);
+        getStore().clearAndRun(baseMapper::resetTable);
     }
 
     record CacheKey(String ip, int port, String infoHash, String downloader) {
