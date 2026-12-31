@@ -193,8 +193,8 @@ public class PeerConnectionExtensionsTrackServiceImpl extends AbstractCommonServ
                     }
                     return entity;
                 }, trackEntity -> {
-                    trackEntity.setPeerId(peer.getPeerId());
-                    trackEntity.setClientName(peer.getClientName());
+                    trackEntity.setPeerId(stripNul(peer.getPeerId()));
+                    trackEntity.setClientName(stripNul(peer.getClientName()));
                     trackEntity.setExtension(extension);
                     trackEntity.setDownloader(downloader.getId());
                     trackEntity.setTorrentId(torrentEntity.getId());

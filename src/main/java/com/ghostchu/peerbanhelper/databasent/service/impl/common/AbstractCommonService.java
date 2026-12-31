@@ -12,6 +12,7 @@ import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.ghostchu.peerbanhelper.databasent.service.CommonService;
 import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Slf4j
@@ -21,6 +22,13 @@ public class AbstractCommonService<M extends BaseMapper<T>, T> extends ServiceIm
 
     public AbstractCommonService(@NotNull TransactionTemplate transactionTemplate) {
         this.transactionTemplate = transactionTemplate;
+    }
+
+    protected static @Nullable String stripNul(@Nullable String value) {
+        if (value == null || value.indexOf('\0') < 0) {
+            return value;
+        }
+        return value.replace("\u0000", "");
     }
 
     @NotNull

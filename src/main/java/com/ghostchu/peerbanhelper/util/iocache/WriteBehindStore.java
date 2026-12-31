@@ -10,6 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -300,8 +301,10 @@ public final class WriteBehindStore<K, V> implements AutoCloseable {
                 batchWriter.accept(List.of(entry.snapshot()));
                 requeueAndClearInFlight(key, entry, null);
             } catch (RuntimeException e) {
-                handleFlushFailure(List.of(Map.entry(key, entry)), e, true);
-                throw e;
+                boolean hasTransientFailure = handleFlushFailure(List.of(Map.entry(key, entry)), e, true);
+                if (hasTransientFailure) {
+                    throw e;
+                }
             }
         });
     }
@@ -532,11 +535,15 @@ public final class WriteBehindStore<K, V> implements AutoCloseable {
             try {
                 batchWriter.accept(snapshots);
             } catch (RuntimeException e) {
-                handleFlushFailure(batchEntries, e, rethrowOnError);
-                if (rethrowOnError) {
+                boolean hasTransientFailure = handleFlushFailure(batchEntries, e, rethrowOnError);
+                if (rethrowOnError && hasTransientFailure) {
                     throw e;
                 }
-                return;
+                if (hasTransientFailure) {
+                    return;
+                }
+                // Otherwise all non-transient poison-pill rows were isolated/discarded
+                // and healthy rows succeeded, so proceed normally (including invalidateFlushed).
             }
             for (var e : batchEntries) {
                 requeueAndClearInFlight(e.getKey(), e.getValue(), null);
@@ -566,27 +573,72 @@ public final class WriteBehindStore<K, V> implements AutoCloseable {
         }
     }
 
-    private void handleFlushFailure(List<Map.Entry<K, PendingEntry<V>>> failedEntries, Exception cause, boolean rethrow) {
+    private static boolean isNonTransientDataError(@Nullable Throwable throwable) {
+        Throwable cur = throwable;
+        int depth = 0;
+        while (cur != null && depth++ < 16) {
+            if (cur instanceof SQLException sqlEx) {
+                String state = sqlEx.getSQLState();
+                if (state != null && state.startsWith("22")) {
+                    return true;
+                }
+            }
+            cur = cur.getCause();
+        }
+        return false;
+    }
+
+    private void discardPoisonEntry(@NotNull K key, @NotNull PendingEntry<V> pending) {
+        requeueAndClearInFlight(key, pending, null);
+        var map = cache.asMap();
+        V currentValue = map.get(key);
+        if (currentValue != null) {
+            synchronized (currentValue) {
+                if (getValueVersionLocked(currentValue) <= pending.version()) {
+                    suppressedRemovalKey.set(key);
+                    try {
+                        map.remove(key, currentValue);
+                    } finally {
+                        suppressedRemovalKey.remove();
+                    }
+                }
+            }
+        }
+    }
+
+    private boolean handleFlushFailure(List<Map.Entry<K, PendingEntry<V>>> failedEntries, Exception cause, boolean rethrow) {
         long now = clockMillis.getAsLong();
+        boolean isolateNow = isNonTransientDataError(cause);
+        int maxTotalAttempts = maxRetries + 3;
+        boolean hasTransientFailure = false;
         log.warn("[WriteBehind-{}] Batch write of {} entries failed: {}", name, failedEntries.size(), cause.getMessage(), cause);
         for (var entry : failedEntries) {
             K key = entry.getKey();
             PendingEntry<V> pending = entry.getValue();
             int nextAttempts = pending.attempts() + 1;
-            if (rethrow || nextAttempts < maxRetries) {
+            if (!isolateNow && (rethrow || nextAttempts < maxRetries)) {
                 long backoff = Math.min(30_000L, initialBackoffMillis << Math.min(pending.attempts(), 6));
                 requeueAndClearInFlight(key, pending, new PendingEntry<>(pending.snapshot(), pending.version(), nextAttempts, now + backoff));
+                hasTransientFailure = true;
             } else {
                 try {
                     singleWriterFallback.accept(pending.snapshot());
                     requeueAndClearInFlight(key, pending, null);
                 } catch (Exception singleException) {
-                    log.error("[WriteBehind-{}] Single-entry fallback write failed after {} attempts for key={}",
-                            name, nextAttempts, key, singleException);
-                    requeueAndClearInFlight(key, pending, new PendingEntry<>(pending.snapshot(), pending.version(), nextAttempts, now + 30_000L));
+                    if (isNonTransientDataError(singleException) || nextAttempts >= maxTotalAttempts) {
+                        log.error("[WriteBehind-{}] Discarding permanently rejected entry after {} attempts for key={} to avoid blocking subsequent flushes",
+                                name, nextAttempts, key, singleException);
+                        discardPoisonEntry(key, pending);
+                    } else {
+                        log.error("[WriteBehind-{}] Single-entry fallback write failed after {} attempts for key={}",
+                                name, nextAttempts, key, singleException);
+                        requeueAndClearInFlight(key, pending, new PendingEntry<>(pending.snapshot(), pending.version(), nextAttempts, now + 30_000L));
+                        hasTransientFailure = true;
+                    }
                 }
             }
         }
+        return hasTransientFailure;
     }
 
     private void closeDrain() {

@@ -99,8 +99,8 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
                     torrent.getSize(),
                     downloader.getId(),
                     torrent.getProgress(),
-                    peer.getPeerId(),
-                    peer.getClientName(),
+                    stripNul(peer.getPeerId()),
+                    stripNul(peer.getClientName()),
                     peer.getProgress(),
                     0,
                     0,
@@ -128,8 +128,8 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
             cachedEntity.setUploaded(cachedEntity.getUploaded() + newUploaded);
             cachedEntity.setDownloadedOffset(peer.getDownloaded());
             cachedEntity.setUploadedOffset(peer.getUploaded());
-            cachedEntity.setClientName(peer.getClientName());
-            cachedEntity.setPeerId(peer.getPeerId());
+            cachedEntity.setClientName(stripNul(peer.getClientName()));
+            cachedEntity.setPeerId(stripNul(peer.getPeerId()));
             cachedEntity.setLastFlags(peer.getFlags() == null ? "" : peer.getFlags().getLtStdString());
             cachedEntity.setLastTimeSeen(OffsetDateTime.now());
             cachedEntity.setDownloadSpeedMax(Math.max(peer.getDownloadSpeed(), cachedEntity.getDownloadSpeedMax()));

@@ -178,8 +178,8 @@ public class PeerConnectionMetricsTrackServiceImpl extends AbstractCommonService
                 }
                 return entity;
             }, trackEntity -> {
-                trackEntity.setPeerId(peer.getPeerId());
-                trackEntity.setClientName(peer.getClientName());
+                trackEntity.setPeerId(stripNul(peer.getPeerId()));
+                trackEntity.setClientName(stripNul(peer.getClientName()));
                 trackEntity.setLastFlags(peer.getFlags() == null ? null : peer.getFlags().getLtStdString());
                 trackEntity.setDownloader(downloader.getId());
                 trackEntity.setTorrentId(torrentEntity.getId());
