@@ -28,7 +28,7 @@ import java.util.stream.Stream;
 public class PeerConnectionMetricsTrackServiceImpl extends AbstractCommonService<PeerConnectionMetricsTrackMapper, PeerConnectionMetricsTrackEntity> implements PeerConnectionMetricsTrackService {
 
     private final PBHCache<@NotNull CacheKey, @NotNull PeerConnectionMetricsTrackEntity> cache = new PBHCache<>(
-            ExternalSwitch.parseInt("pbh.module.session-analyse-service-module.cache-size", 1000),
+            ExternalSwitch.parseInt("pbh.module.session-analyse-service-module.cache-size", 4000),
             null,
             3 * 60 * 1000L,
             false,

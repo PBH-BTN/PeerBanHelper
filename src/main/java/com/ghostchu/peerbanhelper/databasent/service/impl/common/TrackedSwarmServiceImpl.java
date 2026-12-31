@@ -29,7 +29,7 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
     @Autowired
     private TransactionTemplate transactionTemplate;
     private final PBHCache<@NotNull CacheKey, @NotNull TrackedSwarmEntity> cache = new PBHCache<>(
-            ExternalSwitch.parseInt("pbh.module.swarm-tracking-module.cache-size", 1000),
+            ExternalSwitch.parseInt("pbh.module.swarm-tracking-module.cache-size", 4000),
             null,
             3 * 60 * 1000L,
             false,
@@ -113,10 +113,12 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
         cachedEntity.setClientName(peer.getClientName());
         cachedEntity.setPeerId(peer.getPeerId());
         cachedEntity.setLastFlags(peer.getFlags() == null ? "" : peer.getFlags().getLtStdString());
-        cachedEntity.setLastTimeSeen(OffsetDateTime.now());
         cachedEntity.setDownloadSpeedMax(Math.max(peer.getDownloadSpeed(), cachedEntity.getDownloadSpeedMax()));
         cachedEntity.setUploadSpeedMax(Math.max(peer.getUploadSpeed(), cachedEntity.getUploadSpeedMax()));
         cachedEntity.setExtensions(peer.getExtensions());
+        if (cachedEntity.isDirty()) {
+            cachedEntity.setLastTimeSeen(OffsetDateTime.now());
+        }
     }
 
     @Override
@@ -130,12 +132,15 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
     }
 
     private void batchFlushDatabase(Stream<Pair<CacheKey, TrackedSwarmEntity>> stream) {
-        var list = stream.map(Pair::getRight).toList();
+        var list = stream.map(Pair::getRight)
+                .filter(TrackedSwarmEntity::isDirty)
+                .toList();
         if (list.isEmpty()) return;
         transactionTemplate.execute(_ -> {
             list.forEach(baseMapper::upsert);
             return null;
         });
+        list.forEach(entity -> entity.setDirty(false));
     }
 
     @Override
