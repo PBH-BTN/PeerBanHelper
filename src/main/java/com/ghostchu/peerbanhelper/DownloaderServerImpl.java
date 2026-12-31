@@ -74,6 +74,8 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
     private static final long BANLIST_SAVE_INTERVAL = 60 * 60 * 1000;
     @Getter
     private final AtomicBoolean needReApplyBanList = new AtomicBoolean();
+    private final Object banWaveLifecycleLock = new Object();
+    private volatile boolean closed = false;
     private ScheduledExecutorService BAN_WAVE_SERVICE;
     private WatchDog banWaveWatchDog;
     private final BanListService banListDao;
@@ -125,19 +127,26 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
 
     @Override
     public void close() {
-        if (BAN_WAVE_SERVICE != null) {
-            BAN_WAVE_SERVICE.shutdown();
+        if (banWaveWatchDog != null) {
+            banWaveWatchDog.close();
+        }
+        ScheduledExecutorService serviceToStop;
+        synchronized (banWaveLifecycleLock) {
+            closed = true;
+            serviceToStop = BAN_WAVE_SERVICE;
+            if (serviceToStop != null) {
+                serviceToStop.shutdown();
+            }
+        }
+        if (serviceToStop != null) {
             try {
-                if (!BAN_WAVE_SERVICE.awaitTermination(15, TimeUnit.SECONDS)) {
+                if (!serviceToStop.awaitTermination(15, TimeUnit.SECONDS)) {
                     log.warn("Timed out waiting for active ban wave to finish during shutdown");
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 log.warn("Interrupted waiting for active ban wave to finish during shutdown", e);
             }
-        }
-        if (banWaveWatchDog != null) {
-            banWaveWatchDog.close();
         }
         this.metrics.close();
         saveBanList();
@@ -516,16 +525,21 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
     }
 
     private void registerBanWaveTimer() {
-        if (BAN_WAVE_SERVICE != null && (!BAN_WAVE_SERVICE.isShutdown() || !BAN_WAVE_SERVICE.isTerminated())) {
-            BAN_WAVE_SERVICE.shutdownNow();
+        synchronized (banWaveLifecycleLock) {
+            if (closed) {
+                return;
+            }
+            if (BAN_WAVE_SERVICE != null && (!BAN_WAVE_SERVICE.isShutdown() || !BAN_WAVE_SERVICE.isTerminated())) {
+                BAN_WAVE_SERVICE.shutdownNow();
+            }
+            BAN_WAVE_SERVICE = Executors.newScheduledThreadPool(1, r -> {
+                Thread thread = new Thread(r);
+                thread.setName("Ban Wave");
+                thread.setDaemon(true);
+                return thread;
+            });
+            BAN_WAVE_SERVICE.scheduleWithFixedDelay(this::banWave, 1, Main.getProfileConfig().getLong("check-interval", 5000), TimeUnit.MILLISECONDS);
         }
-        BAN_WAVE_SERVICE = Executors.newScheduledThreadPool(1, r -> {
-            Thread thread = new Thread(r);
-            thread.setName("Ban Wave");
-            thread.setDaemon(true);
-            return thread;
-        });
-        BAN_WAVE_SERVICE.scheduleWithFixedDelay(this::banWave, 1, Main.getProfileConfig().getLong("check-interval", 5000), TimeUnit.MILLISECONDS);
     }
 
     @Override
