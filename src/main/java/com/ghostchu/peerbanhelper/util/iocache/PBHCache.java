@@ -28,7 +28,8 @@ public class PBHCache<K, V> implements RemovalListener<K, V>, AutoCloseable, Cac
     private final AtomicBoolean receiveNotification = new AtomicBoolean(true);
     private final Queue<Pair<@NotNull K, @NotNull V>> pendingRemovals = new ConcurrentLinkedQueue<>();
     private final ReentrantLock flushLock = new ReentrantLock();
-    private final ThreadLocal<Boolean> suppressRemoval = ThreadLocal.withInitial(() -> false);
+    private static final Object SUPPRESS_ALL_KEYS = new Object();
+    private final ThreadLocal<@Nullable Object> suppressedRemovalKey = new ThreadLocal<>();
     private final ScheduledFuture<?> cleanupTask;
     private final ScheduledFuture<?> callbackTask;
 
@@ -64,9 +65,10 @@ public class PBHCache<K, V> implements RemovalListener<K, V>, AutoCloseable, Cac
     @Override
     public void onRemoval(@SuppressWarnings("NullableProblems") @NotNull RemovalNotification<K, V> notification) {
         if (!receiveNotification.get()) return;
-        if (Boolean.TRUE.equals(suppressRemoval.get())) return;
-        if (notification.getCause() == RemovalCause.REPLACED) return;
+        Object suppressed = suppressedRemovalKey.get();
         var key = notification.getKey();
+        if (suppressed == SUPPRESS_ALL_KEYS || (suppressed != null && suppressed.equals(key))) return;
+        if (notification.getCause() == RemovalCause.REPLACED) return;
         var value = notification.getValue();
         if (key == null) return;
         if (value == null) return;
@@ -94,11 +96,11 @@ public class PBHCache<K, V> implements RemovalListener<K, V>, AutoCloseable, Cac
         flushLock.lock();
         try {
             pendingRemovals.clear();
-            suppressRemoval.set(true);
+            suppressedRemovalKey.set(SUPPRESS_ALL_KEYS);
             try {
                 delegate.invalidateAll();
             } finally {
-                suppressRemoval.remove();
+                suppressedRemovalKey.remove();
             }
             pendingRemovals.clear();
         } finally {
@@ -166,13 +168,13 @@ public class PBHCache<K, V> implements RemovalListener<K, V>, AutoCloseable, Cac
             }
             if (!liveSnapshot.isEmpty()) {
                 var map = delegate.asMap();
-                suppressRemoval.set(true);
-                try {
-                    for (Map.Entry<@NotNull K, @NotNull V> entry : liveSnapshot) {
+                for (Map.Entry<@NotNull K, @NotNull V> entry : liveSnapshot) {
+                    suppressedRemovalKey.set(entry.getKey());
+                    try {
                         map.remove(entry.getKey(), entry.getValue());
+                    } finally {
+                        suppressedRemovalKey.remove();
                     }
-                } finally {
-                    suppressRemoval.remove();
                 }
             }
         } finally {

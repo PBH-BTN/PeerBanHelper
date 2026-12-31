@@ -132,6 +132,10 @@ public class PeerConnectionMetricsTrackServiceImpl extends AbstractCommonService
                 if (entity == null) {
                     entity = new PeerConnectionMetricsTrackEntity();
                     entity.setTimeframeAt(cacheKey.timeframeAt());
+                    entity.setDownloader(cacheKey.downloader());
+                    entity.setTorrentId(cacheKey.torrentId());
+                    entity.setAddress(InetAddress.getByName(cacheKey.address()));
+                    entity.setPort(cacheKey.port());
                 }
                 return entity;
             }, trackEntity -> {

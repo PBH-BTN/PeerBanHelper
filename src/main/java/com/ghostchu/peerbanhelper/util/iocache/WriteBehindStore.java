@@ -4,7 +4,6 @@ import com.ghostchu.peerbanhelper.util.CommonUtil;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.google.common.cache.RemovalCause;
-import com.google.common.cache.RemovalListener;
 import com.google.common.cache.RemovalNotification;
 import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NotNull;
@@ -22,18 +21,26 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
 @Slf4j
-public final class WriteBehindStore<K, V> implements RemovalListener<K, V>, AutoCloseable {
+public final class WriteBehindStore<K, V> implements AutoCloseable {
+    private static final Object SUPPRESS_ALL_KEYS = new Object();
+    private static final long CLOSE_DRAIN_DEADLINE_NANOS = TimeUnit.SECONDS.toNanos(12);
+    private static final int CLOSE_RETRY_PASSES = 2;
+
     private final String name;
-    private final Cache<@NotNull K, @NotNull V> cache;
+    private final Cache<@NotNull K, @NotNull EntryHolder<V>> cache;
     private final ConcurrentHashMap<@NotNull K, PendingEntry<V>> dirtyMap = new ConcurrentHashMap<>();
+    private final AtomicLong seqGen = new AtomicLong(0);
     private final UnaryOperator<V> snapshotter;
     private final @Nullable Comparator<V> comparator;
     private final Consumer<List<V>> batchWriter;
@@ -49,7 +56,7 @@ public final class WriteBehindStore<K, V> implements RemovalListener<K, V>, Auto
     private volatile Thread writerThread;
     private final AtomicBoolean closed = new AtomicBoolean(false);
     private final AtomicBoolean flushScheduled = new AtomicBoolean(false);
-    private final ThreadLocal<Boolean> suppressRemoval = ThreadLocal.withInitial(() -> false);
+    private final ThreadLocal<@Nullable Object> suppressedRemovalKey = new ThreadLocal<>();
     private final @Nullable ScheduledFuture<?> cleanupTask;
     private final @Nullable ScheduledFuture<?> periodicFlushTask;
 
@@ -81,7 +88,7 @@ public final class WriteBehindStore<K, V> implements RemovalListener<K, V>, Auto
         if (builder.softValues) {
             cacheBuilder.softValues();
         }
-        cacheBuilder.removalListener(this);
+        cacheBuilder.removalListener(this::handleRemoval);
         this.cache = cacheBuilder.build();
 
         this.writerExecutor = Executors.newSingleThreadExecutor(
@@ -104,49 +111,103 @@ public final class WriteBehindStore<K, V> implements RemovalListener<K, V>, Auto
         return new Builder<>(name);
     }
 
-    @Override
-    public void onRemoval(@SuppressWarnings("NullableProblems") @NotNull RemovalNotification<K, V> notification) {
-        if (closed.get() || Boolean.TRUE.equals(suppressRemoval.get())) {
+    public boolean isClosed() {
+        return closed.get();
+    }
+
+    private void handleRemoval(@SuppressWarnings("NullableProblems") @NotNull RemovalNotification<K, EntryHolder<V>> notification) {
+        if (closed.get()) {
+            return;
+        }
+        K key = notification.getKey();
+        Object suppressed = suppressedRemovalKey.get();
+        if (suppressed == SUPPRESS_ALL_KEYS || (suppressed != null && suppressed.equals(key))) {
             return;
         }
         if (notification.getCause() == RemovalCause.REPLACED) {
             return;
         }
-        K key = notification.getKey();
-        V value = notification.getValue();
-        if (key == null || value == null) {
+        EntryHolder<V> holder = notification.getValue();
+        if (key == null || holder == null) {
             return;
         }
-        V snapshot = snapshotIfDirty(value);
-        if (snapshot == null) {
-            return;
+        boolean triggerFlush = false;
+        synchronized (holder.value) {
+            if (dirtyPredicate != null && !dirtyPredicate.test(holder.value)) {
+                return;
+            }
+            V snapshot = snapshotter.apply(holder.value);
+            if (clearDirty != null) {
+                clearDirty.accept(holder.value);
+            }
+            long version = seqGen.incrementAndGet();
+            holder.version = version;
+            triggerFlush = enqueueSnapshotLocked(key, snapshot, version);
         }
-        enqueueSnapshot(key, snapshot);
+        if (triggerFlush) {
+            schedulePeriodicFlush();
+        }
     }
 
     public @NotNull V getOrLoad(@NotNull K key, @NotNull Callable<? extends V> loader) throws ExecutionException {
-        return cache.get(key, loader);
+        return cache.get(key, () -> new EntryHolder<>(loader.call(), 0L)).value;
+    }
+
+    public @Nullable V findCachedValue(@NotNull Predicate<K> keyPredicate, @NotNull Predicate<V> valuePredicate) {
+        for (var entry : cache.asMap().entrySet()) {
+            K key = entry.getKey();
+            EntryHolder<V> holder = entry.getValue();
+            if (key == null || holder == null) {
+                continue;
+            }
+            if (keyPredicate.test(key)) {
+                synchronized (holder.value) {
+                    if (valuePredicate.test(holder.value)) {
+                        return holder.value;
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     public @NotNull V update(@NotNull K key, @NotNull Callable<? extends V> loader, @NotNull Consumer<V> mutator) throws ExecutionException {
-        V value = cache.get(key, loader);
-        V snapshot;
-        synchronized (value) {
-            mutator.accept(value);
-            snapshot = snapshotter.apply(value);
+        EntryHolder<V> holder = cache.get(key, () -> new EntryHolder<>(loader.call(), 0L));
+        boolean triggerFlush;
+        synchronized (holder.value) {
+            mutator.accept(holder.value);
+            V snapshot = snapshotter.apply(holder.value);
             if (clearDirty != null) {
-                clearDirty.accept(value);
+                clearDirty.accept(holder.value);
             }
+            long version = seqGen.incrementAndGet();
+            holder.version = version;
+            triggerFlush = enqueueSnapshotLocked(key, snapshot, version);
         }
-        enqueueSnapshot(key, snapshot);
-        return value;
+        if (triggerFlush) {
+            schedulePeriodicFlush();
+        }
+        return holder.value;
     }
 
     public void put(@NotNull K key, @NotNull V value) {
-        V snapshot = snapshotIfDirty(value);
-        cache.put(key, value);
-        if (snapshot != null) {
-            enqueueSnapshot(key, snapshot);
+        EntryHolder<V> holder = new EntryHolder<>(value, 0L);
+        cache.put(key, holder);
+        boolean triggerFlush;
+        synchronized (value) {
+            if (dirtyPredicate != null && !dirtyPredicate.test(value)) {
+                return;
+            }
+            V snapshot = snapshotter.apply(value);
+            if (clearDirty != null) {
+                clearDirty.accept(value);
+            }
+            long version = seqGen.incrementAndGet();
+            holder.version = version;
+            triggerFlush = enqueueSnapshotLocked(key, snapshot, version);
+        }
+        if (triggerFlush) {
+            schedulePeriodicFlush();
         }
     }
 
@@ -168,11 +229,11 @@ public final class WriteBehindStore<K, V> implements RemovalListener<K, V>, Auto
     public void clearAndRun(@NotNull Runnable action) {
         runOnWriter(() -> {
             dirtyMap.clear();
-            suppressRemoval.set(true);
+            suppressedRemovalKey.set(SUPPRESS_ALL_KEYS);
             try {
                 cache.invalidateAll();
             } finally {
-                suppressRemoval.remove();
+                suppressedRemovalKey.remove();
             }
             dirtyMap.clear();
             action.run();
@@ -204,44 +265,43 @@ public final class WriteBehindStore<K, V> implements RemovalListener<K, V>, Auto
 
     private void removeIfInternal(@NotNull Predicate<K> predicate) {
         dirtyMap.keySet().removeIf(predicate);
-        suppressRemoval.set(true);
-        try {
-            cache.asMap().entrySet().removeIf(entry -> {
-                if (predicate.test(entry.getKey())) {
-                    if (clearDirty != null) {
-                        V val = entry.getValue();
-                        synchronized (val) {
-                            clearDirty.accept(val);
-                        }
-                    }
-                    return true;
+        var map = cache.asMap();
+        for (var entry : map.entrySet()) {
+            K key = entry.getKey();
+            EntryHolder<V> holder = entry.getValue();
+            if (key == null || holder == null || !predicate.test(key)) {
+                continue;
+            }
+            synchronized (holder.value) {
+                if (clearDirty != null) {
+                    clearDirty.accept(holder.value);
                 }
-                return false;
-            });
-        } finally {
-            suppressRemoval.remove();
+                suppressedRemovalKey.set(key);
+                try {
+                    map.remove(key, holder);
+                } finally {
+                    suppressedRemovalKey.remove();
+                }
+            }
         }
         dirtyMap.keySet().removeIf(predicate);
     }
 
-    private @Nullable V snapshotIfDirty(@NotNull V value) {
-        synchronized (value) {
-            if (dirtyPredicate != null && !dirtyPredicate.test(value)) {
-                return null;
-            }
-            V snapshot = snapshotter.apply(value);
-            if (clearDirty != null) {
-                clearDirty.accept(value);
-            }
-            return snapshot;
-        }
+    private boolean enqueueSnapshotLocked(@NotNull K key, @NotNull V snapshot, long version) {
+        dirtyMap.compute(key, (k, existing) ->
+                (existing != null && existing.version() > version)
+                        ? existing
+                        : new PendingEntry<>(snapshot, version, 0, 0L)
+        );
+        return dirtyMap.size() >= batchThreshold;
     }
 
-    private void enqueueSnapshot(@NotNull K key, @NotNull V snapshot) {
-        dirtyMap.put(key, new PendingEntry<>(snapshot, 0, 0L));
-        if (dirtyMap.size() >= batchThreshold) {
-            schedulePeriodicFlush();
-        }
+    private void requeueIfNotSuperseded(@NotNull K key, @NotNull PendingEntry<V> retryEntry) {
+        dirtyMap.compute(key, (k, existing) ->
+                (existing != null && existing.version() >= retryEntry.version())
+                        ? existing
+                        : retryEntry
+        );
     }
 
     private void schedulePeriodicFlush() {
@@ -274,33 +334,44 @@ public final class WriteBehindStore<K, V> implements RemovalListener<K, V>, Auto
         long now = System.currentTimeMillis();
         Map<K, PendingEntry<V>> drained = new LinkedHashMap<>();
 
+        // Phase 1: Snapshot live entries first so Phase 2 also consumes any queued snapshot
+        // representing the same or an older version.
+        if (force || scanLiveDirtyOnPeriodicFlush) {
+            for (var entry : cache.asMap().entrySet()) {
+                K key = entry.getKey();
+                EntryHolder<V> holder = entry.getValue();
+                if (key == null || holder == null) {
+                    continue;
+                }
+                PendingEntry<V> livePending = null;
+                synchronized (holder.value) {
+                    boolean wasDirty = dirtyPredicate != null && dirtyPredicate.test(holder.value);
+                    if (force || wasDirty) {
+                        V snapshot = snapshotter.apply(holder.value);
+                        if (wasDirty && clearDirty != null) {
+                            clearDirty.accept(holder.value);
+                        }
+                        long version = wasDirty ? seqGen.incrementAndGet() : holder.version;
+                        if (wasDirty) {
+                            holder.version = version;
+                        }
+                        livePending = new PendingEntry<>(snapshot, version, 0, 0L);
+                    }
+                }
+                if (livePending != null) {
+                    PendingEntry<V> candidate = livePending;
+                    drained.merge(key, candidate, (a, b) -> b.version() >= a.version() ? b : a);
+                }
+            }
+        }
+
+        // Phase 2: Drain queued snapshots after the live scan so no consumed snapshot stays behind.
         for (var entry : dirtyMap.entrySet()) {
             K key = entry.getKey();
             PendingEntry<V> pending = entry.getValue();
             if (force || pending.nextAttemptAtMillis() <= now) {
                 if (dirtyMap.remove(key, pending)) {
-                    drained.put(key, pending);
-                }
-            }
-        }
-
-        List<Map.Entry<K, V>> liveSnapshotRefs = new ArrayList<>();
-        if (force || scanLiveDirtyOnPeriodicFlush) {
-            for (var entry : cache.asMap().entrySet()) {
-                K key = entry.getKey();
-                V value = entry.getValue();
-                if (key == null || value == null) {
-                    continue;
-                }
-                if (force) {
-                    liveSnapshotRefs.add(Map.entry(key, value));
-                }
-                if (!force && dirtyPredicate == null) {
-                    continue;
-                }
-                V snapshot = snapshotIfDirty(value);
-                if (snapshot != null) {
-                    drained.put(key, new PendingEntry<>(snapshot, 0, 0L));
+                    drained.merge(key, pending, (a, b) -> b.version() >= a.version() ? b : a);
                 }
             }
         }
@@ -326,15 +397,25 @@ public final class WriteBehindStore<K, V> implements RemovalListener<K, V>, Auto
             }
         }
 
-        if (invalidateFlushed && !liveSnapshotRefs.isEmpty()) {
+        if (invalidateFlushed && !drained.isEmpty()) {
             var map = cache.asMap();
-            suppressRemoval.set(true);
-            try {
-                for (var ref : liveSnapshotRefs) {
-                    map.remove(ref.getKey(), ref.getValue());
+            for (var entry : drained.entrySet()) {
+                K key = entry.getKey();
+                long flushedVersion = entry.getValue().version();
+                EntryHolder<V> currentHolder = map.get(key);
+                if (currentHolder == null) {
+                    continue;
                 }
-            } finally {
-                suppressRemoval.remove();
+                synchronized (currentHolder.value) {
+                    if (currentHolder.version <= flushedVersion) {
+                        suppressedRemovalKey.set(key);
+                        try {
+                            map.remove(key, currentHolder);
+                        } finally {
+                            suppressedRemovalKey.remove();
+                        }
+                    }
+                }
             }
         }
     }
@@ -348,13 +429,56 @@ public final class WriteBehindStore<K, V> implements RemovalListener<K, V>, Auto
             int nextAttempts = pending.attempts() + 1;
             if (rethrow || nextAttempts < maxRetries) {
                 long backoff = Math.min(30_000L, initialBackoffMillis << Math.min(pending.attempts(), 6));
-                dirtyMap.putIfAbsent(key, new PendingEntry<>(pending.snapshot(), nextAttempts, now + backoff));
+                requeueIfNotSuperseded(key, new PendingEntry<>(pending.snapshot(), pending.version(), nextAttempts, now + backoff));
             } else {
                 try {
                     singleWriterFallback.accept(pending.snapshot());
                 } catch (Exception singleException) {
                     log.error("[WriteBehind-{}] Single-entry fallback write failed after {} attempts for key={}",
                             name, nextAttempts, key, singleException);
+                    requeueIfNotSuperseded(key, new PendingEntry<>(pending.snapshot(), pending.version(), nextAttempts, now + 30_000L));
+                }
+            }
+        }
+    }
+
+    private void closeDrain() {
+        long deadlineNanos = System.nanoTime() + CLOSE_DRAIN_DEADLINE_NANOS;
+        try {
+            flushInternal(true, false, false);
+        } catch (Exception e) {
+            log.warn("[WriteBehind-{}] Final flush on close failed", name, e);
+        }
+        for (int attempt = 0; attempt < CLOSE_RETRY_PASSES && !dirtyMap.isEmpty() && System.nanoTime() < deadlineNanos; attempt++) {
+            try {
+                Thread.sleep(100L);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+            if (System.nanoTime() >= deadlineNanos) {
+                break;
+            }
+            try {
+                flushInternal(true, false, false);
+            } catch (Exception e) {
+                log.warn("[WriteBehind-{}] Close retry pass {} failed", name, attempt + 1, e);
+            }
+        }
+        if (!dirtyMap.isEmpty()) {
+            for (var entry : dirtyMap.entrySet()) {
+                if (System.nanoTime() >= deadlineNanos) {
+                    log.warn("[WriteBehind-{}] Close drain deadline reached with {} pending entries remaining", name, dirtyMap.size());
+                    break;
+                }
+                K key = entry.getKey();
+                PendingEntry<V> pending = entry.getValue();
+                if (dirtyMap.remove(key, pending)) {
+                    try {
+                        singleWriterFallback.accept(pending.snapshot());
+                    } catch (Exception e) {
+                        log.error("[WriteBehind-{}] Final single-entry fallback failed during close for key={}", name, key, e);
+                    }
                 }
             }
         }
@@ -397,29 +521,54 @@ public final class WriteBehindStore<K, V> implements RemovalListener<K, V>, Auto
             periodicFlushTask.cancel(false);
         }
         try {
-            runOnWriter(() -> {
+            if (Thread.currentThread() == writerThread) {
+                closeDrain();
+            } else {
+                Future<?> drainFuture = writerExecutor.submit(() -> {
+                    writerThread = Thread.currentThread();
+                    closeDrain();
+                });
                 try {
-                    flushInternal(true, false, false);
-                } catch (Exception e) {
-                    log.warn("[WriteBehind-{}] Final flush on close failed", name, e);
+                    drainFuture.get(15, TimeUnit.SECONDS);
+                } catch (TimeoutException e) {
+                    drainFuture.cancel(true);
+                    log.warn("[WriteBehind-{}] Timed out waiting for final close drain", name);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    drainFuture.cancel(true);
+                    log.warn("[WriteBehind-{}] Interrupted waiting for final close drain", name);
+                } catch (ExecutionException e) {
+                    log.warn("[WriteBehind-{}] Failed to run final flush on close", name, e.getCause());
                 }
-            });
+            }
         } catch (Exception e) {
-            log.warn("[WriteBehind-{}] Failed to run final flush on close", name, e);
+            log.warn("[WriteBehind-{}] Failed to submit final flush on close", name, e);
         } finally {
             writerExecutor.shutdown();
             try {
-                if (!writerExecutor.awaitTermination(15, TimeUnit.SECONDS)) {
-                    log.warn("[WriteBehind-{}] Timed out waiting for writer thread shutdown", name);
+                if (!writerExecutor.awaitTermination(5, TimeUnit.SECONDS)) {
+                    log.warn("[WriteBehind-{}] Timed out waiting for writer thread shutdown, forcing shutdown", name);
+                    writerExecutor.shutdownNow();
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+                writerExecutor.shutdownNow();
                 log.warn("[WriteBehind-{}] Interrupted waiting for writer thread shutdown", name, e);
             }
         }
     }
 
-    private record PendingEntry<V>(V snapshot, int attempts, long nextAttemptAtMillis) {
+    private static final class EntryHolder<V> {
+        final V value;
+        long version;
+
+        EntryHolder(V value, long version) {
+            this.value = value;
+            this.version = version;
+        }
+    }
+
+    private record PendingEntry<V>(V snapshot, long version, int attempts, long nextAttemptAtMillis) {
     }
 
     public static final class Builder<K, V> {
