@@ -10,7 +10,8 @@ RUN apk add git
 COPY . /build
 WORKDIR /build
 COPY --from=build_web webui/dist src/main/resources/static
-RUN chmod +x ./gradlew && ./gradlew clean build --no-daemon
+RUN chmod +x ./gradlew && ./gradlew clean build --no-daemon \
+    && find build/libraries -name 'sqlite-jdbc-*-natives-*.jar' ! -name '*-natives-linux.jar' -delete
 
 FROM docker.io/bellsoft/liberica-runtime-container:jdk-all-25-musl
 LABEL maintainer="https://github.com/PBH-BTN/PeerBanHelper"

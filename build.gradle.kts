@@ -73,8 +73,12 @@ dependencies {
     implementation("com.github.chris2018998:beecp:5.2.3")
     implementation("org.springframework:spring-tx:${springVersion}")
     implementation("org.springframework:spring-jdbc:${springVersion}")
-    implementation("org.xerial:sqlite-jdbc:${sqliteVersion}")
-    implementation("org.xerial:sqlite-jdbc:${sqliteVersion}:natives-android")
+    implementation("org.xerial:sqlite-jdbc:${sqliteVersion}:without-natives")
+    runtimeOnly("org.xerial:sqlite-jdbc:${sqliteVersion}:natives-windows")
+    runtimeOnly("org.xerial:sqlite-jdbc:${sqliteVersion}:natives-mac")
+    runtimeOnly("org.xerial:sqlite-jdbc:${sqliteVersion}:natives-linux")
+    runtimeOnly("org.xerial:sqlite-jdbc:${sqliteVersion}:natives-freebsd")
+    runtimeOnly("org.xerial:sqlite-jdbc:${sqliteVersion}:natives-android")
     implementation("com.h2database:h2:2.3.232")
     implementation("org.postgresql:postgresql:42.7.15")
     implementation("com.mysql:mysql-connector-j:26.10.0") {
@@ -348,11 +352,41 @@ gitProperties {
 // - For CI: ./gradlew compileInstall4jCI -Pinstall4j.home=/path/to/install4j
 // - For Dev: ./gradlew compileInstall4jDev -Pinstall4j.home=/path/to/install4j
 
+val prepareInstall4jLibraries by tasks.registering {
+    dependsOn("copyDependencies")
+    val sourceDir = layout.buildDirectory.dir("libraries")
+    val outputRoot = layout.buildDirectory.dir("install4j")
+    inputs.dir(sourceDir)
+    outputs.dir(outputRoot)
+    doLast {
+        val outDir = outputRoot.get().asFile
+        outDir.deleteRecursively()
+        val commonDir = outDir.resolve("libraries").apply { mkdirs() }
+        val platformDirs = mapOf(
+            "windows" to outDir.resolve("sqlite-natives/windows").apply { mkdirs() },
+            "mac" to outDir.resolve("sqlite-natives/mac").apply { mkdirs() },
+            "linux" to outDir.resolve("sqlite-natives/linux").apply { mkdirs() }
+        )
+        val nativePattern = Regex("^sqlite-jdbc-.*-natives-(windows|mac|linux|freebsd|android)\\.jar$")
+        sourceDir.get().asFile.listFiles()?.forEach { file ->
+            if (!file.isFile) return@forEach
+            val match = nativePattern.matchEntire(file.name)
+            if (match != null) {
+                platformDirs[match.groupValues[1]]?.let { target ->
+                    file.copyTo(target.resolve(file.name), overwrite = true)
+                }
+            } else {
+                file.copyTo(commonDir.resolve(file.name), overwrite = true)
+            }
+        }
+    }
+}
+
 // Install4j CI task (equivalent to install4j-ci profile)
 tasks.register<Exec>("compileInstall4jCI") {
     group = "build"
     description = "Compile install4j installers for CI"
-    dependsOn("jar")
+    dependsOn("jar", prepareInstall4jLibraries)
 
     val install4jHome = project.findProperty("install4j.home") as String?
         ?: System.getenv("INSTALL4J_HOME")
@@ -364,7 +398,8 @@ tasks.register<Exec>("compileInstall4jCI") {
         "-g",
         "-d", layout.buildDirectory.dir("media").get().asFile.absolutePath,
         "--var-file=${project.projectDir}/install4j/project.install4j.vmoptions",
-        "-D", "librariesPath=${layout.buildDirectory.dir("libraries").get().asFile.absolutePath}",
+        "-D", "librariesPath=${layout.buildDirectory.dir("install4j/libraries").get().asFile.absolutePath}",
+        "-D", "sqliteNativesPath=${layout.buildDirectory.dir("install4j/sqlite-natives").get().asFile.absolutePath}",
         "-D", "jarPath=${layout.buildDirectory.file("libs/PeerBanHelper.jar").get().asFile.absolutePath}",
         "install4j/project.install4j"
     )
@@ -382,7 +417,7 @@ tasks.register<Exec>("compileInstall4jCI") {
 tasks.register<Exec>("compileInstall4jDev") {
     group = "build"
     description = "Compile install4j installers for development"
-    dependsOn("jar")
+    dependsOn("jar", prepareInstall4jLibraries)
 
     val install4jHome = project.findProperty("install4j.home") as String?
         ?: System.getenv("INSTALL4J_HOME")
@@ -393,7 +428,8 @@ tasks.register<Exec>("compileInstall4jDev") {
         "--release=${project.version}",
         "-g",
         "-d", layout.buildDirectory.dir("media").get().asFile.absolutePath,
-        "-D", "librariesPath=${layout.buildDirectory.dir("libraries").get().asFile.absolutePath}",
+        "-D", "librariesPath=${layout.buildDirectory.dir("install4j/libraries").get().asFile.absolutePath}",
+        "-D", "sqliteNativesPath=${layout.buildDirectory.dir("install4j/sqlite-natives").get().asFile.absolutePath}",
         "-D", "jarPath=${layout.buildDirectory.file("libs/PeerBanHelper.jar").get().asFile.absolutePath}",
         "install4j/project.install4j"
     )
