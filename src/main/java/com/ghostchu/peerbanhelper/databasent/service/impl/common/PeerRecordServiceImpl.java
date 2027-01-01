@@ -13,6 +13,7 @@ import com.ghostchu.peerbanhelper.databasent.service.PeerRecordService;
 import com.ghostchu.peerbanhelper.databasent.service.TorrentService;
 import com.ghostchu.peerbanhelper.databasent.table.PeerRecordEntity;
 import com.ghostchu.peerbanhelper.databasent.table.TorrentEntity;
+import com.ghostchu.peerbanhelper.util.helpstatus.CanDirty;
 import com.ghostchu.peerbanhelper.util.ipdb.IPDBManager;
 import com.ghostchu.peerbanhelper.util.query.Orderable;
 import com.ghostchu.peerbanhelper.util.query.Pageable;
@@ -73,13 +74,14 @@ public class PeerRecordServiceImpl extends AbstractCommonService<PeerRecordMappe
         InetAddress inet = peer.getAddress().getAddress().toInetAddress();
         var lazyLoader = ipdbManager.queryIPDB(inet).geoData();
         var peerGeoIp = lazyLoader.get();
+        String peerId = peer.getId();
         baseMapper.upsert(new PeerRecordEntity(
                 null,
                 inet,
                 peer.toPeerAddress().getPort(),
                 torrentEntity.getId(),
                 downloader,
-                peer.getId().length() > 8 ? peer.getId().substring(0, 8) : peer.getId(),
+                peerId != null && peerId.length() > 8 ? peerId.substring(0, 8) : peerId,
                 peer.getClientName(),
                 peer.getUploaded(),
                 peer.getUploaded(),
@@ -93,7 +95,6 @@ public class PeerRecordServiceImpl extends AbstractCommonService<PeerRecordMappe
                 peerGeoIp,
                 peer.getExtensions()
         ));
-        t.setDirty(false);
     }
 
     @Override
@@ -207,7 +208,7 @@ public class PeerRecordServiceImpl extends AbstractCommonService<PeerRecordMappe
     @Data
     @AllArgsConstructor
     @NoArgsConstructor
-    public static class PeerRecordCachingEntire {
+    public static class PeerRecordCachingEntire implements CanDirty {
         private OffsetDateTime timestamp;
         private String downloader;
         private TorrentWrapper torrent;

@@ -12,7 +12,6 @@ import com.ghostchu.peerbanhelper.module.BatchMonitorFeatureModule;
 import com.ghostchu.peerbanhelper.text.Lang;
 import com.ghostchu.peerbanhelper.text.TranslationComponent;
 import com.ghostchu.peerbanhelper.util.CommonUtil;
-import com.ghostchu.peerbanhelper.util.Pair;
 import com.ghostchu.peerbanhelper.util.backgroundtask.BackgroundTaskManager;
 import com.ghostchu.peerbanhelper.util.backgroundtask.FunctionalBackgroundTask;
 import com.ghostchu.peerbanhelper.util.iocache.PBHCache;
@@ -28,13 +27,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.Stream;
 
 import static com.ghostchu.peerbanhelper.text.TextManager.tlUI;
 
@@ -46,15 +43,16 @@ public class PeerRecordingServiceModule extends AbstractFeatureModule implements
     @Autowired
     private TransactionTemplate transactionTemplate;
 
-    private final PBHCache<CacheKey, PeerRecordServiceImpl.@NotNull PeerRecordCachingEntire> diskWriteCache = new PBHCache<>(
-            ExternalSwitch.parseInt("pbh.module.peerRecordingServiceModule.diskWriteCache.size", 3500),
-            ExternalSwitch.parseLong("pbh.module.peerRecordingServiceModule.diskWriteCache.timeout", 180000),
-            null,
-            false,
-            false,
-            false,
-            this::batchFlushDatabase
-    );
+    private final long diskWriteCacheTimeoutMs = ExternalSwitch.parseLong("pbh.module.peerRecordingServiceModule.diskWriteCache.timeout", 180000);
+    private final PBHCache<CacheKey, PeerRecordServiceImpl.@NotNull PeerRecordCachingEntire> diskWriteCache = PBHCache
+            .<CacheKey, PeerRecordServiceImpl.PeerRecordCachingEntire>builder()
+            .name("peer-recording")
+            .maxSize(ExternalSwitch.parseInt("pbh.module.peerRecordingServiceModule.diskWriteCache.size", 3500))
+            .expireAfterAccess(Duration.ofMillis(diskWriteCacheTimeoutMs))
+            .flushInterval(null)
+            .softCleanValues(true)
+            .valueFlusher(this::batchFlushDatabase)
+            .build();
 
     private long dataRetentionTime;
     @Autowired
@@ -68,20 +66,12 @@ public class PeerRecordingServiceModule extends AbstractFeatureModule implements
         peerRecordDao.flushToDatabase(value);
     }
 
-    private void batchFlushDatabase(Stream<Pair<CacheKey, PeerRecordServiceImpl.PeerRecordCachingEntire>> stream) {
-        var dirty = stream.map(Pair::getRight)
-                .filter(PeerRecordServiceImpl.PeerRecordCachingEntire::isDirty)
-                .toList();
-        if (dirty.isEmpty()) return;
-        try {
-            transactionTemplate.execute(_ -> {
-                dirty.forEach(this::backFlushDatabase0);
-                return null;
-            });
-        } catch (Throwable t) {
-            dirty.forEach(entry -> entry.setDirty(true));
-            throw t;
-        }
+    private void batchFlushDatabase(List<PeerRecordServiceImpl.PeerRecordCachingEntire> entries) {
+        if (entries.isEmpty()) return;
+        transactionTemplate.execute(_ -> {
+            entries.forEach(this::backFlushDatabase0);
+            return null;
+        });
     }
 
 
@@ -108,22 +98,24 @@ public class PeerRecordingServiceModule extends AbstractFeatureModule implements
                     TorrentWrapper torrentWrapper = new TorrentWrapper(torrent);
                     PeerWrapper peerWrapper = new PeerWrapper(peer);
                     CacheKey cacheKey = new CacheKey(downloader.getId(), torrentWrapper.getHash(), peer.getPeerAddress());
-                    try {
-                        var inCache = diskWriteCache.get(cacheKey, () -> new PeerRecordServiceImpl.PeerRecordCachingEntire(
-                                OffsetDateTime.now(), downloader.getId(), torrentWrapper, peerWrapper, true));
+                    OffsetDateTime now = OffsetDateTime.now();
+                    diskWriteCache.updateIf(cacheKey, _ -> new PeerRecordServiceImpl.PeerRecordCachingEntire(
+                            now, downloader.getId(), torrentWrapper, peerWrapper, true), inCache -> {
                         boolean torrentChanged = !java.util.Objects.equals(inCache.getTorrent().getName(), torrentWrapper.getName())
                                 || inCache.getTorrent().getSize() != torrentWrapper.getSize()
                                 || inCache.getTorrent().isPrivateTorrent() != torrentWrapper.isPrivateTorrent();
                         boolean peerChanged = !java.util.Objects.equals(inCache.getPeer(), peerWrapper);
-                        if (torrentChanged || peerChanged) {
-                            inCache.setTimestamp(OffsetDateTime.now());
+                        boolean maxAgeReached = inCache.getTimestamp() == null
+                                || Duration.between(inCache.getTimestamp(), now).toMillis() >= diskWriteCacheTimeoutMs;
+                        if (torrentChanged || peerChanged || maxAgeReached) {
+                            inCache.setTimestamp(now);
                             inCache.setTorrent(torrentWrapper);
                             inCache.setPeer(peerWrapper);
                             inCache.setDirty(true);
+                            return true;
                         }
-                    } catch (ExecutionException e) {
-                        log.error("Unable to execute the PeerRecordingService cache loading task", e);
-                    }
+                        return false;
+                    });
                 });
     }
 
@@ -140,10 +132,19 @@ public class PeerRecordingServiceModule extends AbstractFeatureModule implements
     @Override
     public void onEnable() {
         reloadConfig();
+        diskWriteCache.reopen();
         long dataCleanupInterval = getConfig().getLong("data-cleanup-interval", -1);
         long dataFlushInterval = getConfig().getLong("data-flush-interval", 20000);
         CommonUtil.getBgCleanupScheduler().scheduleWithFixedDelay(this::cleanup, 0, dataCleanupInterval, TimeUnit.MILLISECONDS);
-        registerScheduledTask(this::flush, 0, dataFlushInterval, TimeUnit.MILLISECONDS);
+        registerScheduledTask(this::flushScheduled, 0, dataFlushInterval, TimeUnit.MILLISECONDS);
+    }
+
+    private void flushScheduled() {
+        try {
+            flush();
+        } catch (Throwable t) {
+            log.error("Failed to flush peer recording cache", t);
+        }
     }
 
     @Override

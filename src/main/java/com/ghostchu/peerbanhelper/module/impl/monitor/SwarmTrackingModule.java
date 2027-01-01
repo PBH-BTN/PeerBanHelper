@@ -103,9 +103,10 @@ public final class SwarmTrackingModule extends AbstractFeatureModule implements 
         javalinWebContainer
                 .documentedRoutes()
                 .get("/api/modules/swarm-tracking/details", this::handleDetails, Role.USER_READ);
+        trackedSwarmDao.reopenCache();
         trackedSwarmDao.resetTable();
         registerScheduledTask(
-                trackedSwarmDao::flushAll,
+                this::flushScheduled,
                 0,
                 getConfig().getLong("data-flush-interval"),
                 TimeUnit.MILLISECONDS);
@@ -116,6 +117,14 @@ public final class SwarmTrackingModule extends AbstractFeatureModule implements 
                     dataCleanupInterval,
                     dataCleanupInterval,
                     TimeUnit.MILLISECONDS);
+        }
+    }
+
+    private void flushScheduled() {
+        try {
+            trackedSwarmDao.flushAll();
+        } catch (Throwable t) {
+            log.error("Failed to flush tracked swarm cache", t);
         }
     }
 

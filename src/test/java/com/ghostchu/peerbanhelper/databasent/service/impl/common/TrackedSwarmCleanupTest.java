@@ -165,7 +165,7 @@ class TrackedSwarmCleanupTest {
                 flags.getLtStdString(), recent, recent, 0, 0, List.of()
         );
         entity.setDirty(false);
-        cache.get(key, () -> entity);
+        cache.get(key, _ -> entity);
 
         // Recent timestamp with no field changes should stay clean
         service.syncPeers(downloader, torrent, peer);

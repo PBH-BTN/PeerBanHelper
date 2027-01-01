@@ -78,9 +78,18 @@ public class SessionAnalyseServiceModule extends AbstractFeatureModule implement
         reloadConfig();
         this.cleanupInterval = getConfig().getLong("cleanup-interval");
         this.dataFlushInterval = getConfig().getLong("data-flush-interval");
+        connectionMetricsTrackDao.reopenCache();
         CommonUtil.getBgCleanupScheduler().scheduleWithFixedDelay(this::cleanup, 0, this.cleanupInterval, TimeUnit.MILLISECONDS);
-        registerScheduledTask(this::flushData, 0, this.dataFlushInterval, TimeUnit.MILLISECONDS);
+        registerScheduledTask(this::flushDataScheduled, 0, this.dataFlushInterval, TimeUnit.MILLISECONDS);
         Main.getReloadManager().register(this);
+    }
+
+    private void flushDataScheduled() {
+        try {
+            flushData();
+        } catch (Throwable t) {
+            log.error("Failed to flush session analyse data", t);
+        }
     }
 
     private void flushData() {

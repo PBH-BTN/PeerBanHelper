@@ -10,7 +10,6 @@ import com.ghostchu.peerbanhelper.databasent.service.TorrentService;
 import com.ghostchu.peerbanhelper.databasent.table.PeerConnectionExtensionsTrackEntity;
 import com.ghostchu.peerbanhelper.databasent.table.TorrentEntity;
 import com.ghostchu.peerbanhelper.downloader.Downloader;
-import com.ghostchu.peerbanhelper.util.Pair;
 import com.ghostchu.peerbanhelper.util.TimeUtil;
 import com.ghostchu.peerbanhelper.util.iocache.PBHCache;
 import org.jetbrains.annotations.NotNull;
@@ -19,23 +18,23 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.net.InetAddress;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
-import java.util.stream.Stream;
 
 @Service
 public class PeerConnectionExtensionsTrackServiceImpl extends AbstractCommonService<PeerConnectionExtensionsTrackMapper, PeerConnectionExtensionsTrackEntity> implements PeerConnectionExtensionsTrackService {
 
-    private final PBHCache<@NotNull CacheKey, @NotNull PeerConnectionExtensionsTrackEntity> cache = new PBHCache<>(
-            ExternalSwitch.parseInt("pbh.module.extension-analyse-service-module.cache-size", 8000),
-            null,
-            3 * 60 * 1000L,
-            false,
-            false,
-            true,
-            this::batchFlushDatabase
-    );
+    private final PBHCache<@NotNull CacheKey, @NotNull PeerConnectionExtensionsTrackEntity> cache = PBHCache
+            .<CacheKey, PeerConnectionExtensionsTrackEntity>builder()
+            .name("peer-connection-extensions")
+            .maxSize(ExternalSwitch.parseInt("pbh.module.extension-analyse-service-module.cache-size", 8000))
+            .expireAfterAccess(Duration.ofMinutes(3))
+            .flushInterval(Duration.ofSeconds(30))
+            .softCleanValues(true)
+            .valueFlusher(this::batchFlushDatabase)
+            .build();
 
     @Autowired
     private TorrentService torrentService;
@@ -59,8 +58,12 @@ public class PeerConnectionExtensionsTrackServiceImpl extends AbstractCommonServ
         cache.close();
     }
 
-    private void batchFlushDatabase(Stream<Pair<CacheKey, PeerConnectionExtensionsTrackEntity>> stream) {
-        var list = stream.map(Pair::getRight).toList();
+    @Override
+    public void reopenCache() {
+        cache.reopen();
+    }
+
+    private void batchFlushDatabase(List<PeerConnectionExtensionsTrackEntity> list) {
         if (list.isEmpty()) return;
         transactionTemplate.execute(_ -> {
             list.forEach(baseMapper::upsert);
@@ -109,28 +112,30 @@ public class PeerConnectionExtensionsTrackServiceImpl extends AbstractCommonServ
                         port,
                         extension
                 );
-                PeerConnectionExtensionsTrackEntity trackEntity = cache.get(cacheKey, () -> {
+                InetAddress peerInet = peer.getPeerAddress().getAddress().toInetAddress();
+                cache.update(cacheKey, key -> {
                     PeerConnectionExtensionsTrackEntity entity = baseMapper.selectOne(new LambdaQueryWrapper<PeerConnectionExtensionsTrackEntity>()
-                            .eq(PeerConnectionExtensionsTrackEntity::getTimeframeAt, cacheKey.timeframeAt())
-                            .eq(PeerConnectionExtensionsTrackEntity::getDownloader, cacheKey.downloader())
-                            .eq(PeerConnectionExtensionsTrackEntity::getTorrentId, cacheKey.torrentId())
-                            .eq(PeerConnectionExtensionsTrackEntity::getAddress, InetAddress.getByName(cacheKey.address()))
-                            .eq(PeerConnectionExtensionsTrackEntity::getPort, cacheKey.port())
-                            .eq(PeerConnectionExtensionsTrackEntity::getExtension, cacheKey.extension())
+                            .eq(PeerConnectionExtensionsTrackEntity::getTimeframeAt, key.timeframeAt())
+                            .eq(PeerConnectionExtensionsTrackEntity::getDownloader, key.downloader())
+                            .eq(PeerConnectionExtensionsTrackEntity::getTorrentId, key.torrentId())
+                            .eq(PeerConnectionExtensionsTrackEntity::getAddress, peerInet)
+                            .eq(PeerConnectionExtensionsTrackEntity::getPort, key.port())
+                            .eq(PeerConnectionExtensionsTrackEntity::getExtension, key.extension())
                     );
                     if (entity == null) {
                         entity = new PeerConnectionExtensionsTrackEntity();
-                        entity.setTimeframeAt(cacheKey.timeframeAt());
+                        entity.setTimeframeAt(key.timeframeAt());
                     }
                     return entity;
+                }, trackEntity -> {
+                    trackEntity.setPeerId(peer.getPeerId());
+                    trackEntity.setClientName(peer.getClientName());
+                    trackEntity.setExtension(extension);
+                    trackEntity.setDownloader(downloader.getId());
+                    trackEntity.setTorrentId(torrentEntity.getId());
+                    trackEntity.setAddress(peerInet);
+                    trackEntity.setPort(port);
                 });
-                trackEntity.setPeerId(peer.getPeerId());
-                trackEntity.setClientName(peer.getClientName());
-                trackEntity.setExtension(extension);
-                trackEntity.setDownloader(downloader.getId());
-                trackEntity.setTorrentId(torrentEntity.getId());
-                trackEntity.setAddress(peer.getPeerAddress().getAddress().toInetAddress());
-                trackEntity.setPort(port);
             }
         }
     }
