@@ -98,10 +98,14 @@ public final class PeerFeatureExtractor {
             int localIpZeroProgressTorrents
     ) {
         public static LocalContext defaults(double shareRatio, double peerProgress, long toPeerBytes) {
+            return defaults(shareRatio, peerProgress, toPeerBytes, 1.0);
+        }
+
+        public static LocalContext defaults(double shareRatio, double peerProgress, long toPeerBytes, double uploadRateKbps) {
             return new LocalContext(
                     1,
                     Math.max(1_048_576.0, (double) toPeerBytes),
-                    1.0,
+                    Math.max(1.0, uploadRateKbps),
                     peerProgress,
                     shareRatio,
                     1,
@@ -271,7 +275,7 @@ public final class PeerFeatureExtractor {
 
         LocalContext ctx = localContext != null
                 ? localContext
-                : LocalContext.defaults(shareRatio, peerProgress, cumulativeToPeerBytes);
+                : LocalContext.defaults(shareRatio, peerProgress, cumulativeToPeerBytes, uploadRateKbps);
         double localSubnetPeers = Math.max(1.0, (double) ctx.localSubnetPeersPerTorrent());
         double toRatioVsMed = clamp(toPeer / Math.max(ctx.torrentMedianToBytes(), 1_048_576.0), 0.0, 50.0);
         double rateRatioVsMed = clamp(uploadRateKbps / Math.max(ctx.torrentMedianUploadRateKbps(), 1.0), 0.0, 50.0);

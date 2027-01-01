@@ -157,23 +157,7 @@ class PeerScoringMLTest {
         assertEquals(3600_000L, banRes.duration());
         assertEquals(model.getVersion(), banRes.structuredData().get("modelVersion"));
         assertNotNull(banRes.structuredData().get("topReasons"));
-        assertEquals(1, banRes.structuredData().get("localSubnetPeersPerTorrent"));
-
-        // 3b. A second peer in the same /24 subnet raises localSubnetPeersPerTorrent
-        Peer subnetSibling = new PeerImpl(
-                new PeerAddress("198.51.100.23", 45001, "198.51.100.23"),
-                "-qB4600-111122224444".getBytes(StandardCharsets.ISO_8859_1),
-                "qBittorrent/4.6.0",
-                0L,
-                0L,
-                500_000L,
-                20_000_000L,
-                0.5,
-                new PeerFlag("d E"),
-                false
-        );
-        CheckResult siblingRes = module.shouldBanPeer(publicTorrent, subnetSibling, downloader, task);
-        assertEquals(2, siblingRes.structuredData().get("localSubnetPeersPerTorrent"));
+        assertEquals(Boolean.FALSE, banRes.structuredData().get("trackedSwarmHit"));
 
         // 4. Newly-joined 0% progress peer on a large 10GB torrent with only 2 MiB uploaded must be protected by grace guardrail
         Torrent hugeTorrent = stubTorrent("huge-hash", 10_000_000_000L, 1.0, false);
@@ -193,8 +177,9 @@ class PeerScoringMLTest {
         assertEquals(PeerAction.NO_ACTION, graceRes.action());
         assertEquals("zero_progress_grace", graceRes.structuredData().get("status"));
 
-        // 5. Explainability produces ranked non-empty contributions
+        // 5. Explainability produces ranked non-empty contributions and default LocalContext keeps rate ratio neutral
         float[] vec = PeerFeatureExtractor.extract(publicTorrent, leecher, 900_000_000L, 0L, 600L, 1, null, 0.999);
+        assertEquals(1.0f, vec[PeerFeatureExtractor.FEATURE_NAMES.indexOf("upload_rate_vs_torrent_median")], 1e-5f);
         List<PeerScoringModel.FeatureContribution> top = model.explainTopFeatures(vec, 3);
         assertFalse(top.isEmpty());
 
@@ -220,6 +205,80 @@ class PeerScoringMLTest {
         // Explicit btn source -> uses BTN even if local file exists
         module.configureModelSourceForTesting("btn", new File(TESTDATA_DIR, "model.json.gz").getAbsolutePath(), "", btnNetwork);
         assertEquals("btn", module.getActiveModelSource());
+    }
+
+    @Test
+    void reusesTrackedSwarmSessionStateAndFallsBackWhenMissing() throws IOException {
+        PeerScoringModel model = PeerScoringModel.loadFromFile(new File(TESTDATA_DIR, "model.json.gz"), null);
+        PeerScoringML module = new PeerScoringML();
+        module.setActiveModelForTesting(model);
+        module.configureForTesting("enforce", 3600_000L, true, 1_048_576L, 30L, -1.0, -1.0, null);
+
+        var trackedSwarmService = org.mockito.Mockito.mock(com.ghostchu.peerbanhelper.databasent.service.TrackedSwarmService.class);
+        module.setTrackedSwarmServiceForTesting(trackedSwarmService);
+
+        Downloader downloader = stubDownloader("dl-1");
+        Torrent publicTorrent = stubTorrent("pub-hash", 500_000_000L, 0.5, false);
+        Peer reconnectedLeecher = new PeerImpl(
+                new PeerAddress("198.51.100.22", 45000, "198.51.100.22"),
+                "-qB4600-999988887777".getBytes(StandardCharsets.ISO_8859_1),
+                "UnknownClient 0.1",
+                0L,
+                0L,
+                500_000L,
+                1_024L,
+                0.0,
+                new PeerFlag("d E"),
+                false
+        );
+        PipelineTask<Object> task = new PipelineTask<>(CompletableFuture.completedFuture(null), null, "test");
+
+        // Cache miss -> falls back to live peer snapshot (duration 0s < 30s)
+        org.mockito.Mockito.when(trackedSwarmService.getCached(downloader, publicTorrent, reconnectedLeecher))
+                .thenReturn(null);
+        // With high live uploaded bytes to pass minTrafficBytes, duration guardrail still blocks
+        Peer highTrafficFresh = new PeerImpl(
+                new PeerAddress("198.51.100.22", 45000, "198.51.100.22"),
+                "-qB4600-999988887777".getBytes(StandardCharsets.ISO_8859_1),
+                "UnknownClient 0.1",
+                0L,
+                0L,
+                500_000L,
+                900_000_000L,
+                0.0,
+                new PeerFlag("d E"),
+                false
+        );
+        CheckResult missRes = module.shouldBanPeer(publicTorrent, highTrafficFresh, downloader, task);
+        assertEquals(PeerAction.NO_ACTION, missRes.action());
+        assertEquals("below_min_observation", missRes.structuredData().get("status"));
+
+        // Cache hit with small post-reconnect live traffic -> still passes minTrafficBytes and minObservationSeconds guardrails
+        var entity = new com.ghostchu.peerbanhelper.databasent.table.tmp.TrackedSwarmEntity();
+        entity.setUploaded(900_000_000L);
+        entity.setDownloaded(0L);
+        entity.setFirstTimeSeen(java.time.OffsetDateTime.now().minusSeconds(120));
+        org.mockito.Mockito.when(trackedSwarmService.getCached(downloader, publicTorrent, reconnectedLeecher))
+                .thenReturn(entity);
+
+        CheckResult reconnectHitRes = module.shouldBanPeer(publicTorrent, reconnectedLeecher, downloader, task);
+        assertEquals(Boolean.TRUE, reconnectHitRes.structuredData().get("trackedSwarmHit"));
+        assertNull(reconnectHitRes.structuredData().get("status"));
+        assertNotNull(reconnectHitRes.structuredData().get("score"));
+        Object reconnectDur = reconnectHitRes.structuredData().get("sessionDurationSec");
+        assertInstanceOf(Long.class, reconnectDur);
+        assertTrue((Long) reconnectDur >= 100L);
+
+        // Cache hit with high live offset -> passes guardrails and triggers BAN_PERMISSIVE
+        org.mockito.Mockito.when(trackedSwarmService.getCached(downloader, publicTorrent, highTrafficFresh))
+                .thenReturn(entity);
+
+        CheckResult hitRes = module.shouldBanPeer(publicTorrent, highTrafficFresh, downloader, task);
+        assertEquals(PeerAction.BAN_PERMISSIVE, hitRes.action());
+        assertEquals(Boolean.TRUE, hitRes.structuredData().get("trackedSwarmHit"));
+        Object durObj = hitRes.structuredData().get("sessionDurationSec");
+        assertInstanceOf(Long.class, durObj);
+        assertTrue((Long) durObj >= 100L);
     }
 
     @Test

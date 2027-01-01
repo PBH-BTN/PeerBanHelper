@@ -14,6 +14,7 @@ import com.ghostchu.peerbanhelper.util.iocache.PBHCache;
 import com.ghostchu.peerbanhelper.util.query.Pageable;
 import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -115,6 +116,17 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
         cachedEntity.setLastTimeSeen(OffsetDateTime.now());
         cachedEntity.setDownloadSpeedMax(Math.max(peer.getDownloadSpeed(), cachedEntity.getDownloadSpeedMax()));
         cachedEntity.setUploadSpeedMax(Math.max(peer.getUploadSpeed(), cachedEntity.getUploadSpeedMax()));
+    }
+
+    @Override
+    public @Nullable TrackedSwarmEntity getCached(@NotNull Downloader downloader, @NotNull Torrent torrent, @NotNull Peer peer) {
+        CacheKey cacheKey = new CacheKey(
+                peer.getPeerAddress().getAddress().toCompressedString(),
+                peer.getPeerAddress().getPort(),
+                torrent.getHash(),
+                downloader.getId()
+        );
+        return cache.getIfPresent(cacheKey);
     }
 
     @Override
