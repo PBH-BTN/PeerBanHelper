@@ -101,8 +101,10 @@ public class SessionAnalyseServiceModule extends AbstractFeatureModule implement
     void flushData() {
         flushProcessLock.lock();
         try {
-            connectionMetricsTrackDao.withFlushLock(connectionMetricsTrackDao::flushAll);
-            flushSessions(FLUSH_BATCH_SIZE);
+            connectionMetricsTrackDao.withFlushLock(() -> {
+                connectionMetricsTrackDao.flushAll();
+                flushSessions(FLUSH_BATCH_SIZE);
+            });
         } finally {
             flushProcessLock.unlock();
         }

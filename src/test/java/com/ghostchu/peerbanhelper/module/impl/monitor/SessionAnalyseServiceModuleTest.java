@@ -60,13 +60,13 @@ class SessionAnalyseServiceModuleTest {
     }
 
     @Test
-    void flushDataHoldsFlushLockOnlyAroundFlushAllAndSkipsEmptyTable() {
+    void flushDataHoldsFlushLockAroundFlushAllAndFlushSessionsAndSkipsEmptyTable() {
         PeerConnectionMetricsTrackService trackService = mock(PeerConnectionMetricsTrackService.class);
         PeerConnectionMetricsService metricsService = mock(PeerConnectionMetricsService.class);
         TransactionTemplate tx = mock(TransactionTemplate.class);
         AtomicBoolean inFlushLock = new AtomicBoolean(false);
         AtomicBoolean flushAllRanInLock = new AtomicBoolean(false);
-        AtomicBoolean getOneRanOutsideLock = new AtomicBoolean(false);
+        AtomicBoolean getOneRanInLock = new AtomicBoolean(false);
 
         doAnswer(inv -> {
             Runnable action = inv.getArgument(0);
@@ -85,7 +85,7 @@ class SessionAnalyseServiceModuleTest {
         }).when(trackService).flushAll();
 
         when(trackService.getOne(any())).thenAnswer(_ -> {
-            getOneRanOutsideLock.set(!inFlushLock.get());
+            getOneRanInLock.set(inFlushLock.get());
             return null;
         });
 
@@ -93,7 +93,7 @@ class SessionAnalyseServiceModuleTest {
         module.flushData();
 
         assertTrue(flushAllRanInLock.get());
-        assertTrue(getOneRanOutsideLock.get());
+        assertTrue(getOneRanInLock.get());
         verify(tx, never()).execute(any());
         verify(trackService, never()).list(any(Wrapper.class));
         verify(trackService, never()).deleteEntries(any());
