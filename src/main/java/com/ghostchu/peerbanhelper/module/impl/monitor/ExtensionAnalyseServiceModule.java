@@ -30,6 +30,7 @@ import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
 @Slf4j
@@ -46,6 +47,7 @@ public class ExtensionAnalyseServiceModule extends AbstractFeatureModule impleme
     private long dataFlushInterval;
     @Autowired
     private BackgroundTaskManager backgroundTaskManager;
+    private ScheduledFuture<?> schedFuture;
 
     @Override
     public boolean isConfigurable() {
@@ -84,7 +86,7 @@ public class ExtensionAnalyseServiceModule extends AbstractFeatureModule impleme
         reloadConfig();
         this.cleanupInterval = getConfig().getLong("cleanup-interval");
         this.dataFlushInterval = getConfig().getLong("data-flush-interval");
-        CommonUtil.getBgCleanupScheduler().scheduleWithFixedDelay(this::cleanup, 0, this.cleanupInterval, TimeUnit.MILLISECONDS);
+        this.schedFuture = CommonUtil.getBgCleanupScheduler().scheduleWithFixedDelay(this::cleanup, 0, this.cleanupInterval, TimeUnit.MILLISECONDS);
         registerScheduledTask(this::flushData, 0, this.dataFlushInterval, TimeUnit.MILLISECONDS);
         Main.getReloadManager().register(this);
     }
@@ -128,6 +130,9 @@ public class ExtensionAnalyseServiceModule extends AbstractFeatureModule impleme
     @Override
     public void onDisable() {
         flushData();
+        if (schedFuture != null) {
+            schedFuture.cancel(false);
+        }
         try {
             connectionExtensionsTrackDao.closeCache();
         } catch (Exception e) {
