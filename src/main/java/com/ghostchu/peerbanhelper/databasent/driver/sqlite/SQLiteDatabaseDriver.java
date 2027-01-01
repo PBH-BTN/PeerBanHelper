@@ -26,10 +26,12 @@ public class SQLiteDatabaseDriver extends AbstractDatabaseDriver {
     private final DataSource dataSource;
 
     public SQLiteDatabaseDriver(@NotNull ConfigurationSection section) throws IOException {
-        this(new File(Main.getDataDirectory(), "persist"), section.getInt("sqlite.read-pool-size", 4));
+        this(new File(Main.getDataDirectory(), "persist"),
+                section.getInt("sqlite.read-pool-size", 4),
+                section.getBoolean("sqlite.fast-mode", false));
     }
 
-    SQLiteDatabaseDriver(File persistDir, int readers) throws IOException {
+    SQLiteDatabaseDriver(File persistDir, int readers, boolean fastMode) throws IOException {
         if (!persistDir.exists()) {
             if (!persistDir.mkdirs()) {
                 throw new IOException("Unable to create persist directory at " + persistDir.getAbsolutePath() + ", permission denied?");
@@ -38,13 +40,13 @@ public class SQLiteDatabaseDriver extends AbstractDatabaseDriver {
         this.dbFile = new File(persistDir, "peerbanhelper-nt.db");
         this.dbPath = dbFile.getAbsolutePath();
 
-        writer = createPool(false, 1);
+        writer = createPool(false, 1, fastMode);
         if (readers <= 0) {
             reader = null;
             dataSource = writer;
             return;
         }
-        reader = createPool(true, readers);
+        reader = createPool(true, readers, fastMode);
         var proxy = new LazyConnectionDataSourceProxy(writer);
         proxy.setReadOnlyDataSource(reader);
         proxy.setDefaultAutoCommit(true);
@@ -52,7 +54,7 @@ public class SQLiteDatabaseDriver extends AbstractDatabaseDriver {
         dataSource = proxy;
     }
 
-    private BeeDataSource createPool(boolean readOnly, int size) {
+    private BeeDataSource createPool(boolean readOnly, int size, boolean fastMode) {
         BeeDataSourceConfig config = new BeeDataSourceConfig();
         config.setJdbcUrl("jdbc:p6spy:sqlite:" + this.dbPath);
         //config.setDriverClassName("org.sqlite.JDBC");
@@ -93,8 +95,8 @@ public class SQLiteDatabaseDriver extends AbstractDatabaseDriver {
                 String.valueOf(6000));
         config.addConnectionFactoryProperty(SQLiteConfig.Pragma.CACHE_SIZE.getPragmaName(),
                 String.valueOf(-16000));
-//        config.addConnectionFactoryProperty(SQLiteConfig.Pragma.TEMP_STORE.getPragmaName(),
-//                SQLiteConfig.TempStore.MEMORY.getValue());
+        config.addConnectionFactoryProperty(SQLiteConfig.Pragma.TEMP_STORE.getPragmaName(),
+                fastMode ? String.valueOf(SQLiteConfig.TempStore.MEMORY.getValue()) : String.valueOf(SQLiteConfig.TempStore.FILE.getValue()));
         config.addConnectionFactoryProperty(SQLiteConfig.Pragma.MMAP_SIZE.getPragmaName(),
                 String.valueOf(134217728));
 

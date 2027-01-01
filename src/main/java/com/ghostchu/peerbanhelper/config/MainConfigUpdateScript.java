@@ -36,7 +36,11 @@ public final class MainConfigUpdateScript {
 //            log.info(tlUI(Lang.TOO_WEAK_TOKEN));
 //        }
     }
-
+    @UpdateScript(version = 50)
+    public void sqliteFastMode(YamlConfiguration bundle) {
+        String key = "database.sqlite.fast-mode";
+        if (!conf.contains(key)) conf.set(key, bundle.get(key));
+    }
     @UpdateScript(version = 49)
     public void sqliteReadPool(YamlConfiguration bundle) {
         String key = "database.sqlite.read-pool-size";

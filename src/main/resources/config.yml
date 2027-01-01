@@ -1,4 +1,4 @@
-config-version: 49
+config-version: 50
 # 设置程序语言
 # Set the program language
 # default 跟随操作系统 (Follow the operating system)
@@ -197,16 +197,26 @@ privacy:
   analytics: true
 
 # 数据库设置
+# Database Settings
 database:
   # 支持：
+  # Supports:
   # sqlite - 嵌入式 SQLite 数据库，适用于大多数用户（默认）
+  # sqlite - Embedded SQLite database, suitable for most users (default)
   # h2 - 嵌入式 H2 数据库
+  # h2 - Embedded H2 database
   # mysql - 远程 MySQL/MariaDB 数据库
+  # mysql - Remote MySQL/MariaDB database
   # postgresql - 远程 PostgreSQL 数据库
+  # postgresql - Remote PostgreSQL database
   type: "sqlite"
   sqlite:
     # SQLite 只读连接数，设为 0 恢复单连接模式
+    # SQLite read-only connection pool size, set to 0 to restore single connection mode
     read-pool-size: 4
+    # 更倾向于将数据缓存在内容中而非磁盘 I/O 数据存储在 RAM 而不是磁盘 I/O
+    # Prefer to cache data in content rather than disk I/O, store data in RAM instead of disk I/O
+    fast-mode: false
   host: "localhost"
   port: 5432
   username: "peerbanhelper"
