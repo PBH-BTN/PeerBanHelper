@@ -6,6 +6,8 @@ import com.ghostchu.peerbanhelper.bittorrent.peer.Peer;
 import com.ghostchu.peerbanhelper.bittorrent.torrent.Torrent;
 import com.ghostchu.peerbanhelper.btn.BtnNetwork;
 import com.ghostchu.peerbanhelper.btn.ability.impl.BtnAbilityPeerScoringModel;
+import com.ghostchu.peerbanhelper.databasent.service.TrackedSwarmService;
+import com.ghostchu.peerbanhelper.databasent.table.tmp.TrackedSwarmEntity;
 import com.ghostchu.peerbanhelper.downloader.Downloader;
 import com.ghostchu.peerbanhelper.event.btn.BtnPeerScoringModelUpdateEvent;
 import com.ghostchu.peerbanhelper.module.AbstractRuleFeatureModule;
@@ -13,6 +15,7 @@ import com.ghostchu.peerbanhelper.module.CheckResult;
 import com.ghostchu.peerbanhelper.module.ModuleStatus;
 import com.ghostchu.peerbanhelper.module.ModuleStatusType;
 import com.ghostchu.peerbanhelper.module.PeerAction;
+import com.ghostchu.peerbanhelper.module.impl.monitor.SwarmTrackingModule;
 import com.ghostchu.peerbanhelper.text.Lang;
 import com.ghostchu.peerbanhelper.text.TranslationComponent;
 import com.ghostchu.peerbanhelper.util.ipdb.IPDBManager;
@@ -22,11 +25,7 @@ import com.ghostchu.peerbanhelper.util.ml.PeerScoringModel;
 import com.ghostchu.peerbanhelper.wrapper.StructuredData;
 import com.ghostchu.simplereloadlib.ReloadResult;
 import com.ghostchu.simplereloadlib.Reloadable;
-import com.google.common.cache.Cache;
-import com.google.common.cache.CacheBuilder;
 import com.google.common.eventbus.Subscribe;
-import inet.ipaddr.IPAddress;
-import inet.ipaddr.IPAddressString;
 import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -36,13 +35,8 @@ import org.springframework.stereotype.Component;
 import java.io.File;
 import java.io.IOException;
 import java.net.InetAddress;
-import java.time.Duration;
-import java.util.Arrays;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 import static com.ghostchu.peerbanhelper.text.TextManager.tlUI;
@@ -63,39 +57,15 @@ public final class PeerScoringML extends AbstractRuleFeatureModule implements Re
     private static final String SOURCE_BTN = "btn";
     private static final String SOURCE_LOCAL = "local";
     private static final String SOURCE_NONE = "none";
-    private static final long STATS_TTL_MS = Duration.ofMinutes(15).toMillis();
-    private static final int MAX_PEERS_PER_TORRENT_STATS = 2_000;
-    private static final int MAX_TORRENTS_PER_IP_STATS = 500;
 
     @Autowired(required = false)
     private IPDBManager ipdbManager;
     @Autowired(required = false)
     private BtnNetwork btnNetwork;
-
-    private final Cache<String, SessionSnapshot> sessionCache = CacheBuilder.newBuilder()
-            .expireAfterAccess(Duration.ofMinutes(30))
-            .maximumSize(50_000)
-            .build();
-
-    private final Cache<String, Set<String>> ipTorrentsCache = CacheBuilder.newBuilder()
-            .expireAfterAccess(Duration.ofMinutes(15))
-            .maximumSize(20_000)
-            .build();
-
-    private final Cache<String, Set<Integer>> ipPortsCache = CacheBuilder.newBuilder()
-            .expireAfterAccess(Duration.ofMinutes(15))
-            .maximumSize(20_000)
-            .build();
-
-    private final Cache<String, ConcurrentHashMap<String, PeerTorrentStats>> torrentPeerStatsCache = CacheBuilder.newBuilder()
-            .expireAfterAccess(Duration.ofMinutes(15))
-            .maximumSize(10_000)
-            .build();
-
-    private final Cache<String, ConcurrentHashMap<String, IpTorrentStats>> ipPeerStatsCache = CacheBuilder.newBuilder()
-            .expireAfterAccess(Duration.ofMinutes(15))
-            .maximumSize(20_000)
-            .build();
+    @Autowired(required = false)
+    private TrackedSwarmService trackedSwarmService;
+    @Autowired(required = false)
+    private SwarmTrackingModule swarmTrackingModule;
 
     private volatile @Nullable PeerScoringModel activeModel;
     private volatile String activeModelSource = SOURCE_NONE;
@@ -174,11 +144,6 @@ public final class PeerScoringML extends AbstractRuleFeatureModule implements Re
     public void onDisable() {
         Main.getReloadManager().unregister(this);
         Main.getEventBus().unregister(this);
-        sessionCache.invalidateAll();
-        ipTorrentsCache.invalidateAll();
-        ipPortsCache.invalidateAll();
-        torrentPeerStatsCache.invalidateAll();
-        ipPeerStatsCache.invalidateAll();
     }
 
     @Subscribe
@@ -219,6 +184,9 @@ public final class PeerScoringML extends AbstractRuleFeatureModule implements Re
         this.overrideEnforceThreshold = getConfig().getDouble("enforce-threshold", -1.0);
         this.seedingProgressThreshold = getConfig().getDouble("seeding-progress-threshold", 0.999);
         this.missingModelWarned = false;
+        if (swarmTrackingModule != null && !swarmTrackingModule.isRegister()) {
+            log.warn("[PeerScoringML] SwarmTrackingModule is disabled; cannot reuse tracked session duration or cumulative traffic.");
+        }
         reloadModelIfNeeded(true);
     }
 
@@ -228,6 +196,10 @@ public final class PeerScoringML extends AbstractRuleFeatureModule implements Re
     public void setActiveModelForTesting(@Nullable PeerScoringModel model) {
         this.activeModel = model;
         this.activeModelSource = model == null ? SOURCE_NONE : SOURCE_LOCAL;
+    }
+
+    public void setTrackedSwarmServiceForTesting(@Nullable TrackedSwarmService trackedSwarmService) {
+        this.trackedSwarmService = trackedSwarmService;
     }
 
     public void configureModelSourceForTesting(@NotNull String source, @NotNull String modelPath, @NotNull String expectedSha256, @Nullable BtnNetwork btnNetwork) {
@@ -424,57 +396,28 @@ public final class PeerScoringML extends AbstractRuleFeatureModule implements Re
         long nowMs = System.currentTimeMillis();
         String ip = peer.getPeerAddress().getIp();
         int port = peer.getPeerAddress().getPort();
-        String downloaderId = downloader.getId();
-        String torrentHash = torrent.getHash();
 
-        // Update lightweight session tracker matching TrackedSwarmServiceImpl cumulative + offset semantics
-        String sessionKey = downloaderId + "|" + torrentHash + "|" + ip + ":" + port;
-        SessionSnapshot snapshot = updateSession(sessionKey, peer, nowMs);
-
-        // Update local concurrent torrents count per IP within this downloader
-        String ipKey = downloaderId + "|" + ip;
-        Set<String> activeTorrents = ipTorrentsCache.getIfPresent(ipKey);
-        if (activeTorrents == null) {
-            activeTorrents = ConcurrentHashMap.newKeySet();
-            ipTorrentsCache.put(ipKey, activeTorrents);
+        // Reuse TrackedSwarmService's in-memory PBHCache for session duration and cumulative traffic (Option A)
+        TrackedSwarmEntity tracked = trackedSwarmService != null
+                ? trackedSwarmService.getCached(downloader, torrent, peer)
+                : null;
+        long totalUploaded;
+        long totalDownloaded;
+        long durationSec;
+        if (tracked != null) {
+            totalUploaded = Math.max(0L, tracked.getUploaded());
+            totalDownloaded = Math.max(0L, tracked.getDownloaded());
+            durationSec = tracked.getFirstTimeSeen() != null
+                    ? Math.max(0L, (nowMs - tracked.getFirstTimeSeen().toInstant().toEpochMilli()) / 1000L)
+                    : 0L;
+        } else {
+            totalUploaded = Math.max(0L, peer.getUploaded());
+            totalDownloaded = Math.max(0L, peer.getDownloaded());
+            durationSec = 0L;
         }
-        activeTorrents.add(torrentHash);
-        int localTorrentsPerIp = activeTorrents.size();
-
-        Set<Integer> activePorts = ipPortsCache.getIfPresent(ipKey);
-        if (activePorts == null) {
-            activePorts = ConcurrentHashMap.newKeySet();
-            ipPortsCache.put(ipKey, activePorts);
-        }
-        activePorts.add(port);
-        int localPortsPerIp = activePorts.size();
-
-        long durationSec = Math.max(0L, (nowMs - snapshot.firstSeenMs) / 1000L);
         long safeDurationSec = Math.max(1L, durationSec);
-        double uploadRateKbps = (snapshot.totalUploaded / 1024.0) / safeDurationSec;
-        double peerProgress = clamp(peer.getProgress(), 0.0, 1.0);
-        String subnetKey = computeSubnetKey(peer);
-        String peerIdNorm = PeerFeatureExtractor.normalizeIdentity(safePeerId(peer));
-        String clientNameNorm = PeerFeatureExtractor.normalizeIdentity(peer.getClientName());
-        String identityKey = peerIdNorm + "|" + clientNameNorm;
-        boolean zeroProgHighTraffic = peerProgress <= 0.001 && snapshot.totalUploaded >= zeroProgressGraceBytes;
 
-        PeerFeatureExtractor.LocalContext localContext = updateAndBuildLocalContext(
-                downloaderId + "|" + torrentHash,
-                ipKey,
-                ip + ":" + port,
-                torrentHash,
-                subnetKey,
-                snapshot.totalUploaded,
-                snapshot.totalDownloaded,
-                uploadRateKbps,
-                peerProgress,
-                identityKey,
-                zeroProgHighTraffic,
-                nowMs
-        );
-
-        if (snapshot.totalUploaded < minTrafficBytes && snapshot.totalDownloaded < minTrafficBytes) {
+        if (totalUploaded < minTrafficBytes && totalDownloaded < minTrafficBytes) {
             structuredData.add("status", "below_min_traffic");
             return pass(structuredData);
         }
@@ -484,9 +427,9 @@ public final class PeerScoringML extends AbstractRuleFeatureModule implements Re
         }
         // Protect legitimate newly-joined peers downloading their first piece (0% reported progress)
         if (peer.getProgress() <= 0.001) {
-            boolean metBytes = snapshot.totalUploaded >= zeroProgressGraceBytes;
+            boolean metBytes = totalUploaded >= zeroProgressGraceBytes;
             boolean metRatio = torrent.getSize() > 0
-                    && ((double) snapshot.totalUploaded / torrent.getSize()) >= zeroProgressGraceRatio;
+                    && ((double) totalUploaded / torrent.getSize()) >= zeroProgressGraceRatio;
             if (!metBytes && !metRatio) {
                 structuredData.add("status", "zero_progress_grace");
                 return pass(structuredData);
@@ -497,16 +440,16 @@ public final class PeerScoringML extends AbstractRuleFeatureModule implements Re
         float[] rawFeatures = PeerFeatureExtractor.extract(
                 torrent,
                 peer,
-                snapshot.totalUploaded,
-                snapshot.totalDownloaded,
+                totalUploaded,
+                totalDownloaded,
                 safeDurationSec,
-                localTorrentsPerIp,
-                localPortsPerIp,
+                1,
+                1,
                 downloader.getType(),
                 geoData,
                 seedingProgressThreshold,
                 model.getGeoRiskTables(),
-                localContext
+                null
         );
         float[] features = model.alignFromExtractor(rawFeatures);
 
@@ -523,8 +466,7 @@ public final class PeerScoringML extends AbstractRuleFeatureModule implements Re
                 .add("enforceThreshold", enforceThr)
                 .add("shadowThreshold", shadowThr)
                 .add("sessionDurationSec", durationSec)
-                .add("localTorrentsPerIp", localTorrentsPerIp)
-                .add("localSubnetPeersPerTorrent", localContext.localSubnetPeersPerTorrent());
+                .add("trackedSwarmHit", tracked != null);
 
         if (score >= enforceThr) {
             List<PeerScoringModel.FeatureContribution> topReasons = model.explainTopFeatures(features, 3);
@@ -566,26 +508,6 @@ public final class PeerScoringML extends AbstractRuleFeatureModule implements Re
         return pass(structuredData);
     }
 
-    private SessionSnapshot updateSession(String key, Peer peer, long nowMs) {
-        long curUp = Math.max(0L, peer.getUploaded());
-        long curDown = Math.max(0L, peer.getDownloaded());
-        SessionSnapshot existing = sessionCache.getIfPresent(key);
-        if (existing == null) {
-            SessionSnapshot created = new SessionSnapshot(nowMs, curUp, curDown, curUp, curDown);
-            sessionCache.put(key, created);
-            return created;
-        }
-        synchronized (existing) {
-            long deltaUp = curUp >= existing.lastUpOffset ? (curUp - existing.lastUpOffset) : curUp;
-            long deltaDown = curDown >= existing.lastDownOffset ? (curDown - existing.lastDownOffset) : curDown;
-            existing.totalUploaded += deltaUp;
-            existing.totalDownloaded += deltaDown;
-            existing.lastUpOffset = curUp;
-            existing.lastDownOffset = curDown;
-            return existing;
-        }
-    }
-
     private @Nullable IPGeoData lookupGeoIp(@NotNull Peer peer) {
         if (ipdbManager == null) {
             return null;
@@ -607,179 +529,5 @@ public final class PeerScoringML extends AbstractRuleFeatureModule implements Re
         } catch (Throwable ignored) {
             return key.name() + " " + java.util.Arrays.toString(args);
         }
-    }
-
-    private PeerFeatureExtractor.LocalContext updateAndBuildLocalContext(
-            String torrentKey,
-            String ipKey,
-            String peerEndpointKey,
-            String torrentHash,
-            String subnetKey,
-            long toPeerBytes,
-            long fromPeerBytes,
-            double uploadRateKbps,
-            double peerProgress,
-            String identityKey,
-            boolean zeroProgHighTraffic,
-            long nowMs
-    ) {
-        long expireBefore = nowMs - STATS_TTL_MS;
-
-        ConcurrentHashMap<String, PeerTorrentStats> torrentMap = torrentPeerStatsCache.getIfPresent(torrentKey);
-        if (torrentMap == null) {
-            torrentMap = new ConcurrentHashMap<>();
-            torrentPeerStatsCache.put(torrentKey, torrentMap);
-        }
-        torrentMap.put(peerEndpointKey, new PeerTorrentStats(subnetKey, toPeerBytes, uploadRateKbps, peerProgress, nowMs));
-        if (torrentMap.size() > MAX_PEERS_PER_TORRENT_STATS) {
-            torrentMap.entrySet().removeIf(e -> e.getValue().lastUpdatedMs < expireBefore);
-        }
-
-        int size = torrentMap.size();
-        double[] toVals = new double[size];
-        double[] rateVals = new double[size];
-        double[] progVals = new double[size];
-        int count = 0;
-        int subnetPeers = 0;
-        for (PeerTorrentStats st : torrentMap.values()) {
-            if (st.lastUpdatedMs < expireBefore) {
-                continue;
-            }
-            if (count < size) {
-                toVals[count] = st.toPeerBytes;
-                rateVals[count] = st.uploadRateKbps;
-                progVals[count] = st.progress;
-                count++;
-            }
-            if (subnetKey.equals(st.subnetKey)) {
-                subnetPeers++;
-            }
-        }
-        double medianTo = median(toVals, count, Math.max(1_048_576.0, (double) toPeerBytes));
-        double medianRate = median(rateVals, count, Math.max(1.0, uploadRateKbps));
-        double medianProg = median(progVals, count, peerProgress);
-
-        ConcurrentHashMap<String, IpTorrentStats> ipMap = ipPeerStatsCache.getIfPresent(ipKey);
-        if (ipMap == null) {
-            ipMap = new ConcurrentHashMap<>();
-            ipPeerStatsCache.put(ipKey, ipMap);
-        }
-        ipMap.put(torrentHash, new IpTorrentStats(toPeerBytes, fromPeerBytes, identityKey, zeroProgHighTraffic, nowMs));
-        if (ipMap.size() > MAX_TORRENTS_PER_IP_STATS) {
-            ipMap.entrySet().removeIf(e -> e.getValue().lastUpdatedMs < expireBefore);
-        }
-
-        double totalTo = 0.0;
-        double totalFrom = 0.0;
-        Set<String> distinctIdentities = new HashSet<>();
-        int zeroProgTorrents = 0;
-        for (IpTorrentStats st : ipMap.values()) {
-            if (st.lastUpdatedMs < expireBefore) {
-                continue;
-            }
-            totalTo += Math.max(0.0, (double) st.toPeerBytes);
-            totalFrom += Math.max(0.0, (double) st.fromPeerBytes);
-            distinctIdentities.add(st.identityKey);
-            if (st.zeroProgressHighTraffic) {
-                zeroProgTorrents++;
-            }
-        }
-        double totalShareRatio = totalFrom / (totalTo + 1024.0);
-
-        return new PeerFeatureExtractor.LocalContext(
-                Math.max(1, subnetPeers),
-                medianTo,
-                medianRate,
-                medianProg,
-                totalShareRatio,
-                Math.max(1, distinctIdentities.size()),
-                zeroProgTorrents
-        );
-    }
-
-    private static double median(double[] values, int count, double fallback) {
-        if (count <= 0) {
-            return fallback;
-        }
-        if (count == 1) {
-            return values[0];
-        }
-        double[] copy = Arrays.copyOf(values, count);
-        Arrays.sort(copy);
-        int mid = count / 2;
-        if ((count & 1) == 1) {
-            return copy[mid];
-        }
-        return (copy[mid - 1] + copy[mid]) / 2.0;
-    }
-
-    private static String computeSubnetKey(Peer peer) {
-        String ip = peer.getPeerAddress().getIp();
-        if (ip == null || ip.isBlank()) {
-            return "";
-        }
-        try {
-            IPAddress addr = new IPAddressString(ip).getAddress();
-            if (addr == null) {
-                return ip;
-            }
-            if (addr.isIPv4Convertible()) {
-                addr = addr.toIPv4();
-            }
-            int prefix = addr.isIPv6() ? 56 : 24;
-            return addr.toPrefixBlock(prefix).toCanonicalString();
-        } catch (Throwable ignored) {
-            return ip;
-        }
-    }
-
-    private static String safePeerId(Peer peer) {
-        try {
-            String pid = peer.getPeerId();
-            return pid == null ? "" : pid;
-        } catch (Throwable ignored) {
-            return "";
-        }
-    }
-
-    private static double clamp(double v, double min, double max) {
-        if (Double.isNaN(v)) {
-            return min;
-        }
-        return Math.max(min, Math.min(max, v));
-    }
-
-    private static final class SessionSnapshot {
-        final long firstSeenMs;
-        long totalUploaded;
-        long totalDownloaded;
-        long lastUpOffset;
-        long lastDownOffset;
-
-        SessionSnapshot(long firstSeenMs, long totalUploaded, long totalDownloaded, long lastUpOffset, long lastDownOffset) {
-            this.firstSeenMs = firstSeenMs;
-            this.totalUploaded = totalUploaded;
-            this.totalDownloaded = totalDownloaded;
-            this.lastUpOffset = lastUpOffset;
-            this.lastDownOffset = lastDownOffset;
-        }
-    }
-
-    private record PeerTorrentStats(
-            String subnetKey,
-            long toPeerBytes,
-            double uploadRateKbps,
-            double progress,
-            long lastUpdatedMs
-    ) {
-    }
-
-    private record IpTorrentStats(
-            long toPeerBytes,
-            long fromPeerBytes,
-            String identityKey,
-            boolean zeroProgressHighTraffic,
-            long lastUpdatedMs
-    ) {
     }
 }
