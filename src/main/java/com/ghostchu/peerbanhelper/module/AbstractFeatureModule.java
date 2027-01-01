@@ -139,6 +139,12 @@ public abstract class AbstractFeatureModule implements FeatureModule {
         }
     }
 
+    protected void registerCleanupTask(Runnable task, long period, TimeUnit unit) {
+        synchronized (scheduledTasks) {
+            scheduledTasks.add(CommonUtil.getBgCleanupScheduler().scheduleWithFixedDelay(task, 0, period, unit));
+        }
+    }
+
     /**
      * 手动取消一个已注册的定时任务
      *

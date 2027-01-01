@@ -1,194 +1,250 @@
 package com.ghostchu.peerbanhelper.util.iocache;
 
 import com.ghostchu.peerbanhelper.util.CommonUtil;
-import com.ghostchu.peerbanhelper.util.Pair;
-import com.google.common.cache.*;
-import com.google.common.collect.ImmutableMap;
+import com.ghostchu.peerbanhelper.util.helpstatus.CanDirty;
 import lombok.extern.slf4j.Slf4j;
-import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Map;
-import java.util.Queue;
-import java.util.concurrent.*;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Consumer;
-import java.util.stream.Stream;
+import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 
+/**
+ * One live value per key. Updates hold only that entry's monitor. Writers serialize
+ * on this cache, taking the entry monitor only to snapshot and acknowledge a version.
+ */
 @Slf4j
-public class PBHCache<K, V> implements RemovalListener<K, V>, AutoCloseable, Cache<K, V> {
-    private final Cache<@NotNull K, @NotNull V> delegate;
-    private final @Nullable Consumer<Stream<Pair<@NotNull K, @NotNull V>>> removeCallback;
-    private final AtomicBoolean receiveNotification = new AtomicBoolean(true);
-    private final Object flushLock = new Object();
-    private final Queue<Pair<@NotNull K, @NotNull V>> pendingRemovals = new ConcurrentLinkedQueue<>();
-    private final ScheduledFuture<?> cleanupTask;
-    private final ScheduledFuture<?> callbackTask;
+public final class PBHCache<K, V> implements AutoCloseable {
+    private static final int BATCH_SIZE = 256;
+    private static final double RECLAIM_HEAP = 0.80;
+    private static final double STOP_ADMISSION_HEAP = 0.95;
 
-    public PBHCache(@Nullable Integer maxCapacity, @Nullable Long expireWriteMillis, @Nullable Long expireAccessMillis,
-                    boolean weakKey, boolean weakValue, boolean softValue,
-                    @Nullable Consumer<Stream<Pair<@NotNull K, @NotNull V>>> onRemove) {
-        this.removeCallback = onRemove;
-        var builder = CacheBuilder.newBuilder();
-        if (maxCapacity != null) {
-            builder.maximumSize(maxCapacity);
-        }
-        if (expireWriteMillis != null) {
-            builder.expireAfterWrite(Duration.ofMillis(expireWriteMillis));
-        }
-        if (expireAccessMillis != null) {
-            builder.expireAfterAccess(Duration.ofMillis(expireAccessMillis));
-        }
-        if (weakKey) {
-            builder.weakKeys();
-        }
-        if (weakValue) {
-            builder.weakValues();
-        }
-        if (softValue) {
-            builder.softValues();
-        }
-        builder.removalListener(this);
-        this.delegate = builder.build();
-        this.cleanupTask = CommonUtil.getScheduler().scheduleAtFixedRate(delegate::cleanUp, 5, 5, TimeUnit.MINUTES);
-        this.callbackTask = CommonUtil.getScheduler().scheduleAtFixedRate(this::flushPendingRemovals, 15, 15, TimeUnit.SECONDS);
+    private static final class Entry<V> {
+        V value;
+        long lastAccess;
+        long version;
+        boolean dirty;
     }
 
-    @Override
-    public void onRemoval(@SuppressWarnings("NullableProblems") @NotNull RemovalNotification<K, V> notification) {
-        if (!receiveNotification.get()) return;
-        if (notification.getCause() == RemovalCause.REPLACED) return;
-        var key = notification.getKey();
-        var value = notification.getValue();
-        if (key == null) return;
-        if (value == null) return;
-        if (removeCallback == null) return;
-        pendingRemovals.add(Pair.of(key, value));
+    private record Write<K, V>(K key, Entry<V> entry, long version, V value) {}
+
+    private final ConcurrentHashMap<K, Entry<V>> entries = new ConcurrentHashMap<>();
+    private final ReentrantReadWriteLock lifecycle = new ReentrantReadWriteLock();
+    private final long idleNanos;
+    private final UnaryOperator<V> snapshot;
+    private final Consumer<List<V>> writer;
+    private ScheduledFuture<?> maintenance;
+    private volatile boolean closed;
+    private long nextSweep;
+    private boolean retry;
+
+    public PBHCache(UnaryOperator<V> snapshot, Consumer<List<V>> writer) {
+        this(Duration.ofMinutes(3), snapshot, writer);
     }
 
-    private void flushPendingRemovals() {
-        if (removeCallback == null) return;
-        synchronized (flushLock) {
-            flushPendingRemovalsLocked();
-        }
+    PBHCache(Duration idle, UnaryOperator<V> snapshot, Consumer<List<V>> writer) {
+        this.idleNanos = idle.toNanos();
+        this.snapshot = snapshot;
+        this.writer = writer;
     }
 
-    private void flushPendingRemovalsLocked() {
-        var batched = new ArrayList<Pair<@NotNull K, @NotNull V>>();
-        Pair<@NotNull K, @NotNull V> pair;
-        while ((pair = pendingRemovals.poll()) != null) {
-            batched.add(pair);
-        }
-        if (batched.isEmpty()) return;
-        try {
-            removeCallback.accept(batched.stream());
-        } catch (Exception e) {
-            log.error("Failed to process batched cache removal callback", e);
-        }
-    }
-
-    public void flushAll() {
-        if (removeCallback == null) return;
-        synchronized (flushLock) {
-            flushPendingRemovalsLocked();
-            //noinspection ConstantValue
-            removeCallback.accept(delegate.asMap().entrySet().stream()
-                    .filter(entry -> entry.getKey() != null && entry.getValue() != null)
-                    .map(entry -> Pair.of(entry.getKey(), entry.getValue())));
-        }
-    }
-
-    public void withFlushLock(@NotNull Runnable action) {
-        synchronized (flushLock) {
-            action.run();
-        }
-    }
-
-    @Override
-    public void close() throws Exception {
-        receiveNotification.set(false);
-        if (cleanupTask != null) {
-            if (!cleanupTask.isCancelled()) {
-                cleanupTask.cancel(false);
+    /** ScheduledExecutorService cancels recurring tasks if an exception escapes. */
+    public static Runnable periodic(Runnable action) {
+        return () -> {
+            try {
+                action.run();
+            } catch (RuntimeException e) {
+                log.error("Cache write failed, retaining pending writes", e);
             }
-        }
-        if (callbackTask != null) {
-            if (!callbackTask.isCancelled()) {
-                callbackTask.cancel(false);
+        };
+    }
+
+    /** Called on module enable, including re-enable after close. */
+    public synchronized void start() {
+        if (maintenance != null) return;
+        nextSweep = System.nanoTime();
+        closed = false;
+        maintenance = CommonUtil.getScheduler().scheduleWithFixedDelay(
+                periodic(this::tick), 100, 100, TimeUnit.MILLISECONDS);
+    }
+
+    private synchronized void tick() {
+        if (closed) return;
+        boolean pressure = heapUsage() >= RECLAIM_HEAP;
+        // Check heap frequently, but limit full scans and failed-write retries to every 15s normally.
+        if ((!pressure || retry) && System.nanoTime() - nextSweep < 0) return;
+        nextSweep = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+        if (retry && !pressure) flushAll();
+        maintain(pressure);
+    }
+
+    private static double heapUsage() {
+        var runtime = Runtime.getRuntime();
+        return (double) (runtime.totalMemory() - runtime.freeMemory()) / runtime.maxMemory();
+    }
+
+    /** Do not retain the mutable value or invoke flush/reset from inside the callback. */
+    public <R> R compute(K key, Supplier<V> loader, Function<V, R> update) {
+        return access(key, entry -> {
+            if (entry.value == null) entry.value = Objects.requireNonNull(loader.get());
+            try {
+                return update.apply(entry.value);
+            } finally {
+                if (!(entry.value instanceof CanDirty tracked) || tracked.isDirty()) {
+                    entry.dirty = true;
+                    entry.version++;
+                }
             }
-        }
-        if (removeCallback == null) return;
-        synchronized (flushLock) {
-            flushPendingRemovalsLocked();
-            //noinspection ConstantValue
-            removeCallback.accept(delegate.asMap().entrySet().stream()
-                    .filter(entry -> entry.getKey() != null && entry.getValue() != null)
-                    .map(entry -> Pair.of(entry.getKey(), entry.getValue())));
-        }
+        });
     }
 
-    @Override
-    public @Nullable V getIfPresent(Object key) {
-        return delegate.getIfPresent(key);
-    }
-
-    @Override
-    public V get(K key, Callable<? extends V> loader) throws ExecutionException {
-        if (removeCallback != null && !pendingRemovals.isEmpty() && delegate.getIfPresent(key) == null) {
-            flushPendingRemovals();
-        }
-        return delegate.get(key, loader);
-    }
-
-    @Override
-    public ImmutableMap<K, V> getAllPresent(Iterable<?> keys) {
-        return delegate.getAllPresent(keys);
-    }
-
-    @Override
+    /** Transfers ownership of an observation. A new observation counts even if its fields match. */
     public void put(K key, V value) {
-        delegate.put(key, value);
+        access(key, entry -> {
+            entry.value = Objects.requireNonNull(value);
+            entry.dirty = true;
+            entry.version++;
+            return null;
+        });
+    }
+
+    private <R> R access(K key, Function<Entry<V>, R> action) {
+        var lock = lifecycle.readLock();
+        lock.lock();
+        try {
+            if (closed) throw new IllegalStateException("Cache closed");
+            while (true) {
+                var entry = entries.computeIfAbsent(key, _ -> {
+                    if (heapUsage() >= STOP_ADMISSION_HEAP) {
+                        throw new IllegalStateException("Insufficient heap for a new cache entry");
+                    }
+                    return new Entry<>();
+                });
+                synchronized (entry) {
+                    if (entries.get(key) != entry) continue; // Reclaimed while waiting.
+                    try {
+                        return action.apply(entry);
+                    } finally {
+                        entry.lastAccess = System.nanoTime();
+                        if (entry.value == null) entries.remove(key, entry);
+                    }
+                }
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public synchronized void flushAll() {
+        drain(Mode.FLUSH);
+        retry = false;
+    }
+
+    public synchronized void flush(K key) {
+        var entry = entries.get(key);
+        if (entry == null) return;
+        var batch = new ArrayList<Write<K, V>>(1);
+        collect(key, entry, batch, Mode.FLUSH);
+        write(batch, Mode.FLUSH);
+    }
+
+    synchronized void maintain(boolean pressure) {
+        if (closed) return;
+        if (pressure) {
+            // Release clean entries even when the first database write fails.
+            entries.forEach((key, entry) -> {
+                synchronized (entry) {
+                    if (!entry.dirty) entries.remove(key, entry);
+                }
+            });
+        }
+        drain(pressure ? Mode.PRESSURE : Mode.IDLE);
+        if (pressure) retry = false;
+    }
+
+    private enum Mode { FLUSH, IDLE, PRESSURE }
+
+    private void drain(Mode mode) {
+        var batch = new ArrayList<Write<K, V>>();
+        entries.forEach((key, entry) -> {
+            collect(key, entry, batch, mode);
+            if (batch.size() == BATCH_SIZE) {
+                write(batch, mode);
+                batch.clear();
+            }
+        });
+        write(batch, mode);
+    }
+
+    private void collect(K key, Entry<V> entry, List<Write<K, V>> batch, Mode mode) {
+        synchronized (entry) {
+            if (mode == Mode.IDLE && System.nanoTime() - entry.lastAccess < idleNanos) return;
+            if (entry.dirty) {
+                batch.add(new Write<>(key, entry, entry.version, snapshot.apply(entry.value)));
+            } else if (mode != Mode.FLUSH) {
+                entries.remove(key, entry);
+            }
+        }
+    }
+
+    private void write(List<Write<K, V>> batch, Mode mode) {
+        if (batch.isEmpty()) return;
+        try {
+            writer.accept(batch.stream().map(Write::value).toList());
+        } catch (RuntimeException e) {
+            retry = true;
+            throw e;
+        }
+        for (var item : batch) {
+            var entry = item.entry();
+            synchronized (entry) {
+                if (entry.version != item.version()) continue;
+                entry.dirty = false;
+                if (entry.value instanceof CanDirty tracked) tracked.setDirty(false);
+                if (mode == Mode.PRESSURE || (mode == Mode.IDLE && System.nanoTime() - entry.lastAccess >= idleNanos)) {
+                    entries.remove(item.key(), entry);
+                }
+            }
+        }
+    }
+
+    public synchronized void withFlushLock(Runnable action) {
+        action.run();
+    }
+
+    /** Delete from storage and discard matching old state without racing loads or writes. */
+    public synchronized void discard(Predicate<K> matches, Runnable delete) {
+        var lock = lifecycle.writeLock();
+        lock.lock();
+        try {
+            delete.run();
+            entries.keySet().removeIf(matches);
+        } finally {
+            lock.unlock();
+        }
     }
 
     @Override
-    public void putAll(Map<? extends K, ? extends V> m) {
-        delegate.putAll(m);
-    }
-
-    @Override
-    public void invalidate(Object key) {
-        delegate.invalidate(key);
-    }
-
-    @Override
-    public void invalidateAll(Iterable<?> keys) {
-        delegate.invalidateAll(keys);
-    }
-
-    @Override
-    public void invalidateAll() {
-        delegate.invalidateAll();
-    }
-
-    @Override
-    public long size() {
-        return delegate.size();
-    }
-
-    @Override
-    public CacheStats stats() {
-        return delegate.stats();
-    }
-
-    @Override
-    public ConcurrentMap<K, V> asMap() {
-        return delegate.asMap();
-    }
-
-    @Override
-    public void cleanUp() {
-        delegate.cleanUp();
+    public synchronized void close() {
+        var lock = lifecycle.writeLock();
+        lock.lock();
+        try {
+            closed = true;
+            if (maintenance != null) maintenance.cancel(false);
+            maintenance = null;
+            flushAll();
+            entries.clear();
+        } finally {
+            lock.unlock();
+        }
     }
 }

@@ -63,6 +63,11 @@ public final class PeerAddress implements Comparable<PeerAddress>, Serializable 
         return address;
     }
 
+    public PeerAddress snapshot() {
+        return new PeerAddress(downloaderRawIp, downloaderRawPort, teredoClientIp, teredoClientUdpPort,
+                nattedClientIp, nattedClientPort, ip, getAddress(), port, natTranslated, teredoTranslated);
+    }
+
     public PeerAddress applyNat(String nattedIp, int nattedPort) {
         this.ip = nattedIp;
         this.port = nattedPort;

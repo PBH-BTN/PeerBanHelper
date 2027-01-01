@@ -73,6 +73,13 @@ public final class TrackedSwarmEntity extends AbstractCanDirtyEntity implements 
     private List<String> extensions;
 
 
+    public TrackedSwarmEntity snapshot() {
+        return new TrackedSwarmEntity(id, ip, port, infoHash, torrentIsPrivate, torrentSize, downloader,
+                downloaderProgress, peerId, clientName, peerProgress, uploaded, uploadedOffset, uploadSpeed,
+                downloaded, downloadedOffset, downloadSpeed, lastFlags, firstTimeSeen, lastTimeSeen,
+                downloadSpeedMax, uploadSpeedMax, extensions);
+    }
+
     public void setId(Long id) {
         if (Objects.equals(this.id, id)) return;
         this.id = id;
