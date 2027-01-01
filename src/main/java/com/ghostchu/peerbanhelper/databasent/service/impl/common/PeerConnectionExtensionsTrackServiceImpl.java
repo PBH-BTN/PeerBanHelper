@@ -54,10 +54,6 @@ public class PeerConnectionExtensionsTrackServiceImpl extends AbstractCommonServ
         cache.withFlushLock(action);
     }
 
-    @Override
-    public void closeCache() throws Exception {
-        cache.close();
-    }
 
     private void batchFlushDatabase(Stream<Pair<CacheKey, PeerConnectionExtensionsTrackEntity>> stream) {
         var list = stream.map(Pair::getRight).toList();

@@ -15,8 +15,6 @@ public interface PeerConnectionExtensionsTrackService extends IService<PeerConne
 
     void withFlushLock(@NotNull Runnable action);
 
-    void closeCache() throws Exception;
-
     int deleteEntries(@NotNull List<PeerConnectionExtensionsTrackEntity> entities);
 
     void syncPeers(@NotNull Downloader downloader, @NotNull Torrent torrent, @NotNull List<? extends Peer> peers) throws ExecutionException;

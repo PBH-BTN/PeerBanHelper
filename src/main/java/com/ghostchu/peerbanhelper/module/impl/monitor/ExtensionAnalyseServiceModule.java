@@ -133,10 +133,5 @@ public class ExtensionAnalyseServiceModule extends AbstractFeatureModule impleme
         if (schedFuture != null) {
             schedFuture.cancel(false);
         }
-        try {
-            connectionExtensionsTrackDao.closeCache();
-        } catch (Exception e) {
-            log.warn("Unable to close extension analyse cache instance", e);
-        }
     }
 }
