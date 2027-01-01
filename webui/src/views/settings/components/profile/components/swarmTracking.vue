@@ -37,7 +37,13 @@
       <a-input-number v-model="model.data_retention_time" style="width: 200px">
         <template #suffix> {{ t('page.settings.tab.profile.unit.ms') }}</template>
       </a-input-number>
-      <template #extra> ={{ formatMilliseconds(model.data_retention_time) }}</template>
+      <template #extra>
+        {{
+          (model.data_retention_time ?? 0) <= 0
+            ? t('page.settings.tab.profile.module.peerAnalyseService.swarmTracking.disabled')
+            : '=' + formatMilliseconds(model.data_retention_time)
+        }}
+      </template>
     </a-form-item>
     <a-form-item
       v-if="model.enabled"
@@ -54,7 +60,13 @@
       <a-input-number v-model="model.data_cleanup_interval" style="width: 200px">
         <template #suffix> {{ t('page.settings.tab.profile.unit.ms') }}</template>
       </a-input-number>
-      <template #extra> ={{ formatMilliseconds(model.data_cleanup_interval) }}</template>
+      <template #extra>
+        {{
+          (model.data_cleanup_interval ?? 0) <= 0
+            ? t('page.settings.tab.profile.module.peerAnalyseService.swarmTracking.disabled')
+            : '=' + formatMilliseconds(model.data_cleanup_interval)
+        }}
+      </template>
     </a-form-item>
   </a-space>
 </template>

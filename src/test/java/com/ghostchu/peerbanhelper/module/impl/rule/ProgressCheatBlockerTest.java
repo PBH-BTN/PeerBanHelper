@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -179,5 +180,51 @@ class ProgressCheatBlockerTest {
         assertEquals(0, prefixCache.size());
         verify(pcbAddressDao, never()).upsert(any());
         verify(pcbRangeDao, never()).upsert(any());
+    }
+
+    @Test
+    void nonUploadingReconnectUpdatesProgressForTrackedPeerAndDetectsRewind() throws Exception {
+        setField(pcb, "maximumDifference", 0.1);
+        setField(pcb, "rewindMaximumDifference", 0.07);
+        setField(pcb, "fastPcbTestPercentage", 0.0);
+        setField(pcb, "blockAbnormalColdStart", false);
+
+        Downloader downloader = mockDownloader();
+        Torrent torrent = mock(Torrent.class);
+        long size = 100L * 1024 * 1024;
+        when(torrent.getId()).thenReturn("torrent-rewind");
+        when(torrent.getSize()).thenReturn(size);
+        when(torrent.getCompletedSize()).thenReturn(size);
+        PipelineTask<?> task = mock(PipelineTask.class);
+
+        Peer firstSession = mockPeer("192.0.2.40", 6881, 80L * 1024 * 1024, 100L, 0.9);
+        assertEquals(PeerAction.NO_ACTION, pcb.shouldBanPeer(torrent, firstSession, downloader, task).action());
+
+        Peer reconnectedIdle = mockPeer("192.0.2.40", 6881, 0L, 0L, 1.0);
+        assertEquals(PeerAction.NO_ACTION, pcb.shouldBanPeer(torrent, reconnectedIdle, downloader, task).action());
+
+        Peer secondSession = mockPeer("192.0.2.40", 6881, 10L * 1024 * 1024, 100L, 0.85);
+        assertEquals(PeerAction.BAN, pcb.shouldBanPeer(torrent, secondSession, downloader, task).action());
+    }
+
+    @Test
+    void nonUploadingUntrackedPeerUsesNegativeCacheAndInvalidatesOnUpload() throws Exception {
+        Downloader downloader = mockDownloader();
+        Torrent torrent = mockTorrent();
+        PipelineTask<?> task = mock(PipelineTask.class);
+        InetAddress ip = InetAddress.getByName("192.0.2.50");
+
+        Peer untrackedIdle = mockPeer("192.0.2.50", 6881, 0L, 0L, 0.5);
+        assertEquals(PeerAction.NO_ACTION, pcb.shouldBanPeer(torrent, untrackedIdle, downloader, task).action());
+        assertEquals(PeerAction.NO_ACTION, pcb.shouldBanPeer(torrent, untrackedIdle, downloader, task).action());
+
+        verify(pcbAddressDao, times(1)).fetchFromDatabase("torrent-1", ip, 6881, "dl-1");
+        verify(pcbRangeDao, times(1)).fetchFromDatabase("torrent-1", "192.0.2.0/24", "dl-1");
+
+        Peer uploadingSession = mockPeer("192.0.2.50", 6881, 500L, 100L, 0.5);
+        assertEquals(PeerAction.NO_ACTION, pcb.shouldBanPeer(torrent, uploadingSession, downloader, task).action());
+
+        verify(pcbAddressDao, times(2)).fetchFromDatabase("torrent-1", ip, 6881, "dl-1");
+        verify(pcbRangeDao, times(2)).fetchFromDatabase("torrent-1", "192.0.2.0/24", "dl-1");
     }
 }

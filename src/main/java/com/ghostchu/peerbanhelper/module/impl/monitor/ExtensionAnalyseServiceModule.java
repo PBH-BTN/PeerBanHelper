@@ -100,8 +100,17 @@ public class ExtensionAnalyseServiceModule extends AbstractFeatureModule impleme
         this.cleanupInterval = getConfig().getLong("cleanup-interval");
         this.dataFlushInterval = getConfig().getLong("data-flush-interval");
         this.schedFuture = CommonUtil.getBgCleanupScheduler().scheduleWithFixedDelay(this::cleanup, 0, this.cleanupInterval, TimeUnit.MILLISECONDS);
-        registerScheduledTask(this::flushData, 0, this.dataFlushInterval, TimeUnit.MILLISECONDS);
+        registerScheduledTask(this::flushDataScheduled, 0, this.dataFlushInterval, TimeUnit.MILLISECONDS);
         Main.getReloadManager().register(this);
+    }
+
+    private void flushDataScheduled() {
+        try {
+            flushData();
+        } catch (Throwable throwable) {
+            log.error("Failed to flush extension analyse data", throwable);
+            Sentry.captureException(throwable);
+        }
     }
 
     void flushData() {
@@ -132,10 +141,15 @@ public class ExtensionAnalyseServiceModule extends AbstractFeatureModule impleme
     }
 
     private void cleanup() {
-        backgroundTaskManager.addTaskAsync(new FunctionalBackgroundTask(
-                new TranslationComponent(Lang.MODULE_PEER_ANALYSING_DELETING_EXPIRED_DATA),
-                (_, _) -> connectionExtensionsDao.removeOutdatedData(OffsetDateTime.now().minus(this.dataRetentionTime, ChronoUnit.MILLIS))
-        )).join();
+        try {
+            backgroundTaskManager.addTaskAsync(new FunctionalBackgroundTask(
+                    new TranslationComponent(Lang.MODULE_PEER_ANALYSING_DELETING_EXPIRED_DATA),
+                    (_, _) -> connectionExtensionsDao.removeOutdatedData(OffsetDateTime.now().minus(this.dataRetentionTime, ChronoUnit.MILLIS))
+            )).join();
+        } catch (Throwable throwable) {
+            log.error("Failed to clean up expired extension analyse data", throwable);
+            Sentry.captureException(throwable);
+        }
     }
 
     @Override
@@ -150,9 +164,15 @@ public class ExtensionAnalyseServiceModule extends AbstractFeatureModule impleme
 
     @Override
     public void onDisable() {
-        flushData();
-        if (schedFuture != null) {
-            schedFuture.cancel(false);
+        try {
+            flushData();
+        } catch (Throwable throwable) {
+            log.error("Failed to flush extension analyse data on disable", throwable);
+            Sentry.captureException(throwable);
+        } finally {
+            if (schedFuture != null) {
+                schedFuture.cancel(false);
+            }
         }
     }
 }

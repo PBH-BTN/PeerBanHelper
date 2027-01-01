@@ -29,6 +29,7 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -186,6 +187,36 @@ class ExtensionAnalyseServiceModuleTest {
             assertEquals(List.of("today-live"), flushedKeys);
             assertFalse(flushedKeys.contains("old-live"));
             assertFalse(flushedKeys.contains("old-evicted"));
+        } finally {
+            cache.close();
+        }
+    }
+
+    @Test
+    void pbhCacheFlushAllPropagatesPendingRemovalFailureAndRetainsBatchForRetry() throws Exception {
+        List<String> flushedKeys = new ArrayList<>();
+        AtomicInteger attempt = new AtomicInteger(0);
+        Consumer<Stream<Pair<String, String>>> callback = stream -> {
+            List<Pair<String, String>> items = stream.toList();
+            if (items.isEmpty()) {
+                return;
+            }
+            if (attempt.getAndIncrement() == 0) {
+                throw new IllegalStateException("simulated write failure");
+            }
+            items.forEach(pair -> flushedKeys.add(pair.getLeft()));
+        };
+
+        PBHCache<String, String> cache = new PBHCache<>(null, null, null, false, false, false, callback);
+        try {
+            cache.put("evicted-key", "v1");
+            cache.invalidate("evicted-key");
+
+            assertThrows(IllegalStateException.class, cache::flushAll);
+            assertTrue(flushedKeys.isEmpty());
+
+            cache.flushAll();
+            assertEquals(List.of("evicted-key"), flushedKeys);
         } finally {
             cache.close();
         }

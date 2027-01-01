@@ -113,14 +113,15 @@ class SessionAnalyseServiceModuleTest {
                 track(2L, day2),
                 track(3L, day1),
                 track(4L, day2),
-                track(5L, day1)
+                track(5L, day1),
+                // Row inserted after maxId snapshot (id=6) must not be fetched in this pass.
+                track(6L, day1)
         );
-        // Row inserted after maxId snapshot (id=6) must not be fetched in this pass.
-        List<PeerConnectionMetricsTrackEntity> snapshotRows = new ArrayList<>(allRows);
-        List<PeerConnectionMetricsTrackEntity> batch1 = List.of(snapshotRows.get(0), snapshotRows.get(1));
-        List<PeerConnectionMetricsTrackEntity> batch2 = List.of(snapshotRows.get(2), snapshotRows.get(3));
-        List<PeerConnectionMetricsTrackEntity> batch3 = List.of(snapshotRows.get(4));
-        List<List<PeerConnectionMetricsTrackEntity>> expectedBatches = List.of(batch1, batch2, batch3);
+        List<List<PeerConnectionMetricsTrackEntity>> expectedBatches = List.of(
+                List.of(allRows.get(0), allRows.get(1)),
+                List.of(allRows.get(2), allRows.get(3)),
+                List.of(allRows.get(4))
+        );
 
         when(trackService.getOne(any())).thenReturn(track(5L, day1));
 
@@ -130,14 +131,30 @@ class SessionAnalyseServiceModuleTest {
             return callback.doInTransaction(mock(TransactionStatus.class));
         });
 
-        AtomicInteger listCall = new AtomicInteger(0);
         List<String> capturedSql = new ArrayList<>();
+        List<Long> lowerBounds = new ArrayList<>();
+        List<Long> upperBounds = new ArrayList<>();
+        var gtPattern = java.util.regex.Pattern.compile("id\\s*>\\s*#\\{ew\\.paramNameValuePairs\\.(\\w+)}");
+        var lePattern = java.util.regex.Pattern.compile("id\\s*<=\\s*#\\{ew\\.paramNameValuePairs\\.(\\w+)}");
         when(trackService.list(any(Wrapper.class))).thenAnswer(inv -> {
             LambdaQueryWrapper<PeerConnectionMetricsTrackEntity> wrapper = inv.getArgument(0);
-            capturedSql.add(wrapper.getSqlSegment());
-            int idx = listCall.getAndIncrement();
+            String sql = wrapper.getSqlSegment();
+            capturedSql.add(sql);
+            var params = wrapper.getParamNameValuePairs();
+            var gtMatcher = gtPattern.matcher(sql);
+            var leMatcher = lePattern.matcher(sql);
+            assertTrue(gtMatcher.find(), "Expected keyset lower bound parameter in SQL: " + sql);
+            assertTrue(leMatcher.find(), "Expected snapshot upper bound parameter in SQL: " + sql);
+            long lower = ((Number) params.get(gtMatcher.group(1))).longValue();
+            long upper = ((Number) params.get(leMatcher.group(1))).longValue();
+            lowerBounds.add(lower);
+            upperBounds.add(upper);
             txCount.incrementAndGet();
-            return idx < expectedBatches.size() ? expectedBatches.get(idx) : List.of();
+            return allRows.stream()
+                    .filter(row -> row.getId() > lower && row.getId() <= upper)
+                    .sorted(java.util.Comparator.comparingLong(PeerConnectionMetricsTrackEntity::getId))
+                    .limit(2)
+                    .toList();
         });
 
         when(metricsService.aggregating(any())).thenAnswer(inv -> List.of(new PeerConnectionMetricsEntity()));
@@ -146,6 +163,8 @@ class SessionAnalyseServiceModuleTest {
         module.flushSessions(2);
 
         assertEquals(3, txCount.get());
+        assertEquals(List.of(0L, 2L, 4L), lowerBounds);
+        assertEquals(List.of(5L, 5L, 5L), upperBounds);
         verify(tx, times(3)).execute(any());
 
         // Verify each batch orders by id, uses LIMIT 2, and calls aggregating -> saveAggregating(false) -> deleteEntries.
@@ -163,6 +182,12 @@ class SessionAnalyseServiceModuleTest {
             order.verify(metricsService).saveAggregating(any(), eq(false));
             order.verify(trackService).deleteEntries(batch);
         }
+        verify(metricsService, never()).aggregating(org.mockito.ArgumentMatchers.argThat(
+                list -> list.stream().anyMatch(e -> e.getId() == 6L)
+        ));
+        verify(trackService, never()).deleteEntries(org.mockito.ArgumentMatchers.argThat(
+                list -> list.stream().anyMatch(e -> e.getId() == 6L)
+        ));
         verify(trackService, times(3)).list(any(Wrapper.class));
     }
 

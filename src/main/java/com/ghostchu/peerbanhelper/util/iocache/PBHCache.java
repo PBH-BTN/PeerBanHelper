@@ -53,7 +53,7 @@ public class PBHCache<K, V> implements RemovalListener<K, V>, AutoCloseable, Cac
         }
         builder.removalListener(this);
         this.delegate = builder.build();
-        this.cleanupTask = CommonUtil.getScheduler().scheduleAtFixedRate(delegate::cleanUp, 5, 5, TimeUnit.MINUTES);
+        this.cleanupTask = CommonUtil.getScheduler().scheduleAtFixedRate(this::cleanupLocked, 5, 5, TimeUnit.MINUTES);
         this.callbackTask = CommonUtil.getScheduler().scheduleAtFixedRate(this::flushPendingRemovals, 15, 15, TimeUnit.SECONDS);
     }
 
@@ -69,10 +69,20 @@ public class PBHCache<K, V> implements RemovalListener<K, V>, AutoCloseable, Cac
         pendingRemovals.add(Pair.of(key, value));
     }
 
+    private void cleanupLocked() {
+        synchronized (flushLock) {
+            delegate.cleanUp();
+        }
+    }
+
     public void flushPendingRemovals() {
         if (removeCallback == null || pendingRemovals.isEmpty()) return;
         synchronized (flushLock) {
-            flushPendingRemovalsLocked();
+            try {
+                flushPendingRemovalsLocked();
+            } catch (Throwable t) {
+                log.error("Failed to process batched cache removal callback", t);
+            }
         }
     }
 
@@ -92,8 +102,9 @@ public class PBHCache<K, V> implements RemovalListener<K, V>, AutoCloseable, Cac
         if (batched.isEmpty()) return;
         try {
             removeCallback.accept(batched.stream());
-        } catch (Exception e) {
-            log.error("Failed to process batched cache removal callback", e);
+        } catch (Throwable t) {
+            pendingRemovals.addAll(batched);
+            throw t;
         }
     }
 

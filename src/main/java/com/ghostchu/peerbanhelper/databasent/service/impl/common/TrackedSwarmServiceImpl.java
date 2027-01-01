@@ -3,6 +3,7 @@ package com.ghostchu.peerbanhelper.databasent.service.impl.common;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.ghostchu.peerbanhelper.ExternalSwitch;
+import com.ghostchu.peerbanhelper.Main;
 import com.ghostchu.peerbanhelper.bittorrent.peer.Peer;
 import com.ghostchu.peerbanhelper.bittorrent.torrent.Torrent;
 import com.ghostchu.peerbanhelper.databasent.mapper.java.TrackedSwarmMapper;
@@ -21,6 +22,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.net.InetAddress;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
@@ -72,10 +74,11 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
             );
 
             if (lastData != null) {
-                lastData.setLastTimeSeen(OffsetDateTime.now());
+                lastData.setLastTimeSeen(OffsetDateTime.now().truncatedTo(ChronoUnit.MILLIS));
                 return lastData;
             }
 
+            OffsetDateTime createdAt = OffsetDateTime.now().truncatedTo(ChronoUnit.MILLIS);
             var entity = new TrackedSwarmEntity(
                     null,
                     peer.getPeerAddress().getAddress().toInetAddress(),
@@ -95,8 +98,8 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
                     0,
                     peer.getDownloadSpeed(),
                     peer.getFlags() == null ? "" : peer.getFlags().getLtStdString(),
-                    OffsetDateTime.now(),
-                    OffsetDateTime.now(),
+                    createdAt,
+                    createdAt,
                     peer.getDownloadSpeed(),
                     peer.getUploadSpeed(),
                     peer.getExtensions()
@@ -120,10 +123,16 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
         cachedEntity.setDownloadSpeedMax(Math.max(peer.getDownloadSpeed(), cachedEntity.getDownloadSpeedMax()));
         cachedEntity.setUploadSpeedMax(Math.max(peer.getUploadSpeed(), cachedEntity.getUploadSpeedMax()));
         cachedEntity.setExtensions(peer.getExtensions());
-        OffsetDateTime now = OffsetDateTime.now();
+        OffsetDateTime now = OffsetDateTime.now().truncatedTo(ChronoUnit.MILLIS);
+        long retentionMs = Main.getProfileConfig() != null
+                ? Main.getProfileConfig().getLong("module.peer-analyse-service.swarm-tracking.data-retention-time", 259200000L)
+                : 259200000L;
+        long refreshMs = retentionMs > 0
+                ? Math.min(LAST_TIME_SEEN_REFRESH_INTERVAL.toMillis(), Math.max(1000L, retentionMs / 2))
+                : LAST_TIME_SEEN_REFRESH_INTERVAL.toMillis();
         if (cachedEntity.isDirty()
                 || cachedEntity.getLastTimeSeen() == null
-                || cachedEntity.getLastTimeSeen().isBefore(now.minus(LAST_TIME_SEEN_REFRESH_INTERVAL))) {
+                || cachedEntity.getLastTimeSeen().isBefore(now.minus(refreshMs, ChronoUnit.MILLIS))) {
             cachedEntity.setLastTimeSeen(now);
         }
     }

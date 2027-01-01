@@ -33,6 +33,7 @@ class DuplicateBanTrackerTest {
         tracker.recordDuplicate("dl-a", "192.0.2.1");
         tracker.finishWave(active);
         assertTrue(tracker.shouldReApplyNow("dl-a"));
+        tracker.recordReApplySuccess("dl-a");
 
         // Blocked during 1m cooldown
         clock.set(30_000L);
@@ -43,6 +44,7 @@ class DuplicateBanTrackerTest {
         // Allowed at 1m, next cooldown 5m
         clock.set(60_000L);
         assertTrue(tracker.shouldReApplyNow("dl-a"));
+        tracker.recordReApplySuccess("dl-a");
 
         // Blocked before 6m, allowed at 6m, next cooldown 15m
         clock.set(359_999L);
@@ -51,6 +53,7 @@ class DuplicateBanTrackerTest {
         assertFalse(tracker.shouldReApplyNow("dl-a"));
         clock.set(360_000L);
         assertTrue(tracker.shouldReApplyNow("dl-a"));
+        tracker.recordReApplySuccess("dl-a");
 
         // Blocked before 21m, allowed at 21m, next cooldown 30m
         clock.set(1_259_999L);
@@ -59,6 +62,7 @@ class DuplicateBanTrackerTest {
         assertFalse(tracker.shouldReApplyNow("dl-a"));
         clock.set(1_260_000L);
         assertTrue(tracker.shouldReApplyNow("dl-a"));
+        tracker.recordReApplySuccess("dl-a");
 
         // Capped at 30m
         clock.set(3_059_999L);
@@ -67,6 +71,7 @@ class DuplicateBanTrackerTest {
         assertFalse(tracker.shouldReApplyNow("dl-a"));
         clock.set(3_060_000L);
         assertTrue(tracker.shouldReApplyNow("dl-a"));
+        tracker.recordReApplySuccess("dl-a");
     }
 
     @Test
@@ -128,6 +133,7 @@ class DuplicateBanTrackerTest {
         tracker.recordDuplicate("dl-a", "192.0.2.9");
         tracker.finishWave(active);
         assertTrue(tracker.shouldReApplyNow("dl-a"));
+        tracker.recordReApplySuccess("dl-a");
 
         // Clean wave with no duplicate and no pending re-apply
         tracker.finishWave(active);
@@ -148,6 +154,29 @@ class DuplicateBanTrackerTest {
         tracker.recordDuplicate("dl-a", "192.0.2.1");
         tracker.markFullReApplied("dl-a");
 
+        assertFalse(tracker.shouldReApplyNow("dl-a"));
+    }
+
+    @Test
+    void failedReApplyKeepsPendingFlagAndDoesNotAdvanceBackoff() {
+        AtomicLong clock = new AtomicLong(0L);
+        DuplicateBanTracker tracker = new DuplicateBanTracker(clock::get, 5);
+        List<String> active = List.of("dl-a");
+
+        tracker.recordDuplicate("dl-a", "192.0.2.1");
+        tracker.finishWave(active);
+        assertTrue(tracker.shouldReApplyNow("dl-a"));
+
+        // Without calling recordReApplySuccess, next wave retries immediately without cooldown
+        clock.set(1_000L);
+        tracker.finishWave(active);
+        assertTrue(tracker.shouldReApplyNow("dl-a"));
+
+        // After succeeding, cooldown applies normally
+        tracker.recordReApplySuccess("dl-a");
+        clock.set(30_000L);
+        tracker.recordDuplicate("dl-a", "192.0.2.1");
+        tracker.finishWave(active);
         assertFalse(tracker.shouldReApplyNow("dl-a"));
     }
 }

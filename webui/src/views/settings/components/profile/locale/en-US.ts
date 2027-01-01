@@ -227,6 +227,7 @@ export default {
     'Data cleanup interval',
   'page.settings.tab.profile.module.peerAnalyseService.swarmTracking.dataCleanupInterval.tips':
     'Time interval to execute expired data cleanup tasks (set to 0 or negative to disable, takes effect after restart)',
+  'page.settings.tab.profile.module.peerAnalyseService.swarmTracking.disabled': 'Disabled',
   'page.settings.tab.profile.module.peerAnalyseService.peerRecording.title':
     'Peer Recording Service',
   'page.settings.tab.profile.module.peerAnalyseService.peerRecording.enable.tips':

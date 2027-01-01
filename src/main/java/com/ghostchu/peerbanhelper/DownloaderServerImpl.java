@@ -269,16 +269,21 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
                     boolean reApplyDownloader = duplicateBanTracker.shouldReApplyNow(downloader.getId());
                     if (reApplyDownloader) {
                         log.info(tlUI(Lang.APPLYING_DOWNLOADER_FULL_BANLIST, downloader.getName()));
-                        updateDownloader(downloader, true, null, null, true);
+                        if (updateDownloader(downloader, true, null, null, true)) {
+                            duplicateBanTracker.recordReApplySuccess(downloader.getId());
+                        }
                     } else {
                         updateDownloader(downloader, !bannedPeers.isEmpty() || !unbannedPeers.isEmpty(), bannedPeers, unbannedPeers, false);
                     }
                 }, mainWorkStealingService)).collect(CompletableFutures.joinList()).join();
             } else {
                 log.info(tlUI(Lang.APPLYING_FULL_BANLIST_TO_DOWNLOADER));
-                downloaderManager.stream().map(downloader -> CompletableFuture.runAsync(() -> updateDownloader(downloader, true, null, null, true), mainWorkStealingService)).collect(CompletableFutures.joinList()).join();
+                downloaderManager.stream().map(downloader -> CompletableFuture.runAsync(() -> {
+                    if (updateDownloader(downloader, true, null, null, true)) {
+                        duplicateBanTracker.markFullReApplied(downloader.getId());
+                    }
+                }, mainWorkStealingService)).collect(CompletableFutures.joinList()).join();
                 needReApplyBanList.set(false);
-                downloaderManager.forEach(d -> duplicateBanTracker.markFullReApplied(d.getId()));
             }
             if (!hideFinishLogs && !downloaderManager.isEmpty()) {
                 long downloadersCount = sessionResult.getValue().downloaders();
@@ -338,8 +343,8 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
      * @param downloader    要操作的下载器
      * @param updateBanList 是否需要从 BAN_LIST 常量更新封禁列表到下载器
      */
-    public void updateDownloader(@NotNull Downloader downloader, boolean updateBanList, @Nullable Collection<BanMetadata> added, @Nullable Collection<BanMetadata> removed, boolean applyFullList) {
-        if (!updateBanList) return;
+    public boolean updateDownloader(@NotNull Downloader downloader, boolean updateBanList, @Nullable Collection<BanMetadata> added, @Nullable Collection<BanMetadata> removed, boolean applyFullList) {
+        if (!updateBanList) return true;
         try {
             var loginResult = downloader.login();
             if (!loginResult.success()) {
@@ -347,14 +352,16 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
                     log.error(tlUI(Lang.ERR_CLIENT_LOGIN_FAILURE_SKIP, downloader.getName(), downloader.getEndpoint(), tlUI(loginResult.message())));
                     downloader.setLastStatus(DownloaderLastStatus.ERROR, loginResult.message());
                 }
-                return;
+                return false;
             } else {
                 downloader.setLastStatus(DownloaderLastStatus.HEALTHY, loginResult.message());
             }
             downloader.setBanList(banList.copyKeySet(), added, removed, applyFullList);
+            return true;
         } catch (Throwable th) {
             log.error(tlUI(Lang.ERR_UPDATE_BAN_LIST, downloader.getName(), downloader.getEndpoint()), th);
             downloader.setLastStatus(DownloaderLastStatus.ERROR, new TranslationComponent(Lang.STATUS_TEXT_EXCEPTION, th.getClass().getName() + ": " + th.getMessage()));
+            return false;
         }
     }
 
@@ -591,12 +598,15 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
         List<AssociativeAddressTrie.@Nullable AssociativeTrieNode<? extends IPAddress, BanMetadata>> unbanned = new ArrayList<>();
         for (IPAddress address : addresses) {
             IPAddress prefixBlock = address.toPrefixBlock();
-            submittedRawIps.remove(prefixBlock);
-            pendingSideEffectIps.remove(prefixBlock);
+            submittedRawIps.keySet().removeIf(prefixBlock::contains);
+            pendingSideEffectIps.removeIf(prefixBlock::contains);
             var meta = banList.remove(address);
             if (meta != null) {
-                submittedRawIps.remove(meta.getKey().toPrefixBlock());
-                pendingSideEffectIps.remove(meta.getKey().toPrefixBlock());
+                IPAddress removedRoot = meta.getKey().toPrefixBlock();
+                if (!removedRoot.equals(prefixBlock)) {
+                    submittedRawIps.keySet().removeIf(removedRoot::contains);
+                    pendingSideEffectIps.removeIf(removedRoot::contains);
+                }
                 unbanned.add(meta);
             }
         }

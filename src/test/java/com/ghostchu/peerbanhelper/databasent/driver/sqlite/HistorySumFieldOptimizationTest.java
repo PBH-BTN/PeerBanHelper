@@ -91,12 +91,16 @@ class HistorySumFieldOptimizationTest {
     private void assertSumFieldBehavior(HistoryMapper mapper) {
         var all = mapper.sumField("h.peer_uploaded", 0.0, null, null);
         assertEquals(2, all.size());
-        assertEquals("100", all.get(0).getData());
-        assertEquals(200L, all.get(0).getCount());
-        assertEquals(0.5, all.get(0).getPercent(), 1e-6);
-        assertEquals("200", all.get(1).getData());
-        assertEquals(200L, all.get(1).getCount());
-        assertEquals(0.5, all.get(1).getPercent(), 1e-6);
+        var byData = all.stream().collect(java.util.stream.Collectors.toMap(
+                com.ghostchu.peerbanhelper.databasent.dto.UniversalFieldNumResult::getData,
+                dto -> dto
+        ));
+        assertNotNull(byData.get("100"));
+        assertEquals(200L, byData.get("100").getCount());
+        assertEquals(0.5, byData.get("100").getPercent(), 1e-6);
+        assertNotNull(byData.get("200"));
+        assertEquals(200L, byData.get("200").getCount());
+        assertEquals(0.5, byData.get("200").getPercent(), 1e-6);
 
         var filteredDownloader = mapper.sumField("h.peer_uploaded", 0.0, "qb1", null);
         assertEquals(1, filteredDownloader.size());

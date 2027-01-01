@@ -86,6 +86,14 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
             .maximumSize(4096)
             .expireAfterAccess(1, TimeUnit.DAYS)
             .build();
+    private final Cache<@NotNull CacheKeyAddr, @NotNull Boolean> addrMissCache = CacheBuilder.newBuilder()
+            .maximumSize(4096)
+            .expireAfterWrite(5, TimeUnit.MINUTES)
+            .build();
+    private final Cache<@NotNull CacheKeyPrefix, @NotNull Boolean> prefixMissCache = CacheBuilder.newBuilder()
+            .maximumSize(4096)
+            .expireAfterWrite(5, TimeUnit.MINUTES)
+            .build();
     private long torrentMinimumSize;
     private boolean blockExcessiveClients;
     private double excessiveThreshold;
@@ -233,6 +241,12 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
         this.blockAbnormalColdStartDetectionSize = getConfig().getLong("block-abnormal-cold-start-detection-size");
         this.blockAbnormalColdStartMinimumProgress = getConfig().getDouble("block-abnormal-cold-start-minimum-progress");
         getCache().invalidateAll();
+        if (addrMissCache != null) {
+            addrMissCache.invalidateAll();
+        }
+        if (prefixMissCache != null) {
+            prefixMissCache.invalidateAll();
+        }
     }
 
 
@@ -268,6 +282,7 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
                     peerIp.toInetAddress(),
                     peer.getPeerAddress().getPort(),
                     peer.getUploaded(),
+                    peer.getProgress(),
                     highWaterCompletedSize
             );
             return pass(structuredData);
@@ -647,19 +662,25 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
             InetAddress peerAddressIp,
             int port,
             long reportedUploaded,
+            double reportedProgress,
             long highWaterCompletedSize
     ) {
         CacheKeyAddr cacheKeyAddr = new CacheKeyAddr(downloader, torrentId, peerAddressIp);
         PCBAddressEntity addrEntity = addrCache.getIfPresent(cacheKeyAddr);
-        if (addrEntity == null) {
+        if (addrEntity == null && addrMissCache.getIfPresent(cacheKeyAddr) == null) {
             addrCache.flushPendingRemovals();
             addrEntity = pcbAddressDao.fetchFromDatabase(torrentId, peerAddressIp, port, downloader);
             if (addrEntity != null) {
                 addrCache.put(cacheKeyAddr, addrEntity);
+            } else {
+                addrMissCache.put(cacheKeyAddr, Boolean.TRUE);
             }
         }
         if (addrEntity != null) {
             addrEntity.setLastReportUploaded(reportedUploaded);
+            if (reportedProgress != 0.0d) {
+                addrEntity.setLastReportProgress(reportedProgress);
+            }
             addrEntity.setLastTorrentCompletedSize(Math.max(highWaterCompletedSize, addrEntity.getLastTorrentCompletedSize()));
             if (addrEntity.isDirty()) {
                 addrEntity.setLastTimeSeen(OffsetDateTime.now());
@@ -668,15 +689,20 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
 
         CacheKeyPrefix cacheKeyPrefix = new CacheKeyPrefix(downloader, torrentId, peerAddressPrefix);
         PCBRangeEntity rangeEntity = prefixCache.getIfPresent(cacheKeyPrefix);
-        if (rangeEntity == null) {
+        if (rangeEntity == null && prefixMissCache.getIfPresent(cacheKeyPrefix) == null) {
             prefixCache.flushPendingRemovals();
             rangeEntity = pcbRangeDao.fetchFromDatabase(torrentId, peerAddressPrefix, downloader);
             if (rangeEntity != null) {
                 prefixCache.put(cacheKeyPrefix, rangeEntity);
+            } else {
+                prefixMissCache.put(cacheKeyPrefix, Boolean.TRUE);
             }
         }
         if (rangeEntity != null) {
             rangeEntity.setLastReportUploaded(reportedUploaded);
+            if (reportedProgress != 0.0d) {
+                rangeEntity.setLastReportProgress(reportedProgress);
+            }
             rangeEntity.setLastTorrentCompletedSize(Math.max(highWaterCompletedSize, rangeEntity.getLastTorrentCompletedSize()));
             if (rangeEntity.isDirty()) {
                 rangeEntity.setLastTimeSeen(OffsetDateTime.now());
@@ -688,6 +714,8 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
     private Pair<PCBRangeEntity, PCBAddressEntity> loadFromDatabase(String downloader, String torrentId, String peerAddressPrefix, InetAddress peerAddressIp, int port) {
         CacheKeyPrefix cacheKeyPrefix = new CacheKeyPrefix(downloader, torrentId, peerAddressPrefix);
         CacheKeyAddr cacheKeyAddr = new CacheKeyAddr(downloader, torrentId, peerAddressIp);
+        prefixMissCache.invalidate(cacheKeyPrefix);
+        addrMissCache.invalidate(cacheKeyAddr);
         try {
             PCBRangeEntity prefixEntity = prefixCache.get(cacheKeyPrefix, () -> {
                 PCBRangeEntity rangeEntity = pcbRangeDao.fetchFromDatabase(torrentId, peerAddressPrefix, downloader);

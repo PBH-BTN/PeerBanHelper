@@ -72,19 +72,27 @@ final class DuplicateBanTracker {
     }
 
     boolean shouldReApplyNow(@NotNull String downloaderId) {
-        boolean[] trigger = {false};
+        DownloaderState state = states.get(downloaderId);
+        if (state == null) {
+            return false;
+        }
+        boolean[] allowed = {false};
+        states.computeIfPresent(downloaderId, (id, current) -> {
+            allowed[0] = current.pendingReApply && clockMs.getAsLong() >= current.nextAllowedReApplyAtMs;
+            return current;
+        });
+        return allowed[0];
+    }
+
+    void recordReApplySuccess(@NotNull String downloaderId) {
         states.computeIfPresent(downloaderId, (id, state) -> {
             long now = clockMs.getAsLong();
-            if (state.pendingReApply && now >= state.nextAllowedReApplyAtMs) {
-                state.pendingReApply = false;
-                long delay = COOLDOWN_AFTER_REAPPLY_MS[Math.min(state.backoffStep, COOLDOWN_AFTER_REAPPLY_MS.length - 1)];
-                state.nextAllowedReApplyAtMs = now + delay;
-                state.backoffStep = Math.min(state.backoffStep + 1, COOLDOWN_AFTER_REAPPLY_MS.length - 1);
-                trigger[0] = true;
-            }
+            state.pendingReApply = false;
+            long delay = COOLDOWN_AFTER_REAPPLY_MS[Math.min(state.backoffStep, COOLDOWN_AFTER_REAPPLY_MS.length - 1)];
+            state.nextAllowedReApplyAtMs = now + delay;
+            state.backoffStep = Math.min(state.backoffStep + 1, COOLDOWN_AFTER_REAPPLY_MS.length - 1);
             return state;
         });
-        return trigger[0];
     }
 
     void markFullReApplied(@NotNull String downloaderId) {

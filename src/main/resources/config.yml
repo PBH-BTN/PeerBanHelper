@@ -214,8 +214,8 @@ database:
     # SQLite 只读连接数，设为 0 恢复单连接模式
     # SQLite read-only connection pool size, set to 0 to restore single connection mode
     read-pool-size: 4
-    # 更倾向于将数据缓存在内容中而非磁盘 I/O 数据存储在 RAM 而不是磁盘 I/O
-    # Prefer to cache data in content rather than disk I/O, store data in RAM instead of disk I/O
+    # 使用内存存储 SQLite 临时表和索引，而非写入磁盘
+    # Store SQLite temporary tables and indexes in memory instead of on disk
     fast-mode: false
   host: "localhost"
   port: 5432

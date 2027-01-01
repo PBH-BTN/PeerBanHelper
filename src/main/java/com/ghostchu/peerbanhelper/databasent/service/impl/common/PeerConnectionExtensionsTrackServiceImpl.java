@@ -27,6 +27,7 @@ import java.util.stream.Stream;
 
 @Service
 public class PeerConnectionExtensionsTrackServiceImpl extends AbstractCommonService<PeerConnectionExtensionsTrackMapper, PeerConnectionExtensionsTrackEntity> implements PeerConnectionExtensionsTrackService {
+    private static final int MAX_EXTENSION_LENGTH = 128;
 
     private final PBHCache<@NotNull CacheKey, @NotNull PeerConnectionExtensionsTrackEntity> cache = new PBHCache<>(
             ExternalSwitch.parseInt("pbh.module.extension-analyse-service-module.cache-size", 8000),
@@ -106,13 +107,16 @@ public class PeerConnectionExtensionsTrackServiceImpl extends AbstractCommonServ
                     int port = peer.getPeerAddress().getPort();
                     for (String extension : extensions) {
                         if (extension == null || extension.isBlank()) continue;
+                        String normalizedExtension = extension.length() > MAX_EXTENSION_LENGTH
+                                ? extension.substring(0, MAX_EXTENSION_LENGTH)
+                                : extension;
                         CacheKey cacheKey = new CacheKey(
                                 timeframeAt,
                                 downloader.getId(),
                                 torrentEntity.getId(),
                                 compressedAddress,
                                 port,
-                                extension
+                                normalizedExtension
                         );
                         PeerConnectionExtensionsTrackEntity trackEntity = cache.get(cacheKey, () -> {
                             PeerConnectionExtensionsTrackEntity entity = baseMapper.selectOne(new LambdaQueryWrapper<PeerConnectionExtensionsTrackEntity>()
@@ -131,7 +135,7 @@ public class PeerConnectionExtensionsTrackServiceImpl extends AbstractCommonServ
                         });
                         trackEntity.setPeerId(peer.getPeerId());
                         trackEntity.setClientName(peer.getClientName());
-                        trackEntity.setExtension(extension);
+                        trackEntity.setExtension(normalizedExtension);
                         trackEntity.setDownloader(downloader.getId());
                         trackEntity.setTorrentId(torrentEntity.getId());
                         trackEntity.setAddress(peer.getPeerAddress().getAddress().toInetAddress());
