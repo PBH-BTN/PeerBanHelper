@@ -96,7 +96,7 @@ public interface Peer extends Comparable<Peer> {
     }
 
     /**
-     * Returns empty list for not supported, return ["BT"] for peer not supported lt extensions.
+     * Returns empty list for not supported
      * @return list of extensions
      */
     default List<String> getExtensions(){
