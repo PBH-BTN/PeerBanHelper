@@ -31,6 +31,10 @@ public class SQLiteDatabaseDriver extends AbstractDatabaseDriver {
                 section.getBoolean("sqlite.fast-mode", false));
     }
 
+    SQLiteDatabaseDriver(File persistDir, int readers) throws IOException {
+        this(persistDir, readers, false);
+    }
+
     SQLiteDatabaseDriver(File persistDir, int readers, boolean fastMode) throws IOException {
         if (!persistDir.exists()) {
             if (!persistDir.mkdirs()) {
