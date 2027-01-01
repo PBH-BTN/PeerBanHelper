@@ -1,39 +1,40 @@
 package com.ghostchu.peerbanhelper.module.impl.monitor;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
-import com.baomidou.mybatisplus.core.conditions.Wrapper;
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.ghostchu.peerbanhelper.banpipeline.PipelineTask;
+import com.ghostchu.peerbanhelper.bittorrent.peer.Peer;
+import com.ghostchu.peerbanhelper.bittorrent.peer.PeerFlag;
+import com.ghostchu.peerbanhelper.bittorrent.torrent.Torrent;
 import com.ghostchu.peerbanhelper.databasent.driver.common.InetTypeHandlerForwarder;
 import com.ghostchu.peerbanhelper.databasent.driver.common.OffsetDateTimeTypeHandlerForwarder;
 import com.ghostchu.peerbanhelper.databasent.mapper.java.PeerConnectionMetricsMapper;
 import com.ghostchu.peerbanhelper.databasent.service.PeerConnectionMetricsService;
-import com.ghostchu.peerbanhelper.databasent.service.PeerConnectionMetricsTrackService;
 import com.ghostchu.peerbanhelper.databasent.service.impl.common.PeerConnectionMetricsServiceImpl;
 import com.ghostchu.peerbanhelper.databasent.table.PeerConnectionMetricsEntity;
 import com.ghostchu.peerbanhelper.databasent.table.PeerConnectionMetricsTrackEntity;
+import com.ghostchu.peerbanhelper.downloader.Downloader;
+import com.ghostchu.peerbanhelper.wrapper.PeerAddress;
+import inet.ipaddr.IPAddressString;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InOrder;
 import org.springframework.transaction.TransactionStatus;
-import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Proxy;
 import java.time.OffsetDateTime;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -51,119 +52,118 @@ class SessionAnalyseServiceModuleTest {
         TableInfoHelper.initTableInfo(assistant, PeerConnectionMetricsEntity.class);
     }
 
-    private static PeerConnectionMetricsTrackEntity track(long id, OffsetDateTime timeframeAt) {
-        var entity = new PeerConnectionMetricsTrackEntity();
-        entity.setId(id);
-        entity.setTimeframeAt(timeframeAt);
-        entity.setDownloader("qb-test");
-        return entity;
+    private static PeerAddress peerAddress(String ip, int port) throws Exception {
+        PeerAddress addr = new PeerAddress(ip, port, ip);
+        Field f = PeerAddress.class.getDeclaredField("address");
+        f.setAccessible(true);
+        f.set(addr, new IPAddressString(ip).getAddress().toPrefixBlock());
+        return addr;
+    }
+
+    private static Downloader stubDownloader(String id) {
+        return (Downloader) Proxy.newProxyInstance(
+                Downloader.class.getClassLoader(),
+                new Class<?>[]{Downloader.class},
+                (_, method, _) -> "getId".equals(method.getName()) ? id : null
+        );
+    }
+
+    private static Torrent stubTorrent(String hash) {
+        return (Torrent) Proxy.newProxyInstance(
+                Torrent.class.getClassLoader(),
+                new Class<?>[]{Torrent.class},
+                (_, method, _) -> switch (method.getName()) {
+                    case "getId" -> hash;
+                    case "getHash" -> hash;
+                    case "getName" -> "test-torrent";
+                    case "getSize" -> 1024L;
+                    case "getCompletedSize", "getRtDownloadSpeed", "getRtUploadSpeed" -> 0L;
+                    case "isPrivate" -> false;
+                    case "getProgress" -> 0.5;
+                    default -> null;
+                }
+        );
+    }
+
+    private static Peer stubPeer(PeerAddress addr, String flagsStr) {
+        PeerFlag flags = new PeerFlag(flagsStr);
+        return (Peer) Proxy.newProxyInstance(
+                Peer.class.getClassLoader(),
+                new Class<?>[]{Peer.class},
+                (_, method, _) -> switch (method.getName()) {
+                    case "getPeerAddress" -> addr;
+                    case "getPeerId" -> "-qB4600-";
+                    case "getClientName" -> "qBittorrent";
+                    case "getProgress" -> 0.5;
+                    case "getUploaded", "getDownloaded", "getUploadSpeed", "getDownloadSpeed" -> 0L;
+                    case "getFlags" -> flags;
+                    case "getExtensions" -> List.of();
+                    case "isHandshaking" -> false;
+                    default -> null;
+                }
+        );
     }
 
     @Test
-    void flushDataHoldsFlushLockAroundFlushAllAndFlushSessionsAndSkipsEmptyTable() {
-        PeerConnectionMetricsTrackService trackService = mock(PeerConnectionMetricsTrackService.class);
+    void flushDataSkipsTransactionWhenNoSessionsTracked() {
+        PeerSessionTracker tracker = new PeerSessionTracker();
+        tracker.setSessionAnalyseEnabled(true);
         PeerConnectionMetricsService metricsService = mock(PeerConnectionMetricsService.class);
         TransactionTemplate tx = mock(TransactionTemplate.class);
-        AtomicBoolean inFlushLock = new AtomicBoolean(false);
-        AtomicBoolean flushAllRanInLock = new AtomicBoolean(false);
-        AtomicBoolean getOneRanInLock = new AtomicBoolean(false);
 
-        doAnswer(inv -> {
-            Runnable action = inv.getArgument(0);
-            inFlushLock.set(true);
-            try {
-                action.run();
-            } finally {
-                inFlushLock.set(false);
-            }
-            return null;
-        }).when(trackService).withFlushLock(any());
-
-        doAnswer(_ -> {
-            flushAllRanInLock.set(inFlushLock.get());
-            return null;
-        }).when(trackService).flushAll();
-
-        when(trackService.getOne(any())).thenAnswer(_ -> {
-            getOneRanInLock.set(inFlushLock.get());
-            return null;
-        });
-
-        SessionAnalyseServiceModule module = new SessionAnalyseServiceModule(trackService, metricsService, tx);
+        SessionAnalyseServiceModule module = new SessionAnalyseServiceModule(tracker, metricsService, tx);
         module.flushData();
 
-        assertTrue(flushAllRanInLock.get());
-        assertTrue(getOneRanInLock.get());
-        verify(tx, never()).execute(any());
-        verify(trackService, never()).list(any(Wrapper.class));
-        verify(trackService, never()).deleteEntries(any());
+        verify(tx, never()).executeWithoutResult(any());
+        verify(metricsService, never()).aggregating(any());
+        verify(metricsService, never()).saveAggregating(any(), eq(false));
     }
 
     @Test
     @SuppressWarnings("unchecked")
-    void flushSessionsBatchesByKeysetAndStopsAtMaxIdSnapshot() {
-        PeerConnectionMetricsTrackService trackService = mock(PeerConnectionMetricsTrackService.class);
+    void flushDataAggregatesInMemorySessionsAndRestoresOnFailure() throws Exception {
+        PeerSessionTracker tracker = new PeerSessionTracker();
+        tracker.setSessionAnalyseEnabled(true);
         PeerConnectionMetricsService metricsService = mock(PeerConnectionMetricsService.class);
         TransactionTemplate tx = mock(TransactionTemplate.class);
 
-        OffsetDateTime day1 = OffsetDateTime.parse("2026-12-30T00:00:00Z");
-        OffsetDateTime day2 = OffsetDateTime.parse("2026-12-31T00:00:00Z");
-        List<PeerConnectionMetricsTrackEntity> allRows = List.of(
-                track(1L, day1),
-                track(2L, day2),
-                track(3L, day1),
-                track(4L, day2),
-                track(5L, day1)
+        doAnswer(inv -> {
+            Consumer<TransactionStatus> action = inv.getArgument(0);
+            action.accept(mock(TransactionStatus.class));
+            return null;
+        }).when(tx).executeWithoutResult(any());
+
+        when(metricsService.aggregating(any())).thenReturn(List.of(new PeerConnectionMetricsEntity()));
+
+        tracker.onPeersRetrieved(
+                stubDownloader("qb-test"),
+                stubTorrent("hash1"),
+                List.of(stubPeer(peerAddress("1.2.3.4", 12345), "D")),
+                mock(PipelineTask.class)
         );
-        // Row inserted after maxId snapshot (id=6) must not be fetched in this pass.
-        List<PeerConnectionMetricsTrackEntity> snapshotRows = new ArrayList<>(allRows);
-        List<PeerConnectionMetricsTrackEntity> batch1 = List.of(snapshotRows.get(0), snapshotRows.get(1));
-        List<PeerConnectionMetricsTrackEntity> batch2 = List.of(snapshotRows.get(2), snapshotRows.get(3));
-        List<PeerConnectionMetricsTrackEntity> batch3 = List.of(snapshotRows.get(4));
-        List<List<PeerConnectionMetricsTrackEntity>> expectedBatches = List.of(batch1, batch2, batch3);
 
-        when(trackService.getOne(any())).thenReturn(track(5L, day1));
+        SessionAnalyseServiceModule module = new SessionAnalyseServiceModule(tracker, metricsService, tx);
 
-        AtomicInteger txCount = new AtomicInteger(0);
-        when(tx.execute(any())).thenAnswer(inv -> {
-            TransactionCallback<?> callback = inv.getArgument(0);
-            return callback.doInTransaction(mock(TransactionStatus.class));
-        });
+        // Simulate failure during saveAggregating -> entries should be restored to tracker.
+        doThrow(new IllegalStateException("db failure"))
+                .when(metricsService).saveAggregating(any(), eq(false));
+        assertThrows(IllegalStateException.class, module::flushData);
 
-        AtomicInteger listCall = new AtomicInteger(0);
-        List<String> capturedSql = new ArrayList<>();
-        when(trackService.list(any(Wrapper.class))).thenAnswer(inv -> {
-            LambdaQueryWrapper<PeerConnectionMetricsTrackEntity> wrapper = inv.getArgument(0);
-            capturedSql.add(wrapper.getSqlSegment());
-            int idx = listCall.getAndIncrement();
-            txCount.incrementAndGet();
-            return idx < expectedBatches.size() ? expectedBatches.get(idx) : List.of();
-        });
+        // Next flush should retry and succeed with the restored entry.
+        doAnswer(_ -> null).when(metricsService).saveAggregating(any(), eq(false));
+        module.flushData();
 
-        when(metricsService.aggregating(any())).thenAnswer(inv -> List.of(new PeerConnectionMetricsEntity()));
+        verify(tx, times(2)).executeWithoutResult(any());
+        ArgumentCaptor<List<PeerConnectionMetricsTrackEntity>> captor = ArgumentCaptor.forClass(List.class);
+        verify(metricsService, times(2)).aggregating(captor.capture());
+        assertEquals(1, captor.getAllValues().get(0).size());
+        assertEquals(1, captor.getAllValues().get(1).size());
+        assertEquals("qb-test", captor.getAllValues().get(1).get(0).getDownloader());
+        assertEquals("D", captor.getAllValues().get(1).get(0).getLastFlags());
 
-        SessionAnalyseServiceModule module = new SessionAnalyseServiceModule(trackService, metricsService, tx);
-        module.flushSessions(2);
-
-        assertEquals(3, txCount.get());
-        verify(tx, times(3)).execute(any());
-
-        // Verify each batch orders by id, uses LIMIT 2, and calls aggregating -> saveAggregating(false) -> deleteEntries.
-        for (String sql : capturedSql) {
-            assertTrue(sql.contains("id >"), "Expected keyset lower bound in SQL: " + sql);
-            assertTrue(sql.contains("id <="), "Expected snapshot upper bound in SQL: " + sql);
-            assertTrue(sql.contains("ORDER BY id ASC"), "Expected ascending id ordering in SQL: " + sql);
-            assertTrue(sql.contains("LIMIT 2"), "Expected LIMIT 2 in SQL: " + sql);
-            assertFalse(sql.contains("timeframe_at"), "Should not filter by timeframe_at: " + sql);
-        }
-
-        InOrder order = inOrder(metricsService, trackService);
-        for (List<PeerConnectionMetricsTrackEntity> batch : expectedBatches) {
-            order.verify(metricsService).aggregating(batch);
-            order.verify(metricsService).saveAggregating(any(), eq(false));
-            order.verify(trackService).deleteEntries(batch);
-        }
-        verify(trackService, times(3)).list(any(Wrapper.class));
+        // Subsequent flush should be empty.
+        module.flushData();
+        verify(tx, times(2)).executeWithoutResult(any());
     }
 
     @Test

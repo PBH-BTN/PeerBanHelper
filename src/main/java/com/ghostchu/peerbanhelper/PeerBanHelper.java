@@ -14,6 +14,7 @@ import com.ghostchu.peerbanhelper.module.FeatureModule;
 import com.ghostchu.peerbanhelper.module.ModuleManagerImpl;
 import com.ghostchu.peerbanhelper.module.impl.monitor.ActiveMonitoringModule;
 import com.ghostchu.peerbanhelper.module.impl.monitor.PeerRecordingServiceModule;
+import com.ghostchu.peerbanhelper.module.impl.monitor.PeerSessionTracker;
 import com.ghostchu.peerbanhelper.module.impl.monitor.ExtensionAnalyseServiceModule;
 import com.ghostchu.peerbanhelper.module.impl.monitor.SessionAnalyseServiceModule;
 import com.ghostchu.peerbanhelper.module.impl.monitor.SwarmTrackingModule;
@@ -287,6 +288,7 @@ public class PeerBanHelper implements Reloadable {
         moduleClasses.add(PBHLabController.class);
         moduleClasses.add(PBHEasterEggController.class);
         moduleClasses.add(PBHUtilitiesController.class);
+        moduleClasses.add(PeerSessionTracker.class);
         moduleClasses.add(SwarmTrackingModule.class);
         // moduleClasses.add(MCPController.class);
         moduleClasses.add(PBHAutoStunController.class);

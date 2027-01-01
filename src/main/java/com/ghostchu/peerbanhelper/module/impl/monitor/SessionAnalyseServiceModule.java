@@ -1,16 +1,8 @@
 package com.ghostchu.peerbanhelper.module.impl.monitor;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.ghostchu.peerbanhelper.Main;
-import com.ghostchu.peerbanhelper.banpipeline.PipelineTask;
-import com.ghostchu.peerbanhelper.bittorrent.peer.Peer;
-import com.ghostchu.peerbanhelper.bittorrent.torrent.Torrent;
 import com.ghostchu.peerbanhelper.databasent.service.PeerConnectionMetricsService;
-import com.ghostchu.peerbanhelper.databasent.service.PeerConnectionMetricsTrackService;
-import com.ghostchu.peerbanhelper.databasent.table.PeerConnectionMetricsTrackEntity;
-import com.ghostchu.peerbanhelper.downloader.Downloader;
 import com.ghostchu.peerbanhelper.module.AbstractFeatureModule;
-import com.ghostchu.peerbanhelper.module.BatchMonitorFeatureModule;
 import com.ghostchu.peerbanhelper.text.Lang;
 import com.ghostchu.peerbanhelper.text.TranslationComponent;
 import com.ghostchu.peerbanhelper.util.CommonUtil;
@@ -18,7 +10,6 @@ import com.ghostchu.peerbanhelper.util.backgroundtask.BackgroundTaskManager;
 import com.ghostchu.peerbanhelper.util.backgroundtask.FunctionalBackgroundTask;
 import com.ghostchu.simplereloadlib.ReloadResult;
 import com.ghostchu.simplereloadlib.Reloadable;
-import io.sentry.Sentry;
 import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NotNull;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,18 +18,15 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
-import java.util.List;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
 @Slf4j
 @Component
-public class SessionAnalyseServiceModule extends AbstractFeatureModule implements Reloadable, BatchMonitorFeatureModule {
-    private static final int FLUSH_BATCH_SIZE = 2000;
+public class SessionAnalyseServiceModule extends AbstractFeatureModule implements Reloadable {
     private final ReentrantLock flushProcessLock = new ReentrantLock();
     @Autowired
-    private PeerConnectionMetricsTrackService connectionMetricsTrackDao;
+    private PeerSessionTracker peerSessionTracker;
     @Autowired
     private PeerConnectionMetricsService connectionMetricDao;
     @Autowired
@@ -53,11 +41,11 @@ public class SessionAnalyseServiceModule extends AbstractFeatureModule implement
     }
 
     SessionAnalyseServiceModule(
-            PeerConnectionMetricsTrackService connectionMetricsTrackDao,
+            PeerSessionTracker peerSessionTracker,
             PeerConnectionMetricsService connectionMetricDao,
             TransactionTemplate transactionTemplate
     ) {
-        this.connectionMetricsTrackDao = connectionMetricsTrackDao;
+        this.peerSessionTracker = peerSessionTracker;
         this.connectionMetricDao = connectionMetricDao;
         this.transactionTemplate = transactionTemplate;
     }
@@ -65,17 +53,6 @@ public class SessionAnalyseServiceModule extends AbstractFeatureModule implement
     @Override
     public boolean isConfigurable() {
         return true;
-    }
-
-    @Override
-    public void onPeersRetrieved(@NotNull Downloader downloader, Torrent torrent, List<? extends Peer> peers, @NotNull PipelineTask<?> task) {
-        try {
-            task.setComment(true, "Sync Peers data with DB, flush to disk if needed.");
-            connectionMetricsTrackDao.syncPeers(downloader, torrent, peers);
-        } catch (ExecutionException e) {
-            log.warn("Failed to record torrent peers for session analyse", e);
-            Sentry.captureException(e);
-        }
     }
 
     @Override
@@ -91,6 +68,7 @@ public class SessionAnalyseServiceModule extends AbstractFeatureModule implement
     @Override
     public void onEnable() {
         reloadConfig();
+        peerSessionTracker.setSessionAnalyseEnabled(true);
         this.cleanupInterval = getConfig().getLong("cleanup-interval");
         this.dataFlushInterval = getConfig().getLong("data-flush-interval");
         CommonUtil.getBgCleanupScheduler().scheduleWithFixedDelay(this::cleanup, 0, this.cleanupInterval, TimeUnit.MILLISECONDS);
@@ -101,48 +79,15 @@ public class SessionAnalyseServiceModule extends AbstractFeatureModule implement
     void flushData() {
         flushProcessLock.lock();
         try {
-            connectionMetricsTrackDao.withFlushLock(() -> {
-                connectionMetricsTrackDao.flushAll();
-                flushSessions(FLUSH_BATCH_SIZE);
+            peerSessionTracker.flushDailySessionFlags(sessions -> {
+                if (sessions.isEmpty()) {
+                    return;
+                }
+                transactionTemplate.executeWithoutResult(_ ->
+                        connectionMetricDao.saveAggregating(connectionMetricDao.aggregating(sessions), false));
             });
         } finally {
             flushProcessLock.unlock();
-        }
-    }
-
-    void flushSessions(int batchSize) {
-        var latest = connectionMetricsTrackDao.getOne(
-                new LambdaQueryWrapper<PeerConnectionMetricsTrackEntity>()
-                        .select(PeerConnectionMetricsTrackEntity::getId)
-                        .orderByDesc(PeerConnectionMetricsTrackEntity::getId)
-                        .last("LIMIT 1")
-        );
-        if (latest == null || latest.getId() == null) {
-            return;
-        }
-        long maxId = latest.getId();
-        long lastId = 0L;
-        while (lastId < maxId) {
-            long currentLastId = lastId;
-            Long nextLastId = transactionTemplate.execute(_ -> {
-                var sessions = connectionMetricsTrackDao.list(
-                        new LambdaQueryWrapper<PeerConnectionMetricsTrackEntity>()
-                                .gt(PeerConnectionMetricsTrackEntity::getId, currentLastId)
-                                .le(PeerConnectionMetricsTrackEntity::getId, maxId)
-                                .orderByAsc(PeerConnectionMetricsTrackEntity::getId)
-                                .last("LIMIT " + batchSize)
-                );
-                if (sessions.isEmpty()) {
-                    return null;
-                }
-                connectionMetricDao.saveAggregating(connectionMetricDao.aggregating(sessions), false);
-                connectionMetricsTrackDao.deleteEntries(sessions); // Avoid batchDelete, see #1518
-                return sessions.getLast().getId();
-            });
-            if (nextLastId == null || nextLastId <= lastId) {
-                break;
-            }
-            lastId = nextLastId;
         }
     }
 
@@ -165,12 +110,8 @@ public class SessionAnalyseServiceModule extends AbstractFeatureModule implement
 
     @Override
     public void onDisable() {
+        peerSessionTracker.setSessionAnalyseEnabled(false);
         flushData();
-        try {
-            connectionMetricsTrackDao.closeCache();
-        } catch (Exception e) {
-            log.warn("Unable to close session analyse cache instance", e);
-        }
     }
 
 
