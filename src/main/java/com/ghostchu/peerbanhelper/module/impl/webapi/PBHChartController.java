@@ -50,7 +50,9 @@ import org.springframework.stereotype.Component;
 
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -235,11 +237,13 @@ public final class PBHChartController extends AbstractFeatureModule {
         Map<Long, SessionTimeRangeCounter> sessionDayBucket = new LinkedHashMap<>();
 
         List<PeerRecordEntity> peerRecords = peerRecordService.getRecordsBetween(timeQueryModel.startAt(), timeQueryModel.endAt(), downloader);
+        ZoneId systemZone = ZoneId.systemDefault();
         // 生成按日时间戳的桶，并填充数据
         for (PeerRecordEntity record : peerRecords) {
-            long firstDay = TimeUtil.getStartOfToday(record.getFirstTimeSeen()).toInstant().toEpochMilli();
-            long lastDay = TimeUtil.getStartOfToday(record.getLastTimeSeen()).toInstant().toEpochMilli();
-            for (long day = firstDay; day <= lastDay; day += 86400000L) {
+            LocalDate firstDate = TimeUtil.getStartOfToday(record.getFirstTimeSeen()).toLocalDate();
+            LocalDate lastDate = TimeUtil.getStartOfToday(record.getLastTimeSeen()).toLocalDate();
+            for (LocalDate date = firstDate; !date.isAfter(lastDate); date = date.plusDays(1)) {
+                long day = date.atStartOfDay(systemZone).toInstant().toEpochMilli();
                 if (day < startAtTs || day > endAtTs) {
                     continue;
                 }

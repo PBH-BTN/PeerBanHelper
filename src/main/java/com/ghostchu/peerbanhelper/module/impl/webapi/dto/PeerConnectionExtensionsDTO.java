@@ -13,6 +13,6 @@ import java.util.Map;
 public class PeerConnectionExtensionsDTO {
     @ApiField(value = "Time bucket start timestamp in Unix epoch milliseconds", required = true)
     private long key;
-    @ApiField(value = "Map of BitTorrent extension name to peer support count", required = true)
+    @ApiField(value = "Map of BitTorrent extension name to tracking record count (counted per downloader, torrent, and peer endpoint within the time bucket, not deduplicated by unique peer)", required = true)
     private Map<String, Long> extensions;
 }

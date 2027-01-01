@@ -246,6 +246,7 @@ public final class Aria2Next extends AbstractDownloader {
             log.debug("Aria2Next downloader {} now at revision {} with {} rows", this.config.getEndpoint(), setBanList.getRevision(), setBanList.getRuleCount());
         } catch (DownloaderRequestException e) {
             log.error("Error on request while setting banlist", e);
+            throw new IllegalStateException("Error on request while setting Aria2Next banlist", e);
         }
     }
 

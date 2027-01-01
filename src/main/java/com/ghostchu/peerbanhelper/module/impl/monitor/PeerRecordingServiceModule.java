@@ -143,7 +143,16 @@ public class PeerRecordingServiceModule extends AbstractFeatureModule implements
         long dataCleanupInterval = getConfig().getLong("data-cleanup-interval", -1);
         long dataFlushInterval = getConfig().getLong("data-flush-interval", 20000);
         CommonUtil.getBgCleanupScheduler().scheduleWithFixedDelay(this::cleanup, 0, dataCleanupInterval, TimeUnit.MILLISECONDS);
-        registerScheduledTask(this::flush, 0, dataFlushInterval, TimeUnit.MILLISECONDS);
+        registerScheduledTask(this::flushScheduled, 0, dataFlushInterval, TimeUnit.MILLISECONDS);
+    }
+
+    private void flushScheduled() {
+        try {
+            flush();
+        } catch (Throwable throwable) {
+            log.error("Failed to flush peer recording data", throwable);
+            Sentry.captureException(throwable);
+        }
     }
 
     @Override
