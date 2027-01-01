@@ -12,6 +12,7 @@ import com.ghostchu.peerbanhelper.module.impl.monitor.SwarmTrackingModule;
 import com.ghostchu.peerbanhelper.module.impl.rule.*;
 import com.ghostchu.peerbanhelper.module.impl.webapi.*;
 import com.ghostchu.peerbanhelper.util.CommonUtil;
+import com.ghostchu.peerbanhelper.util.iocache.PBHCache;
 import com.ghostchu.peerbanhelper.util.rule.ModuleMatchCache;
 import com.ghostchu.peerbanhelper.web.JavalinWebContainer;
 import com.ghostchu.peerbanhelper.web.Role;
@@ -171,8 +172,9 @@ class OpenApiCoverageTest {
                     if (field.getType() == JavalinWebContainer.class) {
                         field.setAccessible(true);
                         field.set(module, container);
-                    } else if (field.isAnnotationPresent(
-                            org.springframework.beans.factory.annotation.Autowired.class)) {
+                    } else if (field.getType() == PBHCache.class
+                            || field.isAnnotationPresent(
+                                    org.springframework.beans.factory.annotation.Autowired.class)) {
                         field.setAccessible(true);
                         field.set(module, mock(field.getType()));
                     }

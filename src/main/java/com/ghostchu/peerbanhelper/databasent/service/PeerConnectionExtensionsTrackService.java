@@ -15,6 +15,8 @@ public interface PeerConnectionExtensionsTrackService extends IService<PeerConne
 
     void withFlushLock(@NotNull Runnable action);
 
+    void startCache();
+
     void closeCache() throws Exception;
 
     int deleteEntries(@NotNull List<PeerConnectionExtensionsTrackEntity> entities);

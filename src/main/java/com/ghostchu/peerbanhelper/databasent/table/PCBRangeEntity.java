@@ -55,6 +55,12 @@ public final class PCBRangeEntity extends AbstractCanDirtyEntity implements Seri
     @TableField(value = "last_torrent_completed_size")
     private long lastTorrentCompletedSize;
 
+    public PCBRangeEntity snapshot() {
+        return new PCBRangeEntity(id, range, torrentId, lastReportProgress, lastReportUploaded,
+                trackingUploadedIncreaseTotal, rewindCounter, progressDifferenceCounter, firstTimeSeen,
+                lastTimeSeen, downloader, banDelayWindowEndAt, fastPcbTestExecuteAt, lastTorrentCompletedSize);
+    }
+
     public void setId(Long id) {
         if (Objects.equals(this.id, id)) return;
         this.id = id;

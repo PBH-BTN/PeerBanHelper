@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 class TrackedSwarmCleanupTest {
 
@@ -116,6 +117,40 @@ class TrackedSwarmCleanupTest {
     }
 
     @Test
+    void resetDropsUnflushedChangesAndCountersSurviveAResetByThePeer() throws Exception {
+        var mapper = mock(TrackedSwarmMapper.class);
+        var service = new TrackedSwarmServiceImpl(noopTx()) {{
+            this.baseMapper = mapper;
+        }};
+        var cache = getCache(service);
+        var key = new TrackedSwarmServiceImpl.CacheKey("192.0.2.1", 6881, "hash", "dl");
+        var ip = new IPAddressString(key.ip()).getAddress();
+        var peer = mock(Peer.class);
+        when(peer.getPeerAddress()).thenReturn(new PeerAddress(key.ip(), 6881, null, 0, null, 0,
+                key.ip(), ip, 6881, false, false));
+        var downloader = mock(Downloader.class);
+        var torrent = mock(Torrent.class);
+        when(downloader.getId()).thenReturn("dl");
+        when(torrent.getHash()).thenReturn("hash");
+        var current = new TrackedSwarmEntity();
+        current.setUploaded(100);
+        current.setUploadedOffset(100);
+        cache.put(key, current);
+        when(peer.getUploaded()).thenReturn(150L);
+        service.syncPeers(downloader, torrent, peer);
+        when(peer.getUploaded()).thenReturn(20L);
+        service.syncPeers(downloader, torrent, peer);
+        service.flushAll();
+        verify(mapper).upsert(argThat(row -> row.getUploaded() == 170 && row.getUploadedOffset() == 20));
+        when(peer.getUploaded()).thenReturn(30L);
+        service.syncPeers(downloader, torrent, peer);
+        service.resetTable();
+        service.closeCache();
+        verify(mapper).resetTable();
+        verifyNoMoreInteractions(mapper);
+    }
+
+    @Test
     void syncPeersRefreshesStaleLastTimeSeenWithoutOtherChanges() throws Exception {
         var service = new TrackedSwarmServiceImpl(noopTx());
         var cache = getCache(service);
@@ -165,7 +200,7 @@ class TrackedSwarmCleanupTest {
                 flags.getLtStdString(), recent, recent, 0, 0, List.of()
         );
         entity.setDirty(false);
-        cache.get(key, () -> entity);
+        cache.compute(key, () -> entity, _ -> null);
 
         // Recent timestamp with no field changes should stay clean
         service.syncPeers(downloader, torrent, peer);

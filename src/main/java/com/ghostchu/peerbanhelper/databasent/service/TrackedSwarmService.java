@@ -19,6 +19,8 @@ public interface TrackedSwarmService extends IService<TrackedSwarmEntity> {
 
     void flushAll();
 
+    void startCache();
+
     void closeCache() throws Exception;
 
     void resetTable();

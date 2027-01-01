@@ -6,6 +6,7 @@ import com.ghostchu.peerbanhelper.banpipeline.PipelineTask;
 import com.ghostchu.peerbanhelper.banpipeline.data.FetchedPeersBatch;
 import com.ghostchu.peerbanhelper.module.BatchMonitorFeatureModule;
 import com.ghostchu.peerbanhelper.module.ModuleManager;
+import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.concurrent.Executor;
@@ -13,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
+@Slf4j
 public class RunMonitorModuleOrgan extends BanOrgan<FetchedPeersBatch, FetchedPeersBatch> {
     private final ModuleManager moduleManager;
 
@@ -28,8 +30,13 @@ public class RunMonitorModuleOrgan extends BanOrgan<FetchedPeersBatch, FetchedPe
     public void digest(FetchedPeersBatch input, Consumer<FetchedPeersBatch> outlet, PipelineTask<?> wrapper) throws RuntimeException {
         wrapper.setComment(false, "Parallel notifying batch monitor modules for torrent: " + input.torrent().getId());
         moduleManager.getInvocations(BatchMonitorFeatureModule.class).parallelStream()
-                .forEach(invocation -> invocation.invoke(m ->
-                        m.onPeersRetrieved(input.downloader(), input.torrent(), input.peers(), wrapper)));
+                .forEach(invocation -> {
+                    try {
+                        invocation.invoke(m -> m.onPeersRetrieved(input.downloader(), input.torrent(), input.peers(), wrapper));
+                    } catch (RuntimeException e) {
+                        log.warn("Monitor {} failed for torrent {}", invocation.name(), input.torrent().getId(), e);
+                    }
+                });
         outlet.accept(input);
     }
 }

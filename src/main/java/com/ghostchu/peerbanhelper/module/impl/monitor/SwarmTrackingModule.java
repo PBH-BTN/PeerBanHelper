@@ -15,6 +15,7 @@ import com.ghostchu.peerbanhelper.text.TranslationComponent;
 import com.ghostchu.peerbanhelper.util.CommonUtil;
 import com.ghostchu.peerbanhelper.util.backgroundtask.BackgroundTaskManager;
 import com.ghostchu.peerbanhelper.util.backgroundtask.FunctionalBackgroundTask;
+import com.ghostchu.peerbanhelper.util.iocache.PBHCache;
 import com.ghostchu.peerbanhelper.util.query.Orderable;
 import com.ghostchu.peerbanhelper.util.query.PBHPage;
 import com.ghostchu.peerbanhelper.util.query.Pageable;
@@ -96,6 +97,7 @@ public final class SwarmTrackingModule extends AbstractFeatureModule implements 
      */
     @Override
     public void onEnable() {
+        trackedSwarmDao.startCache();
         Main.getEventBus().register(this);
         javalinWebContainer
                 .documentedRoutes()
@@ -105,7 +107,7 @@ public final class SwarmTrackingModule extends AbstractFeatureModule implements 
                 .get("/api/modules/swarm-tracking/details", this::handleDetails, Role.USER_READ);
         trackedSwarmDao.resetTable();
         registerScheduledTask(
-                trackedSwarmDao::flushAll,
+                PBHCache.periodic(trackedSwarmDao::flushAll),
                 0,
                 getConfig().getLong("data-flush-interval"),
                 TimeUnit.MILLISECONDS);

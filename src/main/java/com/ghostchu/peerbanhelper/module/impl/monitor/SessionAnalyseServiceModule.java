@@ -13,10 +13,10 @@ import com.ghostchu.peerbanhelper.module.AbstractFeatureModule;
 import com.ghostchu.peerbanhelper.module.BatchMonitorFeatureModule;
 import com.ghostchu.peerbanhelper.text.Lang;
 import com.ghostchu.peerbanhelper.text.TranslationComponent;
-import com.ghostchu.peerbanhelper.util.CommonUtil;
 import com.ghostchu.peerbanhelper.util.TimeUtil;
 import com.ghostchu.peerbanhelper.util.backgroundtask.BackgroundTaskManager;
 import com.ghostchu.peerbanhelper.util.backgroundtask.FunctionalBackgroundTask;
+import com.ghostchu.peerbanhelper.util.iocache.PBHCache;
 import com.ghostchu.simplereloadlib.ReloadResult;
 import com.ghostchu.simplereloadlib.Reloadable;
 import io.sentry.Sentry;
@@ -75,11 +75,12 @@ public class SessionAnalyseServiceModule extends AbstractFeatureModule implement
 
     @Override
     public void onEnable() {
+        connectionMetricsTrackDao.startCache();
         reloadConfig();
         this.cleanupInterval = getConfig().getLong("cleanup-interval");
         this.dataFlushInterval = getConfig().getLong("data-flush-interval");
-        CommonUtil.getBgCleanupScheduler().scheduleWithFixedDelay(this::cleanup, 0, this.cleanupInterval, TimeUnit.MILLISECONDS);
-        registerScheduledTask(this::flushData, 0, this.dataFlushInterval, TimeUnit.MILLISECONDS);
+        registerCleanupTask(this::cleanup, this.cleanupInterval, TimeUnit.MILLISECONDS);
+        registerScheduledTask(PBHCache.periodic(this::flushData), 0, this.dataFlushInterval, TimeUnit.MILLISECONDS);
         Main.getReloadManager().register(this);
     }
 
@@ -121,7 +122,14 @@ public class SessionAnalyseServiceModule extends AbstractFeatureModule implement
 
     @Override
     public void onDisable() {
-        flushData();
+        try {
+            flushData();
+        } finally {
+            closeCache();
+        }
+    }
+
+    private void closeCache() {
         try {
             connectionMetricsTrackDao.closeCache();
         } catch (Exception e) {
