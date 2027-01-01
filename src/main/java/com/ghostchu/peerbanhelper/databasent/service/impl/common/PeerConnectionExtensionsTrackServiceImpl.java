@@ -1,5 +1,6 @@
 package com.ghostchu.peerbanhelper.databasent.service.impl.common;
 
+import com.ghostchu.peerbanhelper.ExternalSwitch;
 import com.ghostchu.peerbanhelper.bittorrent.peer.Peer;
 import com.ghostchu.peerbanhelper.bittorrent.torrent.Torrent;
 import com.ghostchu.peerbanhelper.databasent.mapper.java.PeerConnectionExtensionsTrackMapper;
@@ -23,6 +24,7 @@ import java.util.concurrent.ExecutionException;
 public class PeerConnectionExtensionsTrackServiceImpl extends AbstractCommonService<PeerConnectionExtensionsTrackMapper, PeerConnectionExtensionsTrackEntity> implements PeerConnectionExtensionsTrackService {
 
     private final PBHCache<@NotNull CacheKey, @NotNull PeerConnectionExtensionsTrackEntity> cache = new PBHCache<>(
+            ExternalSwitch.parseInt("pbh.module.extension-analyse-service-module.cache-size", 8000),
             value -> value, this::batchFlushDatabase);
 
     @Autowired

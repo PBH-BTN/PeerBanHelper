@@ -65,8 +65,10 @@ import java.util.concurrent.TimeUnit;
 @Slf4j
 public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implements Reloadable {
     private final PBHCache<@NotNull CacheKeyPrefix, @NotNull PCBRangeEntity> prefixCache = new PBHCache<>(
+            ExternalSwitch.parseInt("pbh.pcb.prefix-cache-size", 1024),
             PCBRangeEntity::snapshot, this::batchFlushBackDatabasePrefix);
     private final PBHCache<@NotNull CacheKeyAddr, @NotNull PCBAddressEntity> addrCache = new PBHCache<>(
+            ExternalSwitch.parseInt("pbh.pcb.address-cache-size", 1024),
             PCBAddressEntity::snapshot, this::batchFlushBackDatabaseAddr);
     private final Cache<@NotNull String, @NotNull Long> completedSizeHighWater = CacheBuilder.newBuilder()
             .maximumSize(4096)

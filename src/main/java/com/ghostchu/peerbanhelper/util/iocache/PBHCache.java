@@ -6,6 +6,7 @@ import lombok.extern.slf4j.Slf4j;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -38,6 +39,9 @@ public final class PBHCache<K, V> implements AutoCloseable {
     private record Write<K, V>(K key, Entry<V> entry, long version, V value) {}
 
     private final ConcurrentHashMap<K, Entry<V>> entries = new ConcurrentHashMap<>();
+    // Admission, removal and recency changes are atomic. Never wait for an entry or I/O under this lock.
+    private final LinkedHashSet<K> lru = new LinkedHashSet<>();
+    private final int maximumSize;
     private final ReentrantReadWriteLock lifecycle = new ReentrantReadWriteLock();
     private final long idleNanos;
     private final UnaryOperator<V> snapshot;
@@ -47,11 +51,13 @@ public final class PBHCache<K, V> implements AutoCloseable {
     private long nextSweep;
     private boolean retry;
 
-    public PBHCache(UnaryOperator<V> snapshot, Consumer<List<V>> writer) {
-        this(Duration.ofMinutes(3), snapshot, writer);
+    public PBHCache(int maximumSize, UnaryOperator<V> snapshot, Consumer<List<V>> writer) {
+        this(maximumSize, Duration.ofMinutes(3), snapshot, writer);
     }
 
-    PBHCache(Duration idle, UnaryOperator<V> snapshot, Consumer<List<V>> writer) {
+    PBHCache(int maximumSize, Duration idle, UnaryOperator<V> snapshot, Consumer<List<V>> writer) {
+        if (maximumSize < 0) throw new IllegalArgumentException("Negative cache capacity");
+        this.maximumSize = maximumSize;
         this.idleNanos = idle.toNanos();
         this.snapshot = snapshot;
         this.writer = writer;
@@ -118,29 +124,97 @@ public final class PBHCache<K, V> implements AutoCloseable {
     }
 
     private <R> R access(K key, Function<Entry<V>, R> action) {
+        if (maximumSize > 0) return accessBounded(key, action);
+        // Capacity zero keeps no resident data. A failed write remains available for retry.
+        synchronized (this) {
+            R result = accessBounded(key, action);
+            evictOldest(key);
+            return result;
+        }
+    }
+
+    private <R> R accessBounded(K key, Function<Entry<V>, R> action) {
         var lock = lifecycle.readLock();
-        lock.lock();
-        try {
-            if (closed) throw new IllegalStateException("Cache closed");
-            while (true) {
-                var entry = entries.computeIfAbsent(key, _ -> {
-                    if (heapUsage() >= STOP_ADMISSION_HEAP) {
-                        throw new IllegalStateException("Insufficient heap for a new cache entry");
-                    }
-                    return new Entry<>();
-                });
-                synchronized (entry) {
-                    if (entries.get(key) != entry) continue; // Reclaimed while waiting.
-                    try {
-                        return action.apply(entry);
-                    } finally {
-                        entry.lastAccess = System.nanoTime();
-                        if (entry.value == null) entries.remove(key, entry);
+        while (true) {
+            lock.lock();
+            try {
+                if (closed) throw new IllegalStateException("Cache closed");
+                var entry = lookup(key);
+                if (entry != null) {
+                    synchronized (entry) {
+                        if (entries.get(key) != entry) continue;
+                        try {
+                            return action.apply(entry);
+                        } finally {
+                            entry.lastAccess = System.nanoTime();
+                            if (entry.value == null) remove(key, entry);
+                        }
                     }
                 }
+            } finally {
+                lock.unlock();
             }
-        } finally {
-            lock.unlock();
+            // close/discard take the writer monitor before the lifecycle lock.
+            evictOldest(key);
+        }
+    }
+
+    private Entry<V> lookup(K key) {
+        synchronized (lru) {
+            var entry = entries.get(key);
+            if (entry == null) {
+                if (lru.size() >= Math.max(1, maximumSize)) return null;
+                if (heapUsage() >= STOP_ADMISSION_HEAP) {
+                    throw new IllegalStateException("Insufficient heap for a new cache entry");
+                }
+                entry = new Entry<>();
+                entries.put(key, entry);
+            }
+            lru.addLast(key);
+            return entry;
+        }
+    }
+
+    private void remove(K key, Entry<V> entry) {
+        synchronized (lru) {
+            if (entries.remove(key, entry)) lru.remove(key);
+        }
+    }
+
+    private synchronized void evictOldest(K requested) {
+        K oldest;
+        Entry<V> entry;
+        synchronized (lru) {
+            if (lru.isEmpty() || lru.size() < maximumSize) return;
+            if (maximumSize > 0 && entries.containsKey(requested)) return;
+            oldest = lru.getFirst();
+            entry = entries.get(oldest);
+        }
+        synchronized (entry) {
+            if (!entry.dirty) {
+                removeIfOldest(oldest, entry);
+                return;
+            }
+        }
+        // Pre-flush a bounded group of cold entries, but reclaim only the one slot needed.
+        List<K> cold;
+        synchronized (lru) {
+            cold = lru.stream().limit(Math.max(1, Math.min(BATCH_SIZE, maximumSize / 8))).toList();
+        }
+        var batch = new ArrayList<Write<K, V>>();
+        for (K key : cold) {
+            var candidate = entries.get(key);
+            if (candidate != null) collect(key, candidate, batch, Mode.FLUSH);
+        }
+        write(batch, Mode.FLUSH);
+        synchronized (entry) {
+            if (!entry.dirty) removeIfOldest(oldest, entry);
+        }
+    }
+
+    private void removeIfOldest(K key, Entry<V> entry) {
+        synchronized (lru) {
+            if (!lru.isEmpty() && lru.getFirst().equals(key)) remove(key, entry);
         }
     }
 
@@ -163,7 +237,7 @@ public final class PBHCache<K, V> implements AutoCloseable {
             // Release clean entries even when the first database write fails.
             entries.forEach((key, entry) -> {
                 synchronized (entry) {
-                    if (!entry.dirty) entries.remove(key, entry);
+                    if (!entry.dirty) remove(key, entry);
                 }
             });
         }
@@ -191,7 +265,7 @@ public final class PBHCache<K, V> implements AutoCloseable {
             if (entry.dirty) {
                 batch.add(new Write<>(key, entry, entry.version, snapshot.apply(entry.value)));
             } else if (mode != Mode.FLUSH) {
-                entries.remove(key, entry);
+                remove(key, entry);
             }
         }
     }
@@ -211,7 +285,7 @@ public final class PBHCache<K, V> implements AutoCloseable {
                 entry.dirty = false;
                 if (entry.value instanceof CanDirty tracked) tracked.setDirty(false);
                 if (mode == Mode.PRESSURE || (mode == Mode.IDLE && System.nanoTime() - entry.lastAccess >= idleNanos)) {
-                    entries.remove(item.key(), entry);
+                    remove(item.key(), entry);
                 }
             }
         }
@@ -227,7 +301,9 @@ public final class PBHCache<K, V> implements AutoCloseable {
         lock.lock();
         try {
             delete.run();
-            entries.keySet().removeIf(matches);
+            entries.forEach((key, entry) -> {
+                if (matches.test(key)) remove(key, entry);
+            });
         } finally {
             lock.unlock();
         }
@@ -243,6 +319,7 @@ public final class PBHCache<K, V> implements AutoCloseable {
             maintenance = null;
             flushAll();
             entries.clear();
+            lru.clear();
         } finally {
             lock.unlock();
         }

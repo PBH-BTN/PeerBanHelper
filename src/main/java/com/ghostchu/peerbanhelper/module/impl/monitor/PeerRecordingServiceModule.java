@@ -43,7 +43,9 @@ public class PeerRecordingServiceModule extends AbstractFeatureModule implements
     private TransactionTemplate transactionTemplate;
 
     private final PBHCache<CacheKey, PeerRecordServiceImpl.PeerRecordCachingEntire> diskWriteCache =
-            new PBHCache<>(PeerRecordServiceImpl.PeerRecordCachingEntire::snapshot, this::batchFlushDatabase);
+            new PBHCache<>(
+                    ExternalSwitch.parseInt("pbh.module.peerRecordingServiceModule.diskWriteCache.size", 3500),
+                    PeerRecordServiceImpl.PeerRecordCachingEntire::snapshot, this::batchFlushDatabase);
 
     private long dataRetentionTime;
     @Autowired

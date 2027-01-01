@@ -23,7 +23,7 @@ class PBHCacheTest {
         var entered = new CountDownLatch(1);
         var release = new CountDownLatch(1);
         var writes = new ArrayList<Integer>();
-        var cache = new PBHCache<Integer, AtomicInteger>(v -> new AtomicInteger(v.get()),
+        var cache = new PBHCache<Integer, AtomicInteger>(16, v -> new AtomicInteger(v.get()),
                 batch -> batch.forEach(v -> writes.add(v.get())));
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             var results = IntStream.range(0, 100).mapToObj(_ -> executor.submit(() ->
@@ -53,7 +53,7 @@ class PBHCacheTest {
         var entered = new CountDownLatch(1);
         var release = new CountDownLatch(1);
         var saved = new ArrayList<Long>();
-        var cache = new PBHCache<Integer, PCBRangeEntity>(PCBRangeEntity::snapshot, batch -> {
+        var cache = new PBHCache<Integer, PCBRangeEntity>(16, PCBRangeEntity::snapshot, batch -> {
             entered.countDown();
             await(release);
             saved.add(batch.getFirst().getLastReportUploaded());
@@ -83,7 +83,7 @@ class PBHCacheTest {
     void failureRetainsDirtyDataButDoesNotPinCleanEntries() {
         var failures = new AtomicInteger();
         var saved = new ArrayList<Integer>();
-        var cache = new PBHCache<Integer, Integer>(v -> v, batch -> {
+        var cache = new PBHCache<Integer, Integer>(16, v -> v, batch -> {
             if (failures.getAndDecrement() > 0) throw new IllegalStateException("rollback");
             saved.addAll(batch);
         });
@@ -104,10 +104,10 @@ class PBHCacheTest {
     }
 
     @Test
-    void activeSetOutlivesOldLimitAndFlushesInSmallBatches() {
+    void activeSetWithinCapacityFlushesInSmallBatches() {
         var loads = new AtomicInteger();
         var writes = new AtomicInteger();
-        var cache = new PBHCache<Integer, AtomicInteger>(v -> new AtomicInteger(v.get()), batch -> {
+        var cache = new PBHCache<Integer, AtomicInteger>(10_000, v -> new AtomicInteger(v.get()), batch -> {
             assertTrue(batch.size() <= 256);
             writes.addAndGet(batch.size());
         });
@@ -131,7 +131,7 @@ class PBHCacheTest {
     @Test
     void consumedObservationsRequireANewSampleAndResetDiscardsOldWrites() {
         var saved = new ArrayList<String>();
-        var cache = new PBHCache<String, String>(v -> v, saved::addAll);
+        var cache = new PBHCache<String, String>(16, v -> v, saved::addAll);
         cache.put("today", "a");
         cache.put("today", "b");
         cache.withFlushLock(() -> {
@@ -154,7 +154,7 @@ class PBHCacheTest {
     @Test
     void idleWriteEvictsAndMaintenanceRestartsAfterClose() throws Exception {
         var saved = new ArrayList<Integer>();
-        var cache = new PBHCache<Integer, Integer>(Duration.ZERO, v -> v, saved::addAll);
+        var cache = new PBHCache<Integer, Integer>(16, Duration.ZERO, v -> v, saved::addAll);
         cache.put(1, 1);
         cache.maintain(false);
         assertEquals(List.of(1), saved);
@@ -178,7 +178,7 @@ class PBHCacheTest {
     @Test
     void loaderFailureDoesNotPoisonTheKeyOrFlushOtherEntries() {
         var saved = new ArrayList<Integer>();
-        var cache = new PBHCache<Integer, Integer>(v -> v, saved::addAll);
+        var cache = new PBHCache<Integer, Integer>(16, v -> v, saved::addAll);
         cache.put(1, 1);
         assertThrows(IllegalStateException.class, () ->
                 cache.compute(2, () -> { throw new IllegalStateException("load"); }, v -> v));
@@ -188,6 +188,96 @@ class PBHCacheTest {
         assertEquals(List.of(2), saved);
         cache.close();
         assertEquals(List.of(2, 1), saved);
+    }
+
+    @Test
+    void hitPromotesAnEntryAndFlushDoesNotChangeRecency() {
+        var saved = new ArrayList<Integer>();
+        var cache = new PBHCache<Integer, Integer>(2, v -> v, saved::addAll);
+        cache.put(1, 10);
+        cache.put(2, 20);
+        cache.compute(1, () -> fail("unexpected miss"), v -> v);
+        cache.flushAll();
+        cache.put(3, 30);
+        assertEquals(10, cache.compute(1, () -> fail("lost hot key"), v -> v).intValue());
+        assertEquals(22, cache.compute(2, () -> 22, v -> v).intValue());
+        assertTrue(saved.contains(30));
+    }
+
+    @Test
+    void failedEvictionKeepsTheOldValueAndBlocksAdmissionUntilRetry() {
+        var attempts = new AtomicInteger();
+        var saved = new ArrayList<Integer>();
+        var cache = new PBHCache<Integer, Integer>(1, v -> v, batch -> {
+            if (attempts.getAndIncrement() == 0) throw new IllegalStateException("rollback");
+            saved.addAll(batch);
+        });
+        cache.put(1, 10);
+        assertThrows(IllegalStateException.class, () -> cache.compute(2, () -> fail("admitted"), v -> v));
+        assertEquals(10, cache.compute(1, () -> fail("lost dirty value"), v -> v).intValue());
+        cache.put(2, 20);
+        assertEquals(List.of(10), saved);
+        cache.close();
+        assertEquals(List.of(10, 20), saved);
+    }
+
+    @Test
+    void promotionDuringEvictionPreservesTheNewVersion() throws Exception {
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var saved = new ArrayList<Integer>();
+        var cache = new PBHCache<Integer, Integer>(2, v -> v, batch -> {
+            entered.countDown();
+            await(release);
+            saved.addAll(batch);
+        });
+        cache.put(1, 10);
+        cache.put(2, 20);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var eviction = executor.submit(() -> cache.put(3, 30));
+            try {
+                await(entered);
+                cache.put(1, 11);
+            } finally {
+                release.countDown();
+            }
+            eviction.get();
+        }
+        assertEquals(11, cache.compute(1, () -> fail("evicted a promoted key"), v -> v).intValue());
+        assertEquals(List.of(10, 20), saved);
+        cache.close();
+        assertEquals(List.of(10, 11, 20, 30), saved.stream().sorted().toList());
+    }
+
+    @Test
+    void zeroCapacityWritesThroughAndNegativeCapacityFails() {
+        var saved = new ArrayList<Integer>();
+        assertThrows(IllegalArgumentException.class, () -> new PBHCache<Integer, Integer>(-1, v -> v, saved::addAll));
+        var cache = new PBHCache<Integer, Integer>(0, v -> v, saved::addAll);
+        cache.put(1, 10);
+        cache.compute(1, () -> 11, v -> v);
+        assertEquals(List.of(10, 11), saved);
+    }
+
+    @Test
+    void concurrentChurnPreservesEveryIncrementAcrossEvictions() throws Exception {
+        record Counter(int key, AtomicInteger value) {}
+        var stored = new java.util.concurrent.atomic.AtomicIntegerArray(32);
+        var cache = new PBHCache<Integer, Counter>(4,
+                c -> new Counter(c.key(), new AtomicInteger(c.value().get())),
+                batch -> batch.forEach(c -> stored.set(c.key(), c.value().get())));
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var jobs = IntStream.range(0, 8).mapToObj(offset -> executor.submit(() -> {
+                for (int i = 0; i < 320; i++) {
+                    int key = (offset + i) % stored.length();
+                    cache.compute(key, () -> new Counter(key, new AtomicInteger(stored.get(key))),
+                            c -> c.value().incrementAndGet());
+                }
+            })).toList();
+            for (var job : jobs) job.get();
+        }
+        cache.close();
+        for (int key = 0; key < stored.length(); key++) assertEquals(80, stored.get(key));
     }
 
     private static void await(CountDownLatch latch) {

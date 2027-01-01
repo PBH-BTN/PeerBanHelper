@@ -2,6 +2,7 @@ package com.ghostchu.peerbanhelper.databasent.service.impl.common;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.ghostchu.peerbanhelper.ExternalSwitch;
 import com.ghostchu.peerbanhelper.bittorrent.peer.Peer;
 import com.ghostchu.peerbanhelper.bittorrent.torrent.Torrent;
 import com.ghostchu.peerbanhelper.databasent.mapper.java.TrackedSwarmMapper;
@@ -28,6 +29,7 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
     private static final Duration LAST_TIME_SEEN_REFRESH_INTERVAL = Duration.ofHours(1);
     private final AtomicLong purgedCount = new AtomicLong(0);
     private final PBHCache<@NotNull CacheKey, @NotNull TrackedSwarmEntity> cache = new PBHCache<>(
+            ExternalSwitch.parseInt("pbh.module.swarm-tracking-module.cache-size", 4000),
             TrackedSwarmEntity::snapshot, this::batchFlushDatabase);
 
     public TrackedSwarmServiceImpl(@NotNull TransactionTemplate transactionTemplate) {
