@@ -22,6 +22,7 @@ import java.net.InetAddress;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
 @Service
@@ -52,6 +53,11 @@ public class PeerConnectionExtensionsTrackServiceImpl extends AbstractCommonServ
     @Override
     public void withFlushLock(@NotNull Runnable action) {
         cache.withFlushLock(action);
+    }
+
+    @Override
+    public void discardCacheExcept(@NotNull OffsetDateTime timeframeAt) {
+        cache.discardIf(key -> !timeframeAt.equals(key.timeframeAt()));
     }
 
 
@@ -88,46 +94,56 @@ public class PeerConnectionExtensionsTrackServiceImpl extends AbstractCommonServ
                 torrent.getSize(),
                 torrent.isPrivate()
         ));
-        OffsetDateTime timeframeAt = TimeUtil.getStartOfToday(System.currentTimeMillis());
-        for (Peer peer : peers) {
-            if (peer.isHandshaking()) continue;
-            List<String> extensions = peer.getExtensions();
-            if (extensions == null || extensions.isEmpty()) continue;
-            String compressedAddress = peer.getPeerAddress().getAddress().toCompressedString();
-            int port = peer.getPeerAddress().getPort();
-            for (String extension : extensions) {
-                if (extension == null || extension.isBlank()) continue;
-                CacheKey cacheKey = new CacheKey(
-                        timeframeAt,
-                        downloader.getId(),
-                        torrentEntity.getId(),
-                        compressedAddress,
-                        port,
-                        extension
-                );
-                PeerConnectionExtensionsTrackEntity trackEntity = cache.get(cacheKey, () -> {
-                    PeerConnectionExtensionsTrackEntity entity = baseMapper.selectOne(new LambdaQueryWrapper<PeerConnectionExtensionsTrackEntity>()
-                            .eq(PeerConnectionExtensionsTrackEntity::getTimeframeAt, cacheKey.timeframeAt())
-                            .eq(PeerConnectionExtensionsTrackEntity::getDownloader, cacheKey.downloader())
-                            .eq(PeerConnectionExtensionsTrackEntity::getTorrentId, cacheKey.torrentId())
-                            .eq(PeerConnectionExtensionsTrackEntity::getAddress, InetAddress.getByName(cacheKey.address()))
-                            .eq(PeerConnectionExtensionsTrackEntity::getPort, cacheKey.port())
-                            .eq(PeerConnectionExtensionsTrackEntity::getExtension, cacheKey.extension())
-                    );
-                    if (entity == null) {
-                        entity = new PeerConnectionExtensionsTrackEntity();
-                        entity.setTimeframeAt(cacheKey.timeframeAt());
+        AtomicReference<ExecutionException> failure = new AtomicReference<>();
+        cache.withFlushLock(() -> {
+            OffsetDateTime timeframeAt = TimeUtil.getStartOfToday(System.currentTimeMillis());
+            try {
+                for (Peer peer : peers) {
+                    if (peer.isHandshaking()) continue;
+                    List<String> extensions = peer.getExtensions();
+                    if (extensions == null || extensions.isEmpty()) continue;
+                    String compressedAddress = peer.getPeerAddress().getAddress().toCompressedString();
+                    int port = peer.getPeerAddress().getPort();
+                    for (String extension : extensions) {
+                        if (extension == null || extension.isBlank()) continue;
+                        CacheKey cacheKey = new CacheKey(
+                                timeframeAt,
+                                downloader.getId(),
+                                torrentEntity.getId(),
+                                compressedAddress,
+                                port,
+                                extension
+                        );
+                        PeerConnectionExtensionsTrackEntity trackEntity = cache.get(cacheKey, () -> {
+                            PeerConnectionExtensionsTrackEntity entity = baseMapper.selectOne(new LambdaQueryWrapper<PeerConnectionExtensionsTrackEntity>()
+                                    .eq(PeerConnectionExtensionsTrackEntity::getTimeframeAt, cacheKey.timeframeAt())
+                                    .eq(PeerConnectionExtensionsTrackEntity::getDownloader, cacheKey.downloader())
+                                    .eq(PeerConnectionExtensionsTrackEntity::getTorrentId, cacheKey.torrentId())
+                                    .eq(PeerConnectionExtensionsTrackEntity::getAddress, InetAddress.getByName(cacheKey.address()))
+                                    .eq(PeerConnectionExtensionsTrackEntity::getPort, cacheKey.port())
+                                    .eq(PeerConnectionExtensionsTrackEntity::getExtension, cacheKey.extension())
+                            );
+                            if (entity == null) {
+                                entity = new PeerConnectionExtensionsTrackEntity();
+                                entity.setTimeframeAt(cacheKey.timeframeAt());
+                            }
+                            return entity;
+                        });
+                        trackEntity.setPeerId(peer.getPeerId());
+                        trackEntity.setClientName(peer.getClientName());
+                        trackEntity.setExtension(extension);
+                        trackEntity.setDownloader(downloader.getId());
+                        trackEntity.setTorrentId(torrentEntity.getId());
+                        trackEntity.setAddress(peer.getPeerAddress().getAddress().toInetAddress());
+                        trackEntity.setPort(port);
                     }
-                    return entity;
-                });
-                trackEntity.setPeerId(peer.getPeerId());
-                trackEntity.setClientName(peer.getClientName());
-                trackEntity.setExtension(extension);
-                trackEntity.setDownloader(downloader.getId());
-                trackEntity.setTorrentId(torrentEntity.getId());
-                trackEntity.setAddress(peer.getPeerAddress().getAddress().toInetAddress());
-                trackEntity.setPort(port);
+                }
+            } catch (ExecutionException e) {
+                failure.set(e);
             }
+        });
+        if (failure.get() != null) {
+            throw failure.get();
         }
     }
 

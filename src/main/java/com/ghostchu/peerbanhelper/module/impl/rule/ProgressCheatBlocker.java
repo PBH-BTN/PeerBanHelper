@@ -261,6 +261,15 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
         String hwKey = downloader.getId() + ":" + torrent.getId();
         long highWaterCompletedSize = completedSizeHighWater.asMap().merge(hwKey, torrent.getCompletedSize(), Math::max);
         if (!isUploadingToPeer(peer)) {
+            syncUploadBaselineIfTracked(
+                    downloader.getId(),
+                    torrent.getId(),
+                    peerPrefixString,
+                    peerIp.toInetAddress(),
+                    peer.getPeerAddress().getPort(),
+                    peer.getUploaded(),
+                    highWaterCompletedSize
+            );
             return pass(structuredData);
         }
         task.setComment(true, "Loading data from DB for: " + prefix);
@@ -629,6 +638,50 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
 
     private boolean fileTooSmall(long torrentSize) {
         return torrentSize < torrentMinimumSize;
+    }
+
+    private void syncUploadBaselineIfTracked(
+            String downloader,
+            String torrentId,
+            String peerAddressPrefix,
+            InetAddress peerAddressIp,
+            int port,
+            long reportedUploaded,
+            long highWaterCompletedSize
+    ) {
+        CacheKeyAddr cacheKeyAddr = new CacheKeyAddr(downloader, torrentId, peerAddressIp);
+        PCBAddressEntity addrEntity = addrCache.getIfPresent(cacheKeyAddr);
+        if (addrEntity == null) {
+            addrCache.flushPendingRemovals();
+            addrEntity = pcbAddressDao.fetchFromDatabase(torrentId, peerAddressIp, port, downloader);
+            if (addrEntity != null) {
+                addrCache.put(cacheKeyAddr, addrEntity);
+            }
+        }
+        if (addrEntity != null) {
+            addrEntity.setLastReportUploaded(reportedUploaded);
+            addrEntity.setLastTorrentCompletedSize(Math.max(highWaterCompletedSize, addrEntity.getLastTorrentCompletedSize()));
+            if (addrEntity.isDirty()) {
+                addrEntity.setLastTimeSeen(OffsetDateTime.now());
+            }
+        }
+
+        CacheKeyPrefix cacheKeyPrefix = new CacheKeyPrefix(downloader, torrentId, peerAddressPrefix);
+        PCBRangeEntity rangeEntity = prefixCache.getIfPresent(cacheKeyPrefix);
+        if (rangeEntity == null) {
+            prefixCache.flushPendingRemovals();
+            rangeEntity = pcbRangeDao.fetchFromDatabase(torrentId, peerAddressPrefix, downloader);
+            if (rangeEntity != null) {
+                prefixCache.put(cacheKeyPrefix, rangeEntity);
+            }
+        }
+        if (rangeEntity != null) {
+            rangeEntity.setLastReportUploaded(reportedUploaded);
+            rangeEntity.setLastTorrentCompletedSize(Math.max(highWaterCompletedSize, rangeEntity.getLastTorrentCompletedSize()));
+            if (rangeEntity.isDirty()) {
+                rangeEntity.setLastTimeSeen(OffsetDateTime.now());
+            }
+        }
     }
 
     @NotNull

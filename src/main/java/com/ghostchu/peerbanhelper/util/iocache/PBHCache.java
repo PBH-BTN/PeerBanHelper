@@ -15,6 +15,7 @@ import java.util.Queue;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 @Slf4j
@@ -68,10 +69,17 @@ public class PBHCache<K, V> implements RemovalListener<K, V>, AutoCloseable, Cac
         pendingRemovals.add(Pair.of(key, value));
     }
 
-    private void flushPendingRemovals() {
-        if (removeCallback == null) return;
+    public void flushPendingRemovals() {
+        if (removeCallback == null || pendingRemovals.isEmpty()) return;
         synchronized (flushLock) {
             flushPendingRemovalsLocked();
+        }
+    }
+
+    public void discardIf(@NotNull Predicate<K> keyPredicate) {
+        synchronized (flushLock) {
+            delegate.asMap().keySet().removeIf(keyPredicate);
+            pendingRemovals.removeIf(pair -> keyPredicate.test(pair.getLeft()));
         }
     }
 

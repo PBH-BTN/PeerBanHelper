@@ -49,6 +49,19 @@ public class ExtensionAnalyseServiceModule extends AbstractFeatureModule impleme
     private BackgroundTaskManager backgroundTaskManager;
     private ScheduledFuture<?> schedFuture;
 
+    public ExtensionAnalyseServiceModule() {
+    }
+
+    ExtensionAnalyseServiceModule(
+            PeerConnectionExtensionsTrackService connectionExtensionsTrackDao,
+            PeerConnectionExtensionsService connectionExtensionsDao,
+            TransactionTemplate transactionTemplate
+    ) {
+        this.connectionExtensionsTrackDao = connectionExtensionsTrackDao;
+        this.connectionExtensionsDao = connectionExtensionsDao;
+        this.transactionTemplate = transactionTemplate;
+    }
+
     @Override
     public boolean isConfigurable() {
         return true;
@@ -91,22 +104,30 @@ public class ExtensionAnalyseServiceModule extends AbstractFeatureModule impleme
         Main.getReloadManager().register(this);
     }
 
-    private void flushData() {
-        connectionExtensionsTrackDao.withFlushLock(() -> {
-            connectionExtensionsTrackDao.flushAll();
-            OffsetDateTime startOfToday = TimeUtil.getStartOfToday(System.currentTimeMillis());
-            flushSessions(new LambdaQueryWrapper<PeerConnectionExtensionsTrackEntity>()
-                    .ne(PeerConnectionExtensionsTrackEntity::getTimeframeAt, startOfToday), true);
-            flushSessions(new LambdaQueryWrapper<PeerConnectionExtensionsTrackEntity>()
-                    .eq(PeerConnectionExtensionsTrackEntity::getTimeframeAt, startOfToday), false);
-        });
+    void flushData() {
+        connectionExtensionsTrackDao.withFlushLock(() ->
+                flushDataLocked(TimeUtil.getStartOfToday(System.currentTimeMillis())));
     }
 
-    private void flushSessions(LambdaQueryWrapper<PeerConnectionExtensionsTrackEntity> query, boolean overwrite) {
+    void flushDataLocked(@NotNull OffsetDateTime startOfToday) {
+        connectionExtensionsTrackDao.flushAll();
+        flushSessions(new LambdaQueryWrapper<PeerConnectionExtensionsTrackEntity>()
+                .ne(PeerConnectionExtensionsTrackEntity::getTimeframeAt, startOfToday), true, true);
+        connectionExtensionsTrackDao.discardCacheExcept(startOfToday);
+        flushSessions(new LambdaQueryWrapper<PeerConnectionExtensionsTrackEntity>()
+                .eq(PeerConnectionExtensionsTrackEntity::getTimeframeAt, startOfToday), true, false);
+    }
+
+    private void flushSessions(LambdaQueryWrapper<PeerConnectionExtensionsTrackEntity> query, boolean overwrite, boolean deleteAfterFlush) {
         transactionTemplate.executeWithoutResult(_ -> {
             var sessions = connectionExtensionsTrackDao.list(query);
+            if (sessions.isEmpty()) {
+                return;
+            }
             connectionExtensionsDao.saveAggregating(connectionExtensionsDao.aggregating(sessions), overwrite);
-            connectionExtensionsTrackDao.deleteEntries(sessions);
+            if (deleteAfterFlush) {
+                connectionExtensionsTrackDao.deleteEntries(sessions);
+            }
         });
     }
 

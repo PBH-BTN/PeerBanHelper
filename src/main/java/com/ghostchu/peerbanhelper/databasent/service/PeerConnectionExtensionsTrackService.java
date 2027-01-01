@@ -7,6 +7,7 @@ import com.ghostchu.peerbanhelper.databasent.table.PeerConnectionExtensionsTrack
 import com.ghostchu.peerbanhelper.downloader.Downloader;
 import org.jetbrains.annotations.NotNull;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
 
@@ -14,6 +15,8 @@ public interface PeerConnectionExtensionsTrackService extends IService<PeerConne
     void flushAll();
 
     void withFlushLock(@NotNull Runnable action);
+
+    void discardCacheExcept(@NotNull OffsetDateTime timeframeAt);
 
     int deleteEntries(@NotNull List<PeerConnectionExtensionsTrackEntity> entities);
 
