@@ -177,8 +177,9 @@ class PeerScoringMLTest {
         assertEquals(PeerAction.NO_ACTION, graceRes.action());
         assertEquals("zero_progress_grace", graceRes.structuredData().get("status"));
 
-        // 5. Explainability produces ranked non-empty contributions
+        // 5. Explainability produces ranked non-empty contributions and default LocalContext keeps rate ratio neutral
         float[] vec = PeerFeatureExtractor.extract(publicTorrent, leecher, 900_000_000L, 0L, 600L, 1, null, 0.999);
+        assertEquals(1.0f, vec[PeerFeatureExtractor.FEATURE_NAMES.indexOf("upload_rate_vs_torrent_median")], 1e-5f);
         List<PeerScoringModel.FeatureContribution> top = model.explainTopFeatures(vec, 3);
         assertFalse(top.isEmpty());
 
