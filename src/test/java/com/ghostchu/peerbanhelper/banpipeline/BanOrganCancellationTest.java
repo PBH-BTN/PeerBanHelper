@@ -3,6 +3,9 @@ package com.ghostchu.peerbanhelper.banpipeline;
 import com.ghostchu.peerbanhelper.DownloaderServerImpl;
 import com.ghostchu.peerbanhelper.banpipeline.data.FetchedPeersBatch;
 import com.ghostchu.peerbanhelper.banpipeline.organ.RunCheckModuleOrgan;
+import com.ghostchu.peerbanhelper.banpipeline.organ.RunMonitorModuleOrgan;
+import com.ghostchu.peerbanhelper.module.BatchMonitorFeatureModule;
+import com.ghostchu.peerbanhelper.util.iocache.PBHCache;
 import com.ghostchu.peerbanhelper.bittorrent.peer.Peer;
 import com.ghostchu.peerbanhelper.bittorrent.torrent.Torrent;
 import com.ghostchu.peerbanhelper.downloader.Downloader;
@@ -23,6 +26,28 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class BanOrganCancellationTest {
+    @Test
+    void failedMonitorEvictionStillForwardsBatchToRules() {
+        var cache = new PBHCache<Integer, Integer>(1, v -> v, _ -> { throw new IllegalStateException("rollback"); });
+        cache.put(1, 1);
+        var failing = mock(BatchMonitorFeatureModule.class);
+        var healthy = mock(BatchMonitorFeatureModule.class);
+        doAnswer(_ -> {
+            cache.put(2, 2);
+            return null;
+        }).when(failing).onPeersRetrieved(any(), any(), anyList(), any());
+        var modules = mock(ModuleManager.class);
+        when(modules.getInvocations(BatchMonitorFeatureModule.class)).thenReturn(List.of(
+                new ModuleInvocation<>(failing, "failing", null), new ModuleInvocation<>(healthy, "healthy", null)));
+        var organ = new RunMonitorModuleOrgan(Runnable::run, Runnable::run, null, null, 1, TimeUnit.SECONDS, modules);
+        var input = new FetchedPeersBatch(mock(Downloader.class), mock(Torrent.class), List.of(mock(Peer.class)));
+        var forwarded = new java.util.ArrayList<FetchedPeersBatch>();
+        var task = mock(PipelineTask.class);
+        organ.digest(input, forwarded::add, task);
+        verify(healthy).onPeersRetrieved(input.downloader(), input.torrent(), input.peers(), task);
+        assertEquals(List.of(input), forwarded);
+    }
+
     private static class Organ extends BanOrgan<Integer, Integer> {
         Organ(Executor scheduler, Executor worker, BanOrgan<?, Integer> upstream) {
             super(scheduler, worker, upstream, null, 60, TimeUnit.SECONDS);

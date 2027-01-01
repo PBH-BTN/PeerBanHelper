@@ -134,10 +134,15 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
     @Subscribe
     public void onPeerUnBan(PeerUnbanEvent event) {
         var peers = event.getUnbannedPeers();
-        if (peers.isEmpty()) return;
         record Unbanned(String torrent, InetAddress ip) {}
         var removed = new HashSet<Unbanned>();
-        peers.forEach((addr, meta) -> removed.add(new Unbanned(meta.getTorrent().getId(), addr.toInetAddress())));
+        peers.forEach((addr, meta) -> {
+            // A fast-test disconnect must keep its completion marker across reconnects.
+            if (!meta.isBanForDisconnect()) {
+                removed.add(new Unbanned(meta.getTorrent().getId(), addr.toInetAddress()));
+            }
+        });
+        if (removed.isEmpty()) return;
         addrCache.discard(key -> removed.contains(new Unbanned(key.torrentId(), key.peerAddressIp())),
                 () -> transactionTemplate.executeWithoutResult(_ -> removed.forEach(item ->
                         pcbAddressDao.deleteEntry(item.torrent(), item.ip()))));

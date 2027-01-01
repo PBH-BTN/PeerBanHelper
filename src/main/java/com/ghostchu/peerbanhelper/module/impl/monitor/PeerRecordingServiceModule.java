@@ -108,7 +108,12 @@ public class PeerRecordingServiceModule extends AbstractFeatureModule implements
                     return false;
                 })) {
             // Persist the previous peak before the SQL offset calculation sees a reset.
-            diskWriteCache.flush(key);
+            try {
+                diskWriteCache.flush(key);
+            } catch (RuntimeException e) {
+                log.warn("Unable to save previous counters for {}, retaining them for retry", key, e);
+                return;
+            }
         }
     }
 

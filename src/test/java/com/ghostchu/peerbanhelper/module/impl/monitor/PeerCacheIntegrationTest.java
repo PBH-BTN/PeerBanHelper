@@ -8,6 +8,7 @@ import com.ghostchu.peerbanhelper.databasent.service.PCBRangeService;
 import com.ghostchu.peerbanhelper.databasent.service.PeerRecordService;
 import com.ghostchu.peerbanhelper.databasent.service.impl.common.PeerRecordServiceImpl.PeerRecordCachingEntire;
 import com.ghostchu.peerbanhelper.downloader.Downloader;
+import com.ghostchu.peerbanhelper.downloader.DownloaderFeatureFlag;
 import com.ghostchu.peerbanhelper.event.banwave.PeerUnbanEvent;
 import com.ghostchu.peerbanhelper.module.PeerAction;
 import com.ghostchu.peerbanhelper.module.impl.rule.ProgressCheatBlocker;
@@ -66,6 +67,29 @@ class PeerCacheIntegrationTest {
     }
 
     @Test
+    void failedResetRetainsPeakAndRecordsNextPeer() throws Exception {
+        var module = new PeerRecordingServiceModule();
+        var dao = mock(PeerRecordService.class);
+        set(module, "peerRecordDao", dao);
+        set(module, "transactionTemplate", new TransactionTemplate(mock(PlatformTransactionManager.class)));
+        var torrent = mock(Torrent.class);
+        var dl = mock(Downloader.class);
+        var task = mock(PipelineTask.class);
+        var first = mock(Peer.class);
+        var second = mock(Peer.class);
+        when(first.getPeerAddress()).thenReturn(address("192.0.2.1", 123));
+        when(second.getPeerAddress()).thenReturn(address("192.0.2.2", 456));
+        when(first.getUploaded()).thenReturn(150L, 20L);
+        when(second.getUploaded()).thenReturn(50L);
+        doThrow(new IllegalStateException("rollback")).doNothing().when(dao).flushToDatabase(any());
+        module.onPeersRetrieved(dl, torrent, List.of(first), task);
+        module.onPeersRetrieved(dl, torrent, List.of(first, second), task);
+        module.flush();
+        verify(dao, times(2)).flushToDatabase(argThat(v -> v.getPeer().getUploaded() == 150));
+        verify(dao).flushToDatabase(argThat(v -> v.getPeer().getUploaded() == 50));
+    }
+
+    @Test
     void rangeAccumulatesBothPeersAndUnbanDiscardsOnlyTheMatchingAddress() throws Exception {
         var rule = new ProgressCheatBlocker();
         var ranges = mock(PCBRangeService.class);
@@ -89,7 +113,13 @@ class PeerCacheIntegrationTest {
         when(peer.getPeerAddress()).thenReturn(a);
         when(peer.getUploaded()).thenReturn(500L);
         when(peer.getProgress()).thenReturn(0.6);
-        rule.shouldBanPeer(torrent, peer, downloader, task);
+        set(rule, "fastPcbTestPercentage", 0.4);
+        when(downloader.getFeatureFlags()).thenReturn(List.of(DownloaderFeatureFlag.UNBAN_IP));
+        assertEquals(PeerAction.BAN_FOR_DISCONNECT, rule.shouldBanPeer(torrent, peer, downloader, task).action());
+        var disconnect = new BanMetadata();
+        disconnect.setBanForDisconnect(true);
+        rule.onPeerUnBan(new PeerUnbanEvent(Map.of(a.getAddress(), disconnect)));
+        assertEquals(PeerAction.NO_ACTION, rule.shouldBanPeer(torrent, peer, downloader, task).action());
         when(peer.getProgress()).thenReturn(0.0);
         assertEquals(PeerAction.NO_ACTION, rule.shouldBanPeer(torrent, peer, downloader, task).action());
         when(peer.getProgress()).thenReturn(0.2);
