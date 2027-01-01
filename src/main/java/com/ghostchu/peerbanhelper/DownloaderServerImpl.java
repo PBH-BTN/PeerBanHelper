@@ -1,5 +1,6 @@
 package com.ghostchu.peerbanhelper;
 
+import com.ghostchu.peerbanhelper.alert.AlertLevel;
 import com.ghostchu.peerbanhelper.alert.AlertManager;
 import com.ghostchu.peerbanhelper.banpipeline.DigestionSession;
 import com.ghostchu.peerbanhelper.bittorrent.peer.Peer;
@@ -34,6 +35,7 @@ import com.ghostchu.simplereloadlib.Reloadable;
 import com.spotify.futures.CompletableFutures;
 import inet.ipaddr.IPAddress;
 import inet.ipaddr.format.util.AssociativeAddressTrie;
+import inet.ipaddr.format.util.DualIPv4v6AssociativeTries;
 import inet.ipaddr.format.util.DualIPv4v6Tries;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
@@ -74,6 +76,7 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
     private static final long BANLIST_SAVE_INTERVAL = 60 * 60 * 1000;
     @Getter
     private final AtomicBoolean needReApplyBanList = new AtomicBoolean();
+    private final DuplicateBanTracker duplicateBanTracker = new DuplicateBanTracker();
     private ScheduledExecutorService BAN_WAVE_SERVICE;
     private WatchDog banWaveWatchDog;
     private final BanListService banListDao;
@@ -230,7 +233,7 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
             }
             // 添加被封禁的 Peers 到封禁列表中
             banWaveWatchDog.setLastOperation("Add banned peers into banlist", false);
-            var banlistClone = banList.copyKeySet();
+            var banListBeforeWave = banList.copy();
             downloaderBanDetailMap.forEach((downloader, details) -> {
                 try {
                     details.stream().map(detail -> CompletableFuture.runAsync(() -> {
@@ -251,18 +254,20 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
                                         result.action().isExcludeFromReport(),
                                         result.action().isExcludeFromDisplay(),
                                         detail.torrent(), detail.peer(), result.rule(), result.reason(), result.structuredData());
-                                bannedPeers.add(banMetadata);
-                                banPeer(banlistClone, banMetadata, detail.torrent(), detail.peer());
-                                if (result.action() != PeerAction.BAN_FOR_DISCONNECT) {
-                                    log.info(tlUI(Lang.BAN_PEER,
-                                            detail.peer().getPeerAddress(),
-                                            detail.peer().getPeerId(),
-                                            detail.peer().getClientName(),
-                                            detail.peer().getProgress(),
-                                            detail.peer().getUploaded(),
-                                            detail.peer().getDownloaded(),
-                                            detail.torrent().getName(),
-                                            tlUI(result.reason())));
+                                boolean newlyBanned = banPeer(downloader, banListBeforeWave, banMetadata, detail.torrent(), detail.peer());
+                                if (newlyBanned) {
+                                    bannedPeers.add(banMetadata);
+                                    if (result.action() != PeerAction.BAN_FOR_DISCONNECT) {
+                                        log.info(tlUI(Lang.BAN_PEER,
+                                                detail.peer().getPeerAddress(),
+                                                detail.peer().getPeerId(),
+                                                detail.peer().getClientName(),
+                                                detail.peer().getProgress(),
+                                                detail.peer().getUploaded(),
+                                                detail.peer().getDownloaded(),
+                                                detail.torrent().getName(),
+                                                tlUI(result.reason())));
+                                    }
                                 }
                             }
                         } catch (Exception e) {
@@ -273,14 +278,24 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
                     log.error(tlUI(Lang.UNABLE_COMPLETE_PEER_BAN_TASK), e);
                 }
             });
+            duplicateBanTracker.finishWave(downloaderManager.stream().map(Downloader::getId).toList());
             banWaveWatchDog.setLastOperation("Apply banlist", true);
             // 如果需要，则应用更改封禁列表到下载器
             if (!needReApplyBanList.get()) {
-                downloaderManager.stream().map(downloader -> CompletableFuture.runAsync(() -> updateDownloader(downloader, !bannedPeers.isEmpty() || !unbannedPeers.isEmpty(), bannedPeers, unbannedPeers, false), mainWorkStealingService)).collect(CompletableFutures.joinList()).join();
+                downloaderManager.stream().map(downloader -> CompletableFuture.runAsync(() -> {
+                    boolean reApplyDownloader = duplicateBanTracker.shouldReApplyNow(downloader.getId());
+                    if (reApplyDownloader) {
+                        log.info(tlUI(Lang.APPLYING_DOWNLOADER_FULL_BANLIST, downloader.getName()));
+                        updateDownloader(downloader, true, null, null, true);
+                    } else {
+                        updateDownloader(downloader, !bannedPeers.isEmpty() || !unbannedPeers.isEmpty(), bannedPeers, unbannedPeers, false);
+                    }
+                }, mainWorkStealingService)).collect(CompletableFutures.joinList()).join();
             } else {
                 log.info(tlUI(Lang.APPLYING_FULL_BANLIST_TO_DOWNLOADER));
                 downloaderManager.stream().map(downloader -> CompletableFuture.runAsync(() -> updateDownloader(downloader, true, null, null, true), mainWorkStealingService)).collect(CompletableFutures.joinList()).join();
                 needReApplyBanList.set(false);
+                downloaderManager.forEach(d -> duplicateBanTracker.markFullReApplied(d.getId()));
             }
             if (!hideFinishLogs && !downloaderManager.isEmpty()) {
                 long downloadersCount = sessionResult.getValue().downloaders();
@@ -387,17 +402,43 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
     /**
      * 以指定元数据封禁一个特定的对等体
      *
-     * @param compareWith 对比 BanList，默认 BAN_LIST 或者 BAN_LIST 的克隆
-     * @param peer        对等体 IP 地址
-     * @param banMetadata 封禁元数据
+     * @param downloader        触发封禁的下载器
+     * @param banListBeforeWave 本轮开始前的 BanList 快照，用于区分跨轮次重复封禁与同轮次并发命中
+     * @param banMetadata       封禁元数据
+     * @param torrentObj        种子对象
+     * @param peer              对等体对象
+     * @return 是否为新写入 BanList 的封禁
      */
-    private void banPeer(@NotNull Set<IPAddress> compareWith, @NotNull BanMetadata banMetadata, @NotNull Torrent torrentObj, @NotNull Peer peer) {
-        if (compareWith.contains(peer.getPeerAddress().getAddress())) {
-            log.error(tlUI(Lang.DUPLICATE_BAN, banMetadata));
-            needReApplyBanList.set(true);
-            log.warn(tlUI(Lang.SCHEDULED_FULL_BANLIST_APPLY));
+    private boolean banPeer(@Nullable Downloader downloader, @NotNull DualIPv4v6AssociativeTries<BanMetadata> banListBeforeWave, @NotNull BanMetadata banMetadata, @NotNull Torrent torrentObj, @NotNull Peer peer) {
+        boolean existedBeforeWave = banListBeforeWave.elementContains(peer.getPeerAddress().getAddress());
+        BanMetadata existing = banList.addIfAbsent(peer.getPeerAddress(), banMetadata);
+        if (existing != null) {
+            if (existedBeforeWave) {
+                if (downloader != null) {
+                    var dupResult = duplicateBanTracker.recordDuplicate(downloader.getId(), peer.getPeerAddress().getIp());
+                    if (dupResult.firstHitInWave()) {
+                        if (dupResult.suppressErrorLog()) {
+                            log.debug(tlUI(Lang.DUPLICATE_BAN, banMetadata));
+                        } else {
+                            log.warn(tlUI(Lang.DUPLICATE_BAN, banMetadata));
+                        }
+                    }
+                    if (dupResult.shouldAlert()) {
+                        alertManager.publishAlert(
+                                true,
+                                AlertLevel.WARN,
+                                "downloader-ban-ineffective-" + downloader.getId(),
+                                new TranslationComponent(Lang.DOWNLOADER_BAN_INEFFECTIVE_ALERT_TITLE, downloader.getName()),
+                                new TranslationComponent(Lang.DOWNLOADER_BAN_INEFFECTIVE_ALERT_DESCRIPTION, downloader.getName(), peer.getPeerAddress().getIp(), dupResult.consecutiveHits())
+                        );
+                    }
+                } else {
+                    log.warn(tlUI(Lang.DUPLICATE_BAN, banMetadata));
+                    needReApplyBanList.set(true);
+                }
+            }
+            return false;
         }
-        banList.add(peer.getPeerAddress(), banMetadata);
         metrics.recordPeerBan(peer.getPeerAddress().getAddress(), banMetadata);
         banMetadata.setReverseLookup("N/A");
         if (Main.getMainConfig().getBoolean("lookup.dns-reverse-lookup")) {
@@ -410,13 +451,14 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
             });
         }
         Main.getEventBus().post(new PeerBanEvent(peer.getPeerAddress(), banMetadata, torrentObj, peer));
+        return true;
     }
 
     @Override
     public void scheduleBanPeerNoAssign(@NotNull BanMetadata banMetadata, @NotNull Torrent torrent, @NotNull Peer peer) {
         Downloader downloader = downloaderManager.stream().filter(d -> d.getId().equals(banMetadata.getDownloader().id()))
                 .findFirst().orElseThrow();
-        banPeer(banList.copyKeySet(), banMetadata, torrent, peer);
+        banPeer(downloader, banList.copy(), banMetadata, torrent, peer);
         scheduledBanListOperations.add(new ScheduledBanListOperation(true, new ScheduledPeerBanning(
                 downloader,
                 new BanDetail(torrent,

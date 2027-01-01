@@ -89,4 +89,68 @@ class BanListTest {
         assertEquals(1, map.size());
         assertEquals(validMeta, map.get(validIp.toPrefixBlock()));
     }
+
+    @Test
+    void addIfAbsentInsertsWhenAbsentAndPreservesExistingMetadata() {
+        BanList banList = new BanList();
+        IPAddress ip = parseIp("198.51.100.10");
+        PeerAddress address = new PeerAddress(
+                "198.51.100.10", 6881,
+                null, 0,
+                null, 0,
+                "198.51.100.10", ip.toPrefixBlock(), 6881,
+                false, false
+        );
+        BanMetadata first = sampleMetadata("first");
+        OffsetDateTime originalUnbanAt = first.getUnbanAt();
+        BanMetadata second = sampleMetadata("second");
+        second.setUnbanAt(originalUnbanAt.plusHours(5));
+
+        assertNull(banList.addIfAbsent(address, first));
+        assertEquals(1, banList.size());
+        assertEquals(first, banList.get(address));
+
+        BanMetadata existing = banList.addIfAbsent(address, second);
+        assertEquals(first, existing);
+        assertEquals(first, banList.get(address));
+        assertEquals(originalUnbanAt, banList.get(address).getUnbanAt());
+    }
+
+    @Test
+    void addIfAbsentReturnsExistingForContainingPrefix() {
+        BanList banList = new BanList();
+        IPAddress prefix = parseIp("203.0.113.0/24");
+        BanMetadata prefixMeta = sampleMetadata("prefix");
+        banList.addAll(Map.of(prefix, prefixMeta));
+
+        IPAddress childIp = parseIp("203.0.113.42");
+        PeerAddress childAddress = new PeerAddress(
+                "203.0.113.42", 51413,
+                null, 0,
+                null, 0,
+                "203.0.113.42", childIp.toPrefixBlock(), 51413,
+                false, false
+        );
+        BanMetadata candidate = sampleMetadata("candidate");
+
+        assertEquals(prefixMeta, banList.addIfAbsent(childAddress, candidate));
+        assertEquals(1, banList.size());
+        assertEquals(prefixMeta, banList.get(childAddress));
+    }
+
+    @Test
+    void addIfAbsentIgnoresNullMetadata() {
+        BanList banList = new BanList();
+        PeerAddress address = new PeerAddress(
+                "198.51.100.20", 6881,
+                null, 0,
+                null, 0,
+                "198.51.100.20", parseIp("198.51.100.20").toPrefixBlock(), 6881,
+                false, false
+        );
+
+        assertNull(banList.addIfAbsent(address, null));
+        assertEquals(0, banList.size());
+        assertFalse(banList.contains(address));
+    }
 }

@@ -57,6 +57,25 @@ public class BanList {
     }
 
     @Nullable
+    public BanMetadata addIfAbsent(@NotNull PeerAddress address, @NotNull BanMetadata metadata) {
+        if (address == null || address.getAddress() == null || metadata == null) {
+            log.warn("Ignoring null address or BanMetadata while adding to BanList: address={}, metadata={}", address, metadata);
+            return null;
+        }
+        try {
+            lock.writeLock().lock();
+            var existing = delegate.elementsContaining(address.getAddress());
+            if (existing != null && existing.getValue() != null) {
+                return existing.getValue();
+            }
+            delegate.put(address.getAddress().toPrefixBlock(), metadata);
+            return null;
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
+    @Nullable
     public AssociativeAddressTrie.AssociativeTrieNode<? extends IPAddress, BanMetadata> remove(@NotNull PeerAddress address) {
         return remove(address.getAddress());
     }
