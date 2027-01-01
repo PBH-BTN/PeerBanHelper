@@ -153,4 +153,43 @@ class BanListTest {
         assertEquals(0, banList.size());
         assertFalse(banList.contains(address));
     }
+
+    @Test
+    void addOrReplaceIfUpgradesBanForDisconnectAndPreservesWhenPredicateFalse() {
+        BanList banList = new BanList();
+        IPAddress ip = parseIp("198.51.100.30");
+        PeerAddress address = new PeerAddress(
+                "198.51.100.30", 6881,
+                null, 0,
+                null, 0,
+                "198.51.100.30", ip.toPrefixBlock(), 6881,
+                false, false
+        );
+        BanMetadata disconnect = sampleMetadata("disconnect");
+        disconnect.setBanForDisconnect(true);
+        BanMetadata regularBan = sampleMetadata("regular");
+        regularBan.setBanForDisconnect(false);
+        regularBan.setUnbanAt(disconnect.getUnbanAt().plusHours(2));
+        BanMetadata duplicateBan = sampleMetadata("duplicate");
+        duplicateBan.setBanForDisconnect(false);
+        duplicateBan.setUnbanAt(regularBan.getUnbanAt().plusHours(10));
+
+        assertNull(banList.addOrReplaceIf(address, disconnect, existing -> false));
+        assertEquals(disconnect, banList.get(address));
+
+        // Upgrade BAN_FOR_DISCONNECT -> BAN atomically
+        assertNull(banList.addOrReplaceIf(address, regularBan, existing -> existing.isBanForDisconnect() && !regularBan.isBanForDisconnect()));
+        assertEquals(regularBan, banList.get(address));
+        assertFalse(banList.get(address).isBanForDisconnect());
+
+        // Ordinary duplicate is preserved
+        assertEquals(regularBan, banList.addOrReplaceIf(address, duplicateBan, existing -> existing.isBanForDisconnect() && !duplicateBan.isBanForDisconnect()));
+        assertEquals(regularBan, banList.get(address));
+
+        // Explicit manual override replaces existing entry
+        BanMetadata manualBan = sampleMetadata("manual");
+        manualBan.setUnbanAt(regularBan.getUnbanAt().plusYears(100));
+        assertNull(banList.addOrReplaceIf(address, manualBan, existing -> true));
+        assertEquals(manualBan, banList.get(address));
+    }
 }

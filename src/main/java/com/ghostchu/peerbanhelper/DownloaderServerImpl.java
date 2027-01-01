@@ -77,6 +77,8 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
     @Getter
     private final AtomicBoolean needReApplyBanList = new AtomicBoolean();
     private final DuplicateBanTracker duplicateBanTracker = new DuplicateBanTracker();
+    private final ConcurrentHashMap<IPAddress, Set<String>> submittedRawIps = new ConcurrentHashMap<>();
+    private final Set<IPAddress> pendingSideEffectIps = ConcurrentHashMap.newKeySet();
     private ScheduledExecutorService BAN_WAVE_SERVICE;
     private WatchDog banWaveWatchDog;
     private final BanListService banListDao;
@@ -155,9 +157,16 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
             return;
         }
         this.banList.reset();
+        this.submittedRawIps.clear();
+        this.pendingSideEffectIps.clear();
         try {
             Map<IPAddress, BanMetadata> data = banListDao.readBanList();
             this.banList.addAll(data);
+            data.forEach((ip, meta) -> {
+                if (ip != null && meta != null && meta.getPeer() != null) {
+                    recordSubmittedRawIp(ip.toPrefixBlock(), meta.getPeer().getRawIp());
+                }
+            });
             log.info(tlUI(Lang.LOAD_BANLIST_FROM_FILE, data.size()));
         } catch (Exception e) {
             log.error(tlUI(Lang.ERR_UPDATE_BAN_LIST), e);
@@ -211,14 +220,12 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
             Map<Downloader, List<BanDetail>> downloaderBanDetailMap = sessionResult.getKey();
             // 处理计划操作
             int scheduled = 0;
+            List<ScheduledPeerBanning> scheduledBannings = new ArrayList<>();
             while (!scheduledBanListOperations.isEmpty()) {
                 ScheduledBanListOperation ops = scheduledBanListOperations.poll();
                 scheduled++;
                 if (ops.ban()) {
-                    ScheduledPeerBanning banning = (ScheduledPeerBanning) ops.object();
-                    List<BanDetail> banDetails = downloaderBanDetailMap.getOrDefault(banning.downloader(), new CopyOnWriteArrayList<>());
-                    banDetails.add(banning.detail());
-                    downloaderBanDetailMap.put(banning.downloader(), banDetails);
+                    scheduledBannings.add((ScheduledPeerBanning) ops.object());
                 } else {
                     var address = (PeerAddress) ops.object();
                     BanMetadata banMetadata = banList.get(address);
@@ -238,38 +245,7 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
                 try {
                     details.stream().map(detail -> CompletableFuture.runAsync(() -> {
                         try {
-                            var result = detail.result();
-                            if (result.action() == PeerAction.BAN
-                                    || result.action() == PeerAction.BAN_PERMISSIVE
-                                    || result.action() == PeerAction.BAN_FOR_DISCONNECT) {
-                                long actualBanDuration = banDuration;
-                                if (detail.banDuration() > 0) {
-                                    actualBanDuration = detail.banDuration();
-                                }
-                                BanMetadata banMetadata = new BanMetadata(result.moduleContext().getName(),
-                                        UUID.randomUUID().toString().replace("-", "")
-                                        , downloaderManager.getDownloadInfo(downloader.getId()),
-                                        OffsetDateTime.now(), OffsetDateTime.now().plus(actualBanDuration, ChronoUnit.MILLIS),
-                                        result.action() == PeerAction.BAN_FOR_DISCONNECT,
-                                        result.action().isExcludeFromReport(),
-                                        result.action().isExcludeFromDisplay(),
-                                        detail.torrent(), detail.peer(), result.rule(), result.reason(), result.structuredData());
-                                boolean newlyBanned = banPeer(downloader, banListBeforeWave, banMetadata, detail.torrent(), detail.peer());
-                                if (newlyBanned) {
-                                    bannedPeers.add(banMetadata);
-                                    if (result.action() != PeerAction.BAN_FOR_DISCONNECT) {
-                                        log.info(tlUI(Lang.BAN_PEER,
-                                                detail.peer().getPeerAddress(),
-                                                detail.peer().getPeerId(),
-                                                detail.peer().getClientName(),
-                                                detail.peer().getProgress(),
-                                                detail.peer().getUploaded(),
-                                                detail.peer().getDownloaded(),
-                                                detail.torrent().getName(),
-                                                tlUI(result.reason())));
-                                    }
-                                }
-                            }
+                            processBanDetail(downloader, banListBeforeWave, detail, null, false, bannedPeers);
                         } catch (Exception e) {
                             log.error(tlUI(Lang.BAN_PEER_EXCEPTION), e);
                         }
@@ -278,6 +254,13 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
                     log.error(tlUI(Lang.UNABLE_COMPLETE_PEER_BAN_TASK), e);
                 }
             });
+            for (ScheduledPeerBanning banning : scheduledBannings) {
+                try {
+                    processBanDetail(banning.downloader(), banListBeforeWave, banning.detail(), banning.presetMetadata(), banning.forceOverride(), bannedPeers);
+                } catch (Exception e) {
+                    log.error(tlUI(Lang.BAN_PEER_EXCEPTION), e);
+                }
+            }
             duplicateBanTracker.finishWave(downloaderManager.stream().map(Downloader::getId).toList());
             banWaveWatchDog.setLastOperation("Apply banlist", true);
             // 如果需要，则应用更改封禁列表到下载器
@@ -399,6 +382,55 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
         return metadata;
     }
 
+    private void processBanDetail(@NotNull Downloader downloader,
+                                  @NotNull DualIPv4v6AssociativeTries<BanMetadata> banListBeforeWave,
+                                  @NotNull BanDetail detail,
+                                  @Nullable BanMetadata presetMetadata,
+                                  boolean forceOverride,
+                                  @NotNull Collection<BanMetadata> bannedPeers) {
+        var result = detail.result();
+        BanMetadata banMetadata;
+        boolean logBan;
+        if (presetMetadata != null) {
+            banMetadata = presetMetadata;
+            logBan = !presetMetadata.isBanForDisconnect();
+        } else {
+            if (result.action() != PeerAction.BAN
+                    && result.action() != PeerAction.BAN_PERMISSIVE
+                    && result.action() != PeerAction.BAN_FOR_DISCONNECT) {
+                return;
+            }
+            long actualBanDuration = banDuration;
+            if (detail.banDuration() > 0) {
+                actualBanDuration = detail.banDuration();
+            }
+            banMetadata = new BanMetadata(result.moduleContext().getName(),
+                    UUID.randomUUID().toString().replace("-", ""),
+                    downloaderManager.getDownloadInfo(downloader.getId()),
+                    OffsetDateTime.now(), OffsetDateTime.now().plus(actualBanDuration, ChronoUnit.MILLIS),
+                    result.action() == PeerAction.BAN_FOR_DISCONNECT,
+                    result.action().isExcludeFromReport(),
+                    result.action().isExcludeFromDisplay(),
+                    detail.torrent(), detail.peer(), result.rule(), result.reason(), result.structuredData());
+            logBan = result.action() != PeerAction.BAN_FOR_DISCONNECT;
+        }
+        BanOutcome outcome = banPeer(downloader, banListBeforeWave, banMetadata, detail.torrent(), detail.peer(), forceOverride);
+        if (outcome == BanOutcome.COMMITTED || outcome == BanOutcome.INCREMENT_RAW_IP_ONLY) {
+            bannedPeers.add(banMetadata);
+        }
+        if (outcome == BanOutcome.COMMITTED && logBan) {
+            log.info(tlUI(Lang.BAN_PEER,
+                    detail.peer().getPeerAddress(),
+                    detail.peer().getPeerId(),
+                    detail.peer().getClientName(),
+                    detail.peer().getProgress(),
+                    detail.peer().getUploaded(),
+                    detail.peer().getDownloaded(),
+                    detail.torrent().getName(),
+                    tlUI(banMetadata.getDescription())));
+        }
+    }
+
     /**
      * 以指定元数据封禁一个特定的对等体
      *
@@ -407,12 +439,32 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
      * @param banMetadata       封禁元数据
      * @param torrentObj        种子对象
      * @param peer              对等体对象
-     * @return 是否为新写入 BanList 的封禁
+     * @param forceOverride     是否强制覆盖已有的封禁元数据（如显式手动封禁）
+     * @return 本次封禁处理结果
      */
-    private boolean banPeer(@Nullable Downloader downloader, @NotNull DualIPv4v6AssociativeTries<BanMetadata> banListBeforeWave, @NotNull BanMetadata banMetadata, @NotNull Torrent torrentObj, @NotNull Peer peer) {
+    private BanOutcome banPeer(@Nullable Downloader downloader,
+                               @NotNull DualIPv4v6AssociativeTries<BanMetadata> banListBeforeWave,
+                               @NotNull BanMetadata banMetadata,
+                               @NotNull Torrent torrentObj,
+                               @NotNull Peer peer,
+                               boolean forceOverride) {
+        IPAddress prefixBlock = peer.getPeerAddress().getAddress().toPrefixBlock();
+        String rawIp = banMetadata.getPeer() != null ? banMetadata.getPeer().getRawIp() : peer.getPeerAddress().getDownloaderRawIp();
+        boolean manualOverride = forceOverride
+                || (banMetadata.getStructuredData() != null && "manually".equals(banMetadata.getStructuredData().get("type")));
         boolean existedBeforeWave = banListBeforeWave.elementContains(peer.getPeerAddress().getAddress());
-        BanMetadata existing = banList.addIfAbsent(peer.getPeerAddress(), banMetadata);
+        BanMetadata existing = banList.addOrReplaceIf(
+                peer.getPeerAddress(),
+                banMetadata,
+                old -> manualOverride || (old.isBanForDisconnect() && !banMetadata.isBanForDisconnect())
+        );
         if (existing != null) {
+            if (pendingSideEffectIps.remove(prefixBlock)) {
+                runBanSideEffects(prefixBlock, existing, torrentObj, peer);
+            }
+            if (recordSubmittedRawIp(prefixBlock, rawIp)) {
+                return BanOutcome.INCREMENT_RAW_IP_ONLY;
+            }
             if (existedBeforeWave) {
                 if (downloader != null) {
                     var dupResult = duplicateBanTracker.recordDuplicate(downloader.getId(), peer.getPeerAddress().getIp());
@@ -437,28 +489,48 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
                     needReApplyBanList.set(true);
                 }
             }
+            return BanOutcome.DUPLICATE_IGNORED;
+        }
+        recordSubmittedRawIp(prefixBlock, rawIp);
+        runBanSideEffects(prefixBlock, banMetadata, torrentObj, peer);
+        return BanOutcome.COMMITTED;
+    }
+
+    private void runBanSideEffects(@NotNull IPAddress prefixBlock,
+                                   @NotNull BanMetadata banMetadata,
+                                   @NotNull Torrent torrentObj,
+                                   @NotNull Peer peer) {
+        try {
+            metrics.recordPeerBan(peer.getPeerAddress().getAddress(), banMetadata);
+            banMetadata.setReverseLookup("N/A");
+            if (Main.getMainConfig().getBoolean("lookup.dns-reverse-lookup")) {
+                dnsLookup.ptr(peer.getPeerAddress().getAddress().toReverseDNSLookupString()).thenAccept(hostName -> {
+                    if (hostName.isPresent()) {
+                        if (!peer.getPeerAddress().getIp().equals(hostName.get())) {
+                            banMetadata.setReverseLookup(hostName.get());
+                        }
+                    }
+                });
+            }
+            Main.getEventBus().post(new PeerBanEvent(peer.getPeerAddress(), banMetadata, torrentObj, peer));
+            pendingSideEffectIps.remove(prefixBlock);
+        } catch (Throwable th) {
+            pendingSideEffectIps.add(prefixBlock);
+            log.error(tlUI(Lang.BAN_PEER_EXCEPTION), th);
+        }
+    }
+
+    private boolean recordSubmittedRawIp(@NotNull IPAddress prefixBlock, @Nullable String rawIp) {
+        if (rawIp == null || rawIp.isEmpty()) {
             return false;
         }
-        metrics.recordPeerBan(peer.getPeerAddress().getAddress(), banMetadata);
-        banMetadata.setReverseLookup("N/A");
-        if (Main.getMainConfig().getBoolean("lookup.dns-reverse-lookup")) {
-            dnsLookup.ptr(peer.getPeerAddress().getAddress().toReverseDNSLookupString()).thenAccept(hostName -> {
-                if (hostName.isPresent()) {
-                    if (!peer.getPeerAddress().getIp().equals(hostName.get())) {
-                        banMetadata.setReverseLookup(hostName.get());
-                    }
-                }
-            });
-        }
-        Main.getEventBus().post(new PeerBanEvent(peer.getPeerAddress(), banMetadata, torrentObj, peer));
-        return true;
+        return submittedRawIps.computeIfAbsent(prefixBlock, ignored -> ConcurrentHashMap.newKeySet()).add(rawIp);
     }
 
     @Override
     public void scheduleBanPeerNoAssign(@NotNull BanMetadata banMetadata, @NotNull Torrent torrent, @NotNull Peer peer) {
         Downloader downloader = downloaderManager.stream().filter(d -> d.getId().equals(banMetadata.getDownloader().id()))
                 .findFirst().orElseThrow();
-        banPeer(downloader, banList.copy(), banMetadata, torrent, peer);
         scheduledBanListOperations.add(new ScheduledBanListOperation(true, new ScheduledPeerBanning(
                 downloader,
                 new BanDetail(torrent,
@@ -467,7 +539,10 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
                                 new TranslationComponent(Lang.PEER_BAN_USER_OPERATE_TITLE),
                                 new TranslationComponent(Lang.PEER_BAN_USER_OPERATE_DESCRIPTION),
                                 StructuredData.create().add("type", "manually"))
-                        )))));
+                        )),
+                banMetadata,
+                true
+        )));
     }
 
     @Override
@@ -487,7 +562,9 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
                                 new TranslationComponent(Lang.PEER_BAN_USER_OPERATE_TITLE),
                                 new TranslationComponent(Lang.PEER_BAN_USER_OPERATE_DESCRIPTION, addr),
                                 StructuredData.create().add("type", "manually").add("ip", addr)))
-                )
+                ),
+                null,
+                true
         )));
     }
 
@@ -513,8 +590,13 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
     private List<AssociativeAddressTrie.@Nullable AssociativeTrieNode<? extends IPAddress, BanMetadata>> unbanPeers(List<IPAddress> addresses) {
         List<AssociativeAddressTrie.@Nullable AssociativeTrieNode<? extends IPAddress, BanMetadata>> unbanned = new ArrayList<>();
         for (IPAddress address : addresses) {
+            IPAddress prefixBlock = address.toPrefixBlock();
+            submittedRawIps.remove(prefixBlock);
+            pendingSideEffectIps.remove(prefixBlock);
             var meta = banList.remove(address);
             if (meta != null) {
+                submittedRawIps.remove(meta.getKey().toPrefixBlock());
+                pendingSideEffectIps.remove(meta.getKey().toPrefixBlock());
                 unbanned.add(meta);
             }
         }
@@ -602,8 +684,19 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
 
     public record ScheduledPeerBanning(
             Downloader downloader,
-            BanDetail detail
+            BanDetail detail,
+            @Nullable BanMetadata presetMetadata,
+            boolean forceOverride
     ) {
+        public ScheduledPeerBanning(Downloader downloader, BanDetail detail) {
+            this(downloader, detail, null, false);
+        }
+    }
+
+    enum BanOutcome {
+        COMMITTED,
+        INCREMENT_RAW_IP_ONLY,
+        DUPLICATE_IGNORED
     }
 
     private record ScheduledBanListOperation(boolean ban, Object object) {

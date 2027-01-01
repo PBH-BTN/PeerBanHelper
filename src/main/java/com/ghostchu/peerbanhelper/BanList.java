@@ -14,6 +14,7 @@ import java.util.*;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
@@ -58,15 +59,23 @@ public class BanList {
 
     @Nullable
     public BanMetadata addIfAbsent(@NotNull PeerAddress address, @NotNull BanMetadata metadata) {
+        return addOrReplaceIf(address, metadata, existing -> false);
+    }
+
+    @Nullable
+    public BanMetadata addOrReplaceIf(@NotNull PeerAddress address, @NotNull BanMetadata metadata, @NotNull Predicate<BanMetadata> shouldReplace) {
         if (address == null || address.getAddress() == null || metadata == null) {
             log.warn("Ignoring null address or BanMetadata while adding to BanList: address={}, metadata={}", address, metadata);
             return null;
         }
         try {
             lock.writeLock().lock();
-            var existing = delegate.elementsContaining(address.getAddress());
-            if (existing != null && existing.getValue() != null) {
-                return existing.getValue();
+            var existingNode = delegate.elementsContaining(address.getAddress());
+            if (existingNode != null && existingNode.getValue() != null) {
+                BanMetadata existing = existingNode.getValue();
+                if (!shouldReplace.test(existing)) {
+                    return existing;
+                }
             }
             delegate.put(address.getAddress().toPrefixBlock(), metadata);
             return null;
