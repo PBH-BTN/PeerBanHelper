@@ -588,6 +588,16 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
     }
 
 
+    private void clearSubmissionState(IPAddress block) {
+        if (block.isMultiple()) {
+            submittedRawIps.keySet().removeIf(block::contains);
+            pendingSideEffectIps.removeIf(block::contains);
+        } else {
+            submittedRawIps.remove(block);
+            pendingSideEffectIps.remove(block);
+        }
+    }
+
     /**
      * 解除一个指定对等体
      *
@@ -598,14 +608,12 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
         List<AssociativeAddressTrie.@Nullable AssociativeTrieNode<? extends IPAddress, BanMetadata>> unbanned = new ArrayList<>();
         for (IPAddress address : addresses) {
             IPAddress prefixBlock = address.toPrefixBlock();
-            submittedRawIps.keySet().removeIf(prefixBlock::contains);
-            pendingSideEffectIps.removeIf(prefixBlock::contains);
+            clearSubmissionState(prefixBlock);
             var meta = banList.remove(address);
             if (meta != null) {
                 IPAddress removedRoot = meta.getKey().toPrefixBlock();
                 if (!removedRoot.equals(prefixBlock)) {
-                    submittedRawIps.keySet().removeIf(removedRoot::contains);
-                    pendingSideEffectIps.removeIf(removedRoot::contains);
+                    clearSubmissionState(removedRoot);
                 }
                 unbanned.add(meta);
             }

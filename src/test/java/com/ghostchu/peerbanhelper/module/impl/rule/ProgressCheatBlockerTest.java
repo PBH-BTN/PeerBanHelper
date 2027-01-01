@@ -12,6 +12,7 @@ import com.ghostchu.peerbanhelper.module.PeerAction;
 import com.ghostchu.peerbanhelper.util.TimeUtil;
 import com.ghostchu.peerbanhelper.util.iocache.PBHCache;
 import com.ghostchu.peerbanhelper.wrapper.PeerAddress;
+import inet.ipaddr.IPAddressString;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -102,7 +103,11 @@ class ProgressCheatBlockerTest {
     private static Peer mockPeer(String ip, int port, long uploaded, long uploadSpeed, double progress) {
         Peer peer = mock(Peer.class);
         when(peer.isHandshaking()).thenReturn(false);
-        when(peer.getPeerAddress()).thenReturn(new PeerAddress(ip, port, ip));
+        var address = mock(PeerAddress.class);
+        when(address.getAddress()).thenReturn(new IPAddressString(ip).getAddress());
+        when(address.getIp()).thenReturn(ip);
+        when(address.getPort()).thenReturn(port);
+        when(peer.getPeerAddress()).thenReturn(address);
         when(peer.getUploaded()).thenReturn(uploaded);
         when(peer.getUploadSpeed()).thenReturn(uploadSpeed);
         when(peer.getProgress()).thenReturn(progress);
@@ -205,6 +210,23 @@ class ProgressCheatBlockerTest {
 
         Peer secondSession = mockPeer("192.0.2.40", 6881, 10L * 1024 * 1024, 100L, 0.85);
         assertEquals(PeerAction.BAN, pcb.shouldBanPeer(torrent, secondSession, downloader, task).action());
+    }
+
+    @Test
+    void sameAddressTracksMissesAndUploadsSeparatelyByPort() throws Exception {
+        Downloader downloader = mockDownloader();
+        Torrent torrent = mockTorrent();
+        PipelineTask<?> task = mock(PipelineTask.class);
+        String ip = "192.0.2.51";
+        for (int port : new int[]{6881, 6882}) {
+            pcb.shouldBanPeer(torrent, mockPeer(ip, port, 0L, 0L, 0.5), downloader, task);
+            verify(pcbAddressDao).fetchFromDatabase("torrent-1", InetAddress.getByName(ip), port, "dl-1");
+        }
+        for (int port : new int[]{6881, 6882}) {
+            pcb.shouldBanPeer(torrent, mockPeer(ip, port, 500L, 100L, 0.5), downloader, task);
+        }
+        assertEquals(2, addrCache.size());
+        assertEquals(1, prefixCache.size());
     }
 
     @Test
