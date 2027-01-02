@@ -118,30 +118,50 @@ public final class PersistMetrics implements BasicMetrics {
         } else {
             geoIpData = null;
         }
-        asyncWriteIOExecutor.submit(()->{
-            historyDao.save(new HistoryEntity(
-                    null,
-                    metadata.getBanAt(),
-                    metadata.getUnbanAt(),
-                    address.toInetAddress(),
-                    metadata.getPeer().getAddress().getPort(),
-                    metadata.getPeer().getId(),
-                    metadata.getPeer().getClientName(),
-                    metadata.getPeer().getUploaded(),
-                    metadata.getPeer().getDownloaded(),
-                    metadata.getPeer().getProgress(),
-                    metadata.getTorrent().getProgress(),
-                    torrentEntity.getId(),
-                    metadata.getContext(),
-                    metadata.getRule(),
-                    metadata.getDescription(),
-                    metadata.getPeer().getFlags() == null ? null : metadata.getPeer().getFlags(),
-                    metadata.getDownloader().id(),
-                    metadata.getStructuredData() == null ? null : metadata.getStructuredData(),
-                    geoIpData,
-                    metadata.getPeer().getExtensions()
-            ));
-        });
+        asyncWriteIOExecutor.submit(() -> saveHistory(new HistoryEntity(
+                null,
+                metadata.getBanAt(),
+                metadata.getUnbanAt(),
+                address.toInetAddress(),
+                metadata.getPeer().getAddress().getPort(),
+                metadata.getPeer().getId(),
+                metadata.getPeer().getClientName(),
+                metadata.getPeer().getUploaded(),
+                metadata.getPeer().getDownloaded(),
+                metadata.getPeer().getProgress(),
+                metadata.getTorrent().getProgress(),
+                torrentEntity.getId(),
+                metadata.getContext(),
+                metadata.getRule(),
+                metadata.getDescription(),
+                metadata.getPeer().getFlags() == null ? null : metadata.getPeer().getFlags(),
+                metadata.getDownloader().id(),
+                metadata.getStructuredData() == null ? null : metadata.getStructuredData(),
+                geoIpData,
+                metadata.getPeer().getExtensions()
+        )));
+    }
+
+    void saveHistory(HistoryEntity history) {
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            try {
+                if (historyDao.save(history)) return;
+                throw new IllegalStateException("History insert affected no rows");
+            } catch (RuntimeException failure) {
+                if (attempt == 3) {
+                    log.error("Failed to persist ban history after {} attempts", attempt, failure);
+                    Sentry.captureException(failure);
+                    return;
+                }
+                log.warn("Failed to persist ban history, retrying (attempt {})", attempt, failure);
+                try {
+                    TimeUnit.SECONDS.sleep(attempt);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+        }
     }
 
     @Override

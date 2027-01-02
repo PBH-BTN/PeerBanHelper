@@ -31,6 +31,7 @@ import com.google.gson.JsonObject;
 import io.javalin.http.Context;
 import io.sentry.Sentry;
 
+import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 
 import org.jetbrains.annotations.NotNull;
@@ -59,6 +60,11 @@ public final class SwarmTrackingModule extends AbstractFeatureModule implements 
     @Autowired
     private BackgroundTaskManager backgroundTaskManager;
     private ScheduledFuture<?> cleanupTask;
+    @Getter
+    private volatile boolean trackingActive;
+
+    public record TrackingStateChanged(boolean enabled) {
+    }
 
 
     /**
@@ -117,6 +123,8 @@ public final class SwarmTrackingModule extends AbstractFeatureModule implements 
                     dataCleanupInterval,
                     TimeUnit.MILLISECONDS);
         }
+        trackingActive = true;
+        Main.getEventBus().post(new TrackingStateChanged(true));
     }
 
     private void flushScheduled() {
@@ -180,6 +188,8 @@ public final class SwarmTrackingModule extends AbstractFeatureModule implements 
      */
     @Override
     public void onDisable() {
+        trackingActive = false;
+        Main.getEventBus().post(new TrackingStateChanged(false));
         Main.getEventBus().unregister(this);
         if (cleanupTask != null) {
             cleanupTask.cancel(false);

@@ -665,7 +665,7 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
             double reportedProgress,
             long highWaterCompletedSize
     ) {
-        CacheKeyAddr cacheKeyAddr = new CacheKeyAddr(downloader, torrentId, peerAddressIp);
+        CacheKeyAddr cacheKeyAddr = new CacheKeyAddr(downloader, torrentId, peerAddressIp, port);
         PCBAddressEntity addrEntity = addrCache.getIfPresent(cacheKeyAddr);
         if (addrEntity == null && addrMissCache.getIfPresent(cacheKeyAddr) == null) {
             addrCache.flushPendingRemovals();
@@ -713,7 +713,7 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
     @NotNull
     private Pair<PCBRangeEntity, PCBAddressEntity> loadFromDatabase(String downloader, String torrentId, String peerAddressPrefix, InetAddress peerAddressIp, int port) {
         CacheKeyPrefix cacheKeyPrefix = new CacheKeyPrefix(downloader, torrentId, peerAddressPrefix);
-        CacheKeyAddr cacheKeyAddr = new CacheKeyAddr(downloader, torrentId, peerAddressIp);
+        CacheKeyAddr cacheKeyAddr = new CacheKeyAddr(downloader, torrentId, peerAddressIp, port);
         prefixMissCache.invalidate(cacheKeyPrefix);
         addrMissCache.invalidate(cacheKeyAddr);
         try {
@@ -800,7 +800,7 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
     record CacheKeyPrefix(String downloader, String torrentId, String peerAddressPrefix) {
     }
 
-    record CacheKeyAddr(String downloader, String torrentId, InetAddress peerAddressIp) {
+    record CacheKeyAddr(String downloader, String torrentId, InetAddress peerAddressIp, int port) {
     }
 
     private static final class HandleConfigResponseSchema implements ApiSchemaProvider {
