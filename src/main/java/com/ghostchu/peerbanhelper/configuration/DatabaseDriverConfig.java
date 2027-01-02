@@ -48,7 +48,7 @@ public class DatabaseDriverConfig {
 
     @PostConstruct
     public void setupJsqlParserThreadPool() {
-        int parallelism = ExternalSwitch.parseInt("pbh.database.jsqlparser.thread-pool.parallelism", Math.min(4, Runtime.getRuntime().availableProcessors()));
+        int parallelism = ExternalSwitch.DATABASE_JSQLPARSER_THREAD_POOL_PARALLELISM.parseInt(Math.min(4, Runtime.getRuntime().availableProcessors()));
         ExecutorService executorService = Executors.newWorkStealingPool(parallelism);
         JsqlParserGlobal.setExecutorService(executorService, Thread.ofPlatform().unstarted(() -> {
             if (!executorService.isShutdown()) {

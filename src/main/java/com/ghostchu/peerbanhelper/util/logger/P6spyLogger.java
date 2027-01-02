@@ -18,9 +18,9 @@ import java.util.Queue;
 
 @Slf4j
 public class P6spyLogger extends FormattedLogger {
-    public static final Queue<@NotNull String> sqlRingQueue = Queues.synchronizedQueue(EvictingQueue.create(ExternalSwitch.parseInt("pbh.p6spy.ringqueue.size", 50)));
-    public static final Queue<@NotNull String> writeSqlRingQueue = Queues.synchronizedQueue(EvictingQueue.create(ExternalSwitch.parseInt("pbh.p6spy.writeringqueue.size", 30)));
-    private static final boolean P6SPY_CONSOLE_ENABLE = ExternalSwitch.parseBoolean("pbh.p6spy.enable", false);
+    public static final Queue<@NotNull String> sqlRingQueue = Queues.synchronizedQueue(EvictingQueue.create(ExternalSwitch.P6SPY_RING_QUEUE_SIZE.parseInt(50)));
+    public static final Queue<@NotNull String> writeSqlRingQueue = Queues.synchronizedQueue(EvictingQueue.create(ExternalSwitch.P6SPY_WRITE_RING_QUEUE_SIZE.parseInt(30)));
+    private static final boolean P6SPY_CONSOLE_ENABLE = ExternalSwitch.P6SPY_ENABLE.parseBoolean(false);
 
     @Override
     public void logException(Exception e) {
@@ -63,7 +63,7 @@ public class P6spyLogger extends FormattedLogger {
                 event.setExtra("timestamp", now);
                 event.setExtra("prepared", prepared);
                 event.setExtra("stacktrace", MiscUtil.getAllThreadTrace());
-                if (ExternalSwitch.parseBoolean("pbh.p6spy.logsqlwithsentry", false)) { // do not upload sql by default
+                if (ExternalSwitch.P6SPY_LOG_SQL_WITH_SENTRY.parseBoolean(false)) { // do not upload sql by default
                     event.setExtra("sql", sql);
                     event.setExtra("recent_write_queries", pollSqls(writeSqlRingQueue));
                     event.setExtra("recent_all_queries", pollSqls(sqlRingQueue));

@@ -47,7 +47,7 @@ public class TrayMenu {
     }
 
     private void setupSystemTray() {
-        if (ExternalSwitch.parseBoolean("pbh.gui.system-tray", true) && SystemTray.isSupported()) {
+        if (ExternalSwitch.GUI_SYSTEM_TRAY.parseBoolean(true) && SystemTray.isSupported()) {
             TrayIcon icon = new TrayIcon(Toolkit.getDefaultToolkit().getImage(Main.class.getResource("/assets/icon.png")));
             icon.setImageAutoSize(true);
             SystemTray sysTray = SystemTray.getSystemTray();//获取系统托盘
@@ -68,7 +68,7 @@ public class TrayMenu {
             parent.setVisible(false);
             if (!persistFlagTrayMessageSent) {
                 persistFlagTrayMessageSent = true;
-                if (!ExternalSwitch.parseBoolean("pbh.gui.hide-tray-message", false)) {
+                if (!ExternalSwitch.GUI_HIDE_TRAY_MESSAGE.parseBoolean(false)) {
                     parent.getSwingGUI().createNotification(Level.INFO, tlUI(Lang.GUI_TRAY_MESSAGE_CAPTION), tlUI(Lang.GUI_TRAY_MESSAGE_DESCRIPTION));
                 }
             }

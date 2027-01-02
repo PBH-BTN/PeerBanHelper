@@ -102,7 +102,7 @@ public class BTStunInstance implements StunListener, AutoCloseable, NatAddressPr
         if (hostAddress != null) {
             var ipAddrObj = IPAddressUtil.getIPAddress(hostAddress);
             if (!ipAddrObj.isLocal() && !ipAddrObj.isAnyLocal() && !ipAddrObj.isLoopback() && !ipAddrObj.isLinkLocal()
-                    && !ipAddrObj.isZeroHost() && !ipAddrObj.isMulticast() && !ExternalSwitch.parseBoolean("pbh.btstun.allowPublicIpAsDownloaderHost", false)) {
+                    && !ipAddrObj.isZeroHost() && !ipAddrObj.isMulticast() && !ExternalSwitch.BTSTUN_ALLOW_PUBLIC_IP_AS_DOWNLOADER_HOST.parseBoolean(false)) {
                 manager.unregister(downloader);
                 close();
                 this.shutdownReason = new TranslationComponent(Lang.AUTOSTUN_DOWNLOADER_HOST_NOT_LAN_ADDRESS, downloaderHost);
@@ -112,7 +112,7 @@ public class BTStunInstance implements StunListener, AutoCloseable, NatAddressPr
         }
 
         this.tcpForwarder = new TCPForwarderImpl(banList,
-                ExternalSwitch.parseBoolean("pbh.btstun.ipv6support", true) ? "[::]" : "0.0.0.0",
+                ExternalSwitch.BTSTUN_IPV6_SUPPORT.parseBoolean(true) ? "[::]" : "0.0.0.0",
                 forwarderServerPort, downloaderHost, downloaderShouldListenOn, ipdb);
         tcpForwarder.start();
         try {

@@ -35,7 +35,7 @@ public class TrackedSwarmServiceImpl extends AbstractCommonService<TrackedSwarmM
     private TransactionTemplate transactionTemplate;
     private final AtomicLong purgedCount = new AtomicLong(0);
     private final PBHCache<@NotNull CacheKey, @NotNull TrackedSwarmEntity> cache = new PBHCache<>(
-            ExternalSwitch.parseInt("pbh.module.swarm-tracking-module.cache-size", 4000),
+            ExternalSwitch.MODULE_SWARM_TRACKING_CACHE_SIZE.parseInt(4000),
             null,
             3 * 60 * 1000L,
             false,

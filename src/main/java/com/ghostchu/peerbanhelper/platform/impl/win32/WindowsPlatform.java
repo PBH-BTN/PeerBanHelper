@@ -27,7 +27,7 @@ public class WindowsPlatform implements Platform {
 
     @Override
     public @Nullable EcoQosAPI getEcoQosAPI() {
-        if (!ExternalSwitch.parseBoolean("pbh.platform.ecoqos-api", true)) {
+        if (!ExternalSwitch.PLATFORM_ECOQOS_API.parseBoolean(true)) {
             return null;
         }
         return ecoQosAPI;
@@ -35,7 +35,7 @@ public class WindowsPlatform implements Platform {
 
     @Override
     public @Nullable MalwareScanner getMalwareScanner() {
-        if (!ExternalSwitch.parseBoolean("pbh.platform.malware-scanner", true)) {
+        if (!ExternalSwitch.PLATFORM_MALWARE_SCANNER.parseBoolean(true)) {
             return null;
         }
         try {

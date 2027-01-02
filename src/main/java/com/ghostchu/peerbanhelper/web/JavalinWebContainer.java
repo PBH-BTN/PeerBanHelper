@@ -64,7 +64,7 @@ public final class JavalinWebContainer implements Reloadable {
     @Getter
     private String token;
     private final Cache<@NotNull IPAddress, @NotNull AtomicInteger> FAIL2BAN = CacheBuilder.newBuilder()
-            .expireAfterWrite(Duration.ofMillis(ExternalSwitch.parseInt("pbh.web.fail2ban.timeout", 900000)))
+            .expireAfterWrite(Duration.ofMillis(ExternalSwitch.WEB_FAIL2BAN_TIMEOUT.parseInt(900000)))
             .build();
     private final Cache<@NotNull IPAddress, @NotNull Long> LOGIN_SESSION_TIMETABLE = CacheBuilder.newBuilder().maximumSize(50).build();
     private static final String[] blockUserAgent = new String[]{"censys", "shodan", "zoomeye", "threatbook", "fofa", "zmap", "nmap", "archive"};
@@ -99,7 +99,7 @@ public final class JavalinWebContainer implements Reloadable {
             c.concurrency.useVirtualThreads = true;
             c.startup.startupWatcherEnabled = false;
             if (Main.getMainConfig().getBoolean("server.allow-cors")
-                    || ExternalSwitch.parse("pbh.allowCors") != null
+                    || ExternalSwitch.ALLOW_CORS.parse() != null
             ) {
                 c.bundledPlugins.enableCors(cors -> cors.addRule(CorsPluginConfig.CorsRule::anyHost));
             }
@@ -204,7 +204,7 @@ public final class JavalinWebContainer implements Reloadable {
                     log.error("500 Internal Server Error", e);
                 })
                 .beforeMatched(ctx -> {
-                    if (!securityCheck(ctx) && ExternalSwitch.parseBoolean("pbh.web.securityCheck.blockScanner", true)) {
+                    if (!securityCheck(ctx) && ExternalSwitch.WEB_SECURITY_CHECK_BLOCK_SCANNER.parseBoolean(true)) {
                         throw new BlockScannerException();
                     }
                     if (ctx.routeRoles().isEmpty()) {
@@ -221,7 +221,7 @@ public final class JavalinWebContainer implements Reloadable {
                         }
                     }
                     if (ctx.routeRoles().contains(Role.USER_WRITE)) {
-                        if (ExternalSwitch.parseBoolean("pbh.demoMode")) {
+                        if (ExternalSwitch.DEMO_MODE.parseBoolean()) {
                             throw new DemoModeException();
                         }
                     }
@@ -248,7 +248,7 @@ public final class JavalinWebContainer implements Reloadable {
                     if (tokenAuthResult == TokenAuthResult.FAILED) {
                         markLoginFailed(WebUtil.userIp(ctx), ctx.userAgent());
                     }
-                    if (ExternalSwitch.parseBoolean("pbh.web.requireLogin", true)) {
+                    if (ExternalSwitch.WEB_REQUIRE_LOGIN.parseBoolean(true)) {
                         throw new NotLoggedInException();
                     }
                 })

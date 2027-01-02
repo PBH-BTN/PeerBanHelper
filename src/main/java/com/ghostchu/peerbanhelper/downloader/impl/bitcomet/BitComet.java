@@ -55,7 +55,7 @@ public final class BitComet extends AbstractDownloader {
     private Semver serverVersion;
     private final ExecutorService parallelService = Executors.newWorkStealingPool();
     private final List<String> peerGroupsFilter = List.of("peers_connected", "ltseeds_connected");
-    private final int fetchTorrentsLimit = ExternalSwitch.parseInt("pbh.bitcomet.fetchTorrentsLimit", 50);
+    private final int fetchTorrentsLimit = ExternalSwitch.DOWNLOADER_BITCOMET_FETCH_TORRENTS_LIMIT.parseInt(50);
 
     public BitComet(String id, Config config, AlertManager alertManager, HTTPUtil httpUtil, NatAddressProvider natAddressProvider) {
         super(id, alertManager, natAddressProvider);
@@ -161,7 +161,7 @@ public final class BitComet extends AbstractDownloader {
                     && bcSemver.isLowerThanOrEqualTo(bcSupportEndSemver)) {
                 bcVerAcceptable = true;
             }
-            if (!bcVerAcceptable && ExternalSwitch.parseBoolean("pbh.downloader.bitcomet.doVersionCheck", true)) {
+            if (!bcVerAcceptable && ExternalSwitch.DOWNLOADER_BITCOMET_DO_VERSION_CHECK.parseBoolean(true)) {
                 return new DownloaderLoginResult(DownloaderLoginResult.Status.MISSING_COMPONENTS, new TranslationComponent(Lang.DOWNLOADER_BC_VERSION_UNACCEPTABLE, bcSupportStartSemver.toString(), bcSupportEndSemver.toString(), loginResponse.getVersion()));
             }
             // 版本检查结束

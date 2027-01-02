@@ -53,8 +53,8 @@ public class WindowMenuBar {
         JMenuBar menuBar = new JMenuBar();
         menuBar.add(generateProgramMenu());
         menuBar.add(generateWebUIMenu());
-        if (!ExternalSwitch.parseBoolean("pbh.app-v")) {
-            if (ExternalSwitch.parseBoolean("pbh.gui.debug-tools", Main.getMeta().isSnapshotOrBeta() || "LiveDebug".equalsIgnoreCase(ExternalSwitch.parse("pbh.release")))) {
+        if (!ExternalSwitch.APP_V.parseBoolean()) {
+            if (ExternalSwitch.GUI_DEBUG_TOOLS.parseBoolean(Main.getMeta().isSnapshotOrBeta() || "LiveDebug".equalsIgnoreCase(ExternalSwitch.RELEASE.parse()))) {
                 // menuBar.add(generateDebugMenu());
             }
         }
@@ -140,7 +140,7 @@ public class WindowMenuBar {
                 Sentry.captureException(ex);
             }
         });
-        if (!ExternalSwitch.parseBoolean("pbh.app-v")) {
+        if (!ExternalSwitch.APP_V.parseBoolean()) {
             menu.add(openDataDirectory);
         }
         menu.addSeparator();

@@ -180,7 +180,7 @@ class WebApiAuthenticationTest {
 
     @Test
     void demoModePreventsWritesEvenWithAuthenticatedSession() throws Exception {
-        switches.when(() -> ExternalSwitch.parseBoolean("pbh.demoMode")).thenReturn(true);
+        switches.when(() -> ExternalSwitch.parseBoolean(ExternalSwitch.DEMO_MODE.getKey())).thenReturn(true);
         when(ctx.sessionAttribute("authenticated")).thenReturn(TOKEN);
         when(ctx.routeRoles()).thenReturn(Set.of(Role.USER_WRITE));
         assertThrows(DemoModeException.class, () -> authentication.handle(ctx));
@@ -248,7 +248,7 @@ class WebApiAuthenticationTest {
 
     @Test
     void disabledLoginRequirementAllowsRequestsAndLoginWithoutBody() throws Exception {
-        switches.when(() -> ExternalSwitch.parseBoolean("pbh.web.requireLogin", true)).thenReturn(false);
+        switches.when(() -> ExternalSwitch.parseBoolean(ExternalSwitch.WEB_REQUIRE_LOGIN.getKey(), true)).thenReturn(false);
         authentication.handle(ctx);
         doNothing().when(container).markLoginSuccess(IP, USER_AGENT, false);
         login().handle(ctx);

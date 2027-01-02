@@ -24,7 +24,7 @@ final class DuplicateBanTracker {
     private final ConcurrentHashMap<String, DownloaderState> states = new ConcurrentHashMap<>();
 
     DuplicateBanTracker() {
-        this(System::currentTimeMillis, ExternalSwitch.parseInt("pbh.duplicateBan.alertThreshold", 5));
+        this(System::currentTimeMillis, ExternalSwitch.DUPLICATE_BAN_ALERT_THRESHOLD.parseInt(5));
     }
 
     DuplicateBanTracker(@NotNull LongSupplier clockMs, int alertThreshold) {

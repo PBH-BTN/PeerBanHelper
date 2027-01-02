@@ -147,7 +147,7 @@ public final class HTTPUtil implements Reloadable {
 
     public OkHttpClient.Builder newBuilderForDownloader() {
         var okHttpBuilder = newBuilder();
-        if (ExternalSwitch.parseBoolean("pbh.downloader.bypassproxy", true)) {
+        if (ExternalSwitch.DOWNLOADER_BYPASS_PROXY.parseBoolean(true)) {
             okHttpBuilder.proxy(Proxy.NO_PROXY);
         }
         return okHttpBuilder;
@@ -194,7 +194,7 @@ public final class HTTPUtil implements Reloadable {
                             .header("User-Agent", Main.getUserAgent());
                     return chain.proceed(requestBuilder.build());
                 });
-        if (ExternalSwitch.parseBoolean("pbh.http.logging", false)) {
+        if (ExternalSwitch.HTTP_LOGGING.parseBoolean(false)) {
             HttpLoggingInterceptor logging = new HttpLoggingInterceptor(log::debug);
             logging.setLevel(HttpLoggingInterceptor.Level.HEADERS);
             okHttpBuilder.addNetworkInterceptor(logging);

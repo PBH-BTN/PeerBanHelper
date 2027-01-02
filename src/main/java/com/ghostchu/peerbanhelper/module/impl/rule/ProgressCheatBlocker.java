@@ -552,7 +552,7 @@ public final class ProgressCheatBlocker extends AbstractRuleFeatureModule implem
         }
         boolean exceedsTorrentSize = computedUploaded > torrentSize;
         structuredData.add("exceedsTorrentSize", exceedsTorrentSize);
-        if (!exceedsTorrentSize && (ExternalSwitch.parse("pbh.pcb.disable-completed-excessive") != null
+        if (!exceedsTorrentSize && (ExternalSwitch.PCB_DISABLE_COMPLETED_EXCESSIVE.parse() != null
                 || completedSize <= 0 || computedUploaded <= completedSize)) {
             structuredData.add("excessiveClientEndReason", "Nothing wrong or computedUploaded is not exceed completedSize, skip excessive client test.");
             return null;

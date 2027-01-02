@@ -409,7 +409,7 @@ public final class BiglyBT extends AbstractDownloader {
 
     @Override
     public int getMaxConcurrentPeerRequestSlots() {
-        return ExternalSwitch.parseInt("pbh.downloader.BiglyBT.maxConcurrentPeerRequestSlots", 128);
+        return ExternalSwitch.DOWNLOADER_BIGLYBT_MAX_CONCURRENT_PEER_REQUEST_SLOTS.parseInt(128);
     }
 
     @Override

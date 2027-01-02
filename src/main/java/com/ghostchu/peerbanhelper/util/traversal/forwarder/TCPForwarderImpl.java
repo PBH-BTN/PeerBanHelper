@@ -84,11 +84,11 @@ public class TCPForwarderImpl implements AutoCloseable, Forwarder, NatAddressPro
         this.upstreamPort = upstreamPort;
         this.ipdb = ipdb;
 
-        if (IoUring.isAvailable() && ExternalSwitch.parseBoolean("pbh.tcpforwarder.ioHandler.io_uring", false)) { // 性能最好
+        if (IoUring.isAvailable() && ExternalSwitch.TCP_FORWARDER_IO_HANDLER_IO_URING.parseBoolean(false)) { // 性能最好
             ioHandler = new IOUringHandler();
-        } else if (Epoll.isAvailable() && ExternalSwitch.parseBoolean("pbh.tcpforwarder.ioHandler.epoll", true)) { // 性能很不错！
+        } else if (Epoll.isAvailable() && ExternalSwitch.TCP_FORWARDER_IO_HANDLER_EPOLL.parseBoolean(true)) { // 性能很不错！
             ioHandler = new EpollHandler();
-        } else if (KQueue.isAvailable() && ExternalSwitch.parseBoolean("pbh.tcpforwarder.ioHandler.kqueue", true)) { // FreeBSD/MacOS
+        } else if (KQueue.isAvailable() && ExternalSwitch.TCP_FORWARDER_IO_HANDLER_KQUEUE.parseBoolean(true)) { // FreeBSD/MacOS
             ioHandler = new KQueueHandler();
         } else { // oh shit
             ioHandler = new NioHandler();
@@ -291,7 +291,7 @@ public class TCPForwarderImpl implements AutoCloseable, Forwarder, NatAddressPro
                     upstreamInetAddress != null
                             && upstreamInetAddress.isLoopbackAddress()
                             && incomingAddress instanceof Inet4Address
-                            && ExternalSwitch.parseBoolean("pbh.TCPForwarder.useFriendlyAddressForLoopback", true);
+                            && ExternalSwitch.TCP_FORWARDER_USE_FRIENDLY_ADDRESS_FOR_LOOPBACK.parseBoolean(true);
 
             if (useFriendly) {
                 byte[] incomingBytes = incomingAddress.getAddress();

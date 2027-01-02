@@ -27,8 +27,8 @@ import static com.ghostchu.peerbanhelper.text.TextManager.tlUI;
 @Component
 public class IPDBManager {
     private final Cache<String, IPDBResponse> geoIpCache = CacheBuilder.newBuilder()
-            .expireAfterAccess(Duration.ofMillis(ExternalSwitch.parseInt("pbh.geoIpCache.timeout", 300000)))
-            .maximumSize(ExternalSwitch.parseInt("pbh.geoIpCache.size", 300))
+            .expireAfterAccess(Duration.ofMillis(ExternalSwitch.GEOIP_CACHE_TIMEOUT.parseInt(300000)))
+            .maximumSize(ExternalSwitch.GEOIP_CACHE_SIZE.parseInt(300))
             .softValues()
             .build();
     private final HTTPUtil hTTPUtil;
@@ -40,7 +40,7 @@ public class IPDBManager {
     public IPDBManager(HTTPUtil hTTPUtil, Laboratory laboratory, BackgroundTaskManager backgroundTaskManager) {
         this.hTTPUtil = hTTPUtil;
         this.backgroundTaskManager = backgroundTaskManager;
-        if (!ExternalSwitch.parseBoolean("pbh.forceDisableIPDB")) {
+        if (!ExternalSwitch.FORCE_DISABLE_IPDB.parseBoolean()) {
             CompletableFuture.runAsync(this::setupIPDB);
         }
     }

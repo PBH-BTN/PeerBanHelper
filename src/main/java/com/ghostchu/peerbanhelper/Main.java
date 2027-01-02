@@ -140,7 +140,7 @@ public class Main {
             log.info("Current system language tag: {}", defLocaleTag);
             DEF_LOCALE = mainConfig.getString("language");
             if (DEF_LOCALE == null || "default".equalsIgnoreCase(DEF_LOCALE)) {
-                DEF_LOCALE = ExternalSwitch.parse("pbh.userLocale");
+                DEF_LOCALE = ExternalSwitch.USER_LOCALE.parse();
                 if (DEF_LOCALE == null) {
                     DEF_LOCALE = defLocaleTag;
                 }
@@ -187,12 +187,12 @@ public class Main {
 
     private static void setupHttpServer() {
         webContainer = new JavalinWebContainer();
-        String token = ExternalSwitch.parse("pbh.apiToken", Main.getMainConfig().getString("server.token"));
-        String host = ExternalSwitch.parse("pbh.serverAddress", Main.getMainConfig().getString("server.address"));
+        String token = ExternalSwitch.API_TOKEN.parseString(Main.getMainConfig().getString("server.token"));
+        String host = ExternalSwitch.SERVER_ADDRESS.parseString(Main.getMainConfig().getString("server.address"));
         if ("0.0.0.0".equals(host) || "::".equals(host) || "localhost".equals(host)) {
             host = null;
         }
-        int httpdPort = ExternalSwitch.parseInt("pbh.port", Main.getMainConfig().getInt("server.http"));
+        int httpdPort = ExternalSwitch.PORT.parseInt(Main.getMainConfig().getInt("server.http"));
         try {
             webContainer.setupJavalin();
             webContainer.start(host, httpdPort, token);
@@ -212,7 +212,7 @@ public class Main {
 
     private static void setupSentry() {
         Sentry.init(sentryOptions -> {
-            sentryOptions.setDsn(ExternalSwitch.parse("sentry.dsn", "https://8c37f36e8a0244279b1142e4b82eb81a@glitchtip.pbh-btn.com/1"));
+            sentryOptions.setDsn(ExternalSwitch.SENTRY_DSN.parseString("https://8c37f36e8a0244279b1142e4b82eb81a@glitchtip.pbh-btn.com/1"));
             sentryOptions.setEnableExternalConfiguration(true); // Read DSN from sentry.properties
             sentryOptions.setCacheDirPath(cacheDirectory.getAbsolutePath());
             sentryOptions.setEnabled(mainConfig.getBoolean("privacy.analytics")); // Disable Sentry if analytics is disabled in config
@@ -224,10 +224,10 @@ public class Main {
             sentryOptions.setAttachThreads(true);
             sentryOptions.setPrintUncaughtStackTrace(true);
             sentryOptions.setEnableUncaughtExceptionHandler(true);
-            sentryOptions.setSampleRate(ExternalSwitch.parseDouble("sentry.samplerate", 0.2d));
-            sentryOptions.setProfilesSampleRate(ExternalSwitch.parseDouble("sentry.profilessamplerate", 0.0d));
-            sentryOptions.setTracesSampleRate(ExternalSwitch.parseDouble("sentry.tracesamplerate", 0.0d));
-            sentryOptions.setProfileSessionSampleRate(ExternalSwitch.parseDouble("sentry.profilesessionsamplerate", 0.0d));
+            sentryOptions.setSampleRate(ExternalSwitch.SENTRY_SAMPLE_RATE.parseDouble(0.2d));
+            sentryOptions.setProfilesSampleRate(ExternalSwitch.SENTRY_PROFILES_SAMPLE_RATE.parseDouble(0.0d));
+            sentryOptions.setTracesSampleRate(ExternalSwitch.SENTRY_TRACES_SAMPLE_RATE.parseDouble(0.0d));
+            sentryOptions.setProfileSessionSampleRate(ExternalSwitch.SENTRY_PROFILE_SESSION_SAMPLE_RATE.parseDouble(0.0d));
             sentryOptions.setEnableUserInteractionTracing(false); // Do not tracker user behavior
             sentryOptions.setRelease(meta.getVersion());
             sentryOptions.setTag("os", System.getProperty("os.name"));
@@ -300,7 +300,7 @@ public class Main {
         }
 
         try {
-            var targetLevel = ExternalSwitch.parse("pbh.log.level");
+            var targetLevel = ExternalSwitch.LOG_LEVEL.parse();
             if (targetLevel != null) {
                 ch.qos.logback.classic.Logger rootLogger = loggerContext.getLogger(Logger.ROOT_LOGGER_NAME);
                 rootLogger.setLevel(Level.toLevel(targetLevel));
@@ -351,7 +351,7 @@ public class Main {
     private static void setupConfDirectory(String[] args) {
         String osName = System.getProperty("os.name");
         String root = "data";
-        if (ExternalSwitch.parseBoolean("pbh.usePlatformConfigLocation")) {
+        if (ExternalSwitch.USE_PLATFORM_CONFIG_LOCATION.parseBoolean()) {
             if (osName.contains("Windows")) {
                 root = new File(System.getenv("LOCALAPPDATA"), "PeerBanHelper").getAbsolutePath();
             } else {
@@ -364,8 +364,8 @@ public class Main {
                 root = dataDirectory.resolve("PeerBanHelper").toAbsolutePath().toString();
             }
         }
-        if (ExternalSwitch.parse("pbh.datadir") != null) {
-            root = ExternalSwitch.parse("pbh.datadir");
+        if (ExternalSwitch.DATA_DIR.parse() != null) {
+            root = ExternalSwitch.DATA_DIR.parse();
         }
 
         dataDirectory = new File(root);
@@ -374,11 +374,11 @@ public class Main {
         configDirectory = new File(dataDirectory, "config");
         pluginDirectory = new File(dataDirectory, "plugins");
         debugDirectory = new File(dataDirectory, "debug");
-        if (ExternalSwitch.parse("pbh.configdir") != null) {
-            configDirectory = new File(ExternalSwitch.parse("pbh.configdir"));
+        if (ExternalSwitch.CONFIG_DIR.parse() != null) {
+            configDirectory = new File(ExternalSwitch.CONFIG_DIR.parse());
         }
-        if (ExternalSwitch.parse("pbh.logsdir") != null) {
-            logsDirectory = new File(ExternalSwitch.parse("pbh.logsdir"));
+        if (ExternalSwitch.LOGS_DIR.parse() != null) {
+            logsDirectory = new File(ExternalSwitch.LOGS_DIR.parse());
         }
         // other directories aren't allowed to change by user to keep necessary structure
     }
@@ -392,7 +392,7 @@ public class Main {
             configuration.load(file);
         } catch (IOException | InvalidConfigurationException e) {
             log.error("Unable to load configuration: invalid YAML configuration // 无法加载配置文件：无效的 YAML 配置，请检查是否有语法错误", e);
-            if (!Desktop.isDesktopSupported() || ExternalSwitch.parse("pbh.nogui") != null || Arrays.stream(startupArgs).anyMatch("nogui"::equalsIgnoreCase)) {
+            if (!Desktop.isDesktopSupported() || ExternalSwitch.NO_GUI.parse() != null || Arrays.stream(startupArgs).anyMatch("nogui"::equalsIgnoreCase)) {
                 try {
                     log.error("Bad configuration:  {}", Files.readString(file.toPath()));
                 } catch (IOException ex) {
@@ -468,7 +468,7 @@ public class Main {
         } else if (Arrays.stream(args).anyMatch("qt"::equalsIgnoreCase)) {
             guiType = "qt";
         }
-        if (!Desktop.isDesktopSupported() || ExternalSwitch.parse("pbh.nogui") != null || Arrays.stream(args).anyMatch("nogui"::equalsIgnoreCase)) {
+        if (!Desktop.isDesktopSupported() || ExternalSwitch.NO_GUI.parse() != null || Arrays.stream(args).anyMatch("nogui"::equalsIgnoreCase)) {
             guiType = "console";
         }
 
@@ -485,7 +485,7 @@ public class Main {
         if (userAgent != null) return userAgent;
         String userAgentTemplate = "PeerBanHelper/%s (%s; %s,%s,%s) BTN-Protocol/%s BTN-Protocol-Version/%s";
         var osMXBean = ManagementFactory.getOperatingSystemMXBean();
-        String release = ExternalSwitch.parse("pbh.release");
+        String release = ExternalSwitch.RELEASE.parse();
         if (release == null) {
             release = "unknown";
         }

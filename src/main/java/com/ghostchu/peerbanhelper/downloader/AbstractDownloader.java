@@ -199,7 +199,7 @@ public abstract class AbstractDownloader implements Downloader {
 
     @Override
     public int getMaxConcurrentPeerRequestSlots() {
-        return ExternalSwitch.parseInt("pbh.downloader.AbstractDownloader.maxConcurrentPeerRequestSlots", 16);
+        return ExternalSwitch.DOWNLOADER_ABSTRACT_MAX_CONCURRENT_PEER_REQUEST_SLOTS.parseInt(16);
     }
 
     @NotNull

@@ -47,8 +47,8 @@ public class PeerRecordingServiceModule extends AbstractFeatureModule implements
     private TransactionTemplate transactionTemplate;
 
     private final PBHCache<CacheKey, PeerRecordServiceImpl.@NotNull PeerRecordCachingEntire> diskWriteCache = new PBHCache<>(
-            ExternalSwitch.parseInt("pbh.module.peerRecordingServiceModule.diskWriteCache.size", 3500),
-            ExternalSwitch.parseLong("pbh.module.peerRecordingServiceModule.diskWriteCache.timeout", 180000),
+            ExternalSwitch.MODULE_PEER_RECORDING_DISK_WRITE_CACHE_SIZE.parseInt(3500),
+            ExternalSwitch.MODULE_PEER_RECORDING_DISK_WRITE_CACHE_TIMEOUT.parseLong(180000),
             null,
             false,
             false,

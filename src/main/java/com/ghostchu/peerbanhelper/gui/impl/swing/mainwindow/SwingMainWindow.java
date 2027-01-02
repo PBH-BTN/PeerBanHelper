@@ -93,7 +93,7 @@ public final class SwingMainWindow extends JFrame {
 
     private void registerTabs() {
         tabs.add(new LogsTab(this));
-        if (ExternalSwitch.parseBoolean("pbh.swingui.webuiTab", !SystemInfo.isLinux && !SystemInfo.isMacOS)) {
+        if (ExternalSwitch.SWINGUI_WEBUI_TAB.parseBoolean(!SystemInfo.isLinux && !SystemInfo.isMacOS)) {
             try {
                 var platform = Main.getPlatform();
                 var factory = platform == null ? null : platform.getWebViewFactory();

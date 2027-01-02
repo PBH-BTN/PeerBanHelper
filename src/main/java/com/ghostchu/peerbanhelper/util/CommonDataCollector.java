@@ -25,7 +25,7 @@ public class CommonDataCollector {
 
     public Map<String, Object> generatePbhData() {
         long compile_time = 0;
-        String release = ExternalSwitch.parse("pbh.release");
+        String release = ExternalSwitch.RELEASE.parse();
         if (release == null) {
             release = "unknown";
         }

@@ -109,8 +109,8 @@ public class PBHAutoStunController extends AbstractFeatureModule {
                 .orElse("");
         boolean isDockerBridge =
                 defaultIpv4Gateway.startsWith("172.")
-                        && ExternalSwitch.parse("pbh.release", "unknown").toLowerCase(Locale.ROOT).contains("docker")
-                        && ExternalSwitch.parseBoolean("pbh.autostun.checkdockerbridge", true);
+                        && ExternalSwitch.RELEASE.parseString("unknown").toLowerCase(Locale.ROOT).contains("docker")
+                        && ExternalSwitch.AUTOSTUN_CHECK_DOCKER_BRIDGE.parseBoolean(true);
         AutoStunConfigDto autoStunConfigDto = new AutoStunConfigDto(
                 section.getBoolean("enabled", false),
                 section.getBoolean("use-friendly-loopback-mapping", true),
