@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ghostchu.peerbanhelper.databasent.mapper.java.PeerConnectionExtensionsTrackMapper">
+    <insert id="upsert" parameterType="com.ghostchu.peerbanhelper.databasent.table.PeerConnectionExtensionsTrackEntity">
+        INSERT INTO peer_connection_extensions_track (timeframe_at, downloader, torrent_id, address, port, peer_id,
+                                                      client_name, extension)
+        VALUES (#{timeframeAt}, #{downloader}, #{torrentId}, #{address}, #{port}, #{peerId}, #{clientName},
+                #{extension}) ON CONFLICT (timeframe_at, downloader, torrent_id, address, port, extension) DO
+        UPDATE SET
+            peer_id = EXCLUDED.peer_id,
+            client_name = EXCLUDED.client_name
+    </insert>
+</mapper>

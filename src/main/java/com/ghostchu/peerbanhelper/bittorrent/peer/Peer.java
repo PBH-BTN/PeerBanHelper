@@ -4,6 +4,9 @@ import com.ghostchu.peerbanhelper.wrapper.PeerAddress;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Collections;
+import java.util.List;
+
 public interface Peer extends Comparable<Peer> {
     /**
      * 获取此对等体的 IP:端口 组
@@ -90,5 +93,13 @@ public interface Peer extends Comparable<Peer> {
     default String getCacheKey() {
         //return "pa=" + this.getPeerAddress().toString() + ",pid=" + this.getPeerId() + ",pname=" + this.getClientName();
         return getPeerAddress().getIp() + ':' + getPeerAddress().getPort();
+    }
+
+    /**
+     * Returns empty list for not supported
+     * @return list of extensions
+     */
+    default List<String> getExtensions(){
+        return Collections.emptyList();
     }
 }

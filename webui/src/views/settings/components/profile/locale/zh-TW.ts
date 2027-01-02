@@ -201,6 +201,15 @@ export default {
     '資料刷寫間隔時間',
   'page.settings.tab.profile.module.peerAnalyseService.swarmTracking.dataFlushInterval.tips':
     '將 Peer Swarm 資料寫入磁碟臨時資料庫的時間間隔',
+  'page.settings.tab.profile.module.peerAnalyseService.swarmTracking.dataRetentionTime':
+    '資料保留時間',
+  'page.settings.tab.profile.module.peerAnalyseService.swarmTracking.dataRetentionTime.tips':
+    'Peer Swarm 資料的保留時長，超過此時間的資料將在清理時被刪除（設為 0 或負數可停用）',
+  'page.settings.tab.profile.module.peerAnalyseService.swarmTracking.dataCleanupInterval':
+    '資料清理間隔時間',
+  'page.settings.tab.profile.module.peerAnalyseService.swarmTracking.dataCleanupInterval.tips':
+    '執行過期資料清理任務的時間間隔（設為 0 或負數可停用，重啟後生效）',
+  'page.settings.tab.profile.module.peerAnalyseService.swarmTracking.disabled': '已停用',
   'page.settings.tab.profile.module.peerAnalyseService.peerRecording.title': '對等體追蹤記錄服務',
   'page.settings.tab.profile.module.peerAnalyseService.peerRecording.enable.tips':
     '持續追蹤和記錄 Peer 的狀態、會話、傳輸、偏移量等資料，為按 IP、Torrent 聚合資料分析和圖表生成、BTN 跨使用者 Peer 追蹤能力提供資料支援',

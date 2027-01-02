@@ -17,7 +17,7 @@ import java.sql.SQLException;
 
 @MappedTypes({InetAddress.class})
 public class InetTypeHandlerForwarder extends BaseTypeHandler<InetAddress> {
-    private TypeHandler<InetAddress> handler;
+    private volatile TypeHandler<InetAddress> handler;
 
     private void prepareTypeHandler() {
         if (handler == null) {

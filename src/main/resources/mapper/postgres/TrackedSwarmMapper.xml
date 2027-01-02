@@ -1,21 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.ghostchu.peerbanhelper.databasent.mapper.java.TrackedSwarmMapper">
-    <select id="resetTable">
+    <delete id="resetTable">
         TRUNCATE TABLE tracked_swarm
-    </select>
+    </delete>
 
     <insert id="upsert" parameterType="com.ghostchu.peerbanhelper.databasent.table.tmp.TrackedSwarmEntity">
         INSERT INTO tracked_swarm (ip, port, info_hash, torrent_is_private, torrent_size,
                                    downloader, downloader_progress, peer_id, client_name,
                                    peer_progress, uploaded, uploaded_offset, upload_speed,
                                    downloaded, downloaded_offset, download_speed, last_flags,
-                                   first_time_seen, last_time_seen, download_speed_max, upload_speed_max)
+                                   first_time_seen, last_time_seen, download_speed_max, upload_speed_max, extensions)
         VALUES (#{ip}, #{port}, #{infoHash}, #{torrentIsPrivate}, #{torrentSize}, #{downloader},
                 #{downloaderProgress}, #{peerId}, #{clientName}, #{peerProgress},
                 #{uploaded}, #{uploadedOffset}, #{uploadSpeed}, #{downloaded}, #{downloadedOffset},
                 #{downloadSpeed}, #{lastFlags}, #{firstTimeSeen}, #{lastTimeSeen}, #{downloadSpeedMax},
-                #{uploadSpeedMax})
+                #{uploadSpeedMax}, #{extensions, typeHandler=com.ghostchu.peerbanhelper.databasent.driver.common.JsonTypeHandlerForwarder})
         ON CONFLICT (ip, port, info_hash, downloader) DO UPDATE SET
             torrent_is_private = excluded.torrent_is_private,
             torrent_size = excluded.torrent_size,
@@ -33,6 +33,7 @@
             first_time_seen = excluded.first_time_seen,
             last_time_seen = excluded.last_time_seen,
             download_speed_max = excluded.download_speed_max,
-            upload_speed_max = excluded.upload_speed_max
+            upload_speed_max = excluded.upload_speed_max,
+            extensions = excluded.extensions
     </insert>
 </mapper>

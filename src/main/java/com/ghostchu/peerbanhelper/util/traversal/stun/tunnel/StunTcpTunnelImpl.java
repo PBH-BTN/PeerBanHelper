@@ -10,7 +10,7 @@ import com.ghostchu.peerbanhelper.util.portmapper.Protocol;
 import com.ghostchu.peerbanhelper.util.traversal.stun.StunListener;
 import com.ghostchu.peerbanhelper.util.traversal.stun.StunSocketTool;
 import com.ghostchu.peerbanhelper.util.traversal.stun.TcpStunClient;
-import com.sun.net.httpserver.HttpServer;
+import io.javalin.Javalin;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.IOException;
@@ -74,12 +74,17 @@ public class StunTcpTunnelImpl implements StunTcpTunnel {
     }
 
     private boolean testMapping(InetSocketAddress interResult, InetSocketAddress outerResult) throws IOException {
-        HttpServer httpServer = HttpServer.create(interResult, 0);
-        httpServer.createContext("/test", exchange -> {
-            exchange.sendResponseHeaders(204, -1);
-            exchange.close();
+        Javalin testServer = Javalin.create(config -> {
+            config.startup.showJavalinBanner = false;
+            config.startup.startupWatcherEnabled = false;
+            config.concurrency.useVirtualThreads = true;
+            config.routes.get("/test", ctx -> ctx.status(204));
         });
-        httpServer.start();
+        try {
+            testServer.start(interResult.getHostString(), interResult.getPort());
+        } catch (RuntimeException e) {
+            throw new IOException("Failed to start STUN mapping test server on " + interResult, e);
+        }
         // use raw socket to send http request to test mapping
         try (Socket httpSocket = new Socket()) {
             //httpSocket.setSoLinger(true, 0);
@@ -102,7 +107,7 @@ public class StunTcpTunnelImpl implements StunTcpTunnel {
                 return false;
             }
         } finally {
-            httpServer.stop(0);
+            testServer.stop();
         }
     }
 

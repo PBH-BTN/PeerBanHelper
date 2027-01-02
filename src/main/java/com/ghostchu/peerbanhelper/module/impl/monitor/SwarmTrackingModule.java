@@ -10,6 +10,11 @@ import com.ghostchu.peerbanhelper.databasent.table.tmp.TrackedSwarmEntity;
 import com.ghostchu.peerbanhelper.downloader.Downloader;
 import com.ghostchu.peerbanhelper.module.AbstractFeatureModule;
 import com.ghostchu.peerbanhelper.module.BatchMonitorFeatureModule;
+import com.ghostchu.peerbanhelper.text.Lang;
+import com.ghostchu.peerbanhelper.text.TranslationComponent;
+import com.ghostchu.peerbanhelper.util.CommonUtil;
+import com.ghostchu.peerbanhelper.util.backgroundtask.BackgroundTaskManager;
+import com.ghostchu.peerbanhelper.util.backgroundtask.FunctionalBackgroundTask;
 import com.ghostchu.peerbanhelper.util.query.Orderable;
 import com.ghostchu.peerbanhelper.util.query.PBHPage;
 import com.ghostchu.peerbanhelper.util.query.Pageable;
@@ -26,17 +31,23 @@ import com.google.gson.JsonObject;
 import io.javalin.http.Context;
 import io.sentry.Sentry;
 
+import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 
 import org.jetbrains.annotations.NotNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
+import java.time.OffsetDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+
+import static com.ghostchu.peerbanhelper.text.TextManager.tlUI;
 
 @Slf4j
 @Component
@@ -46,6 +57,14 @@ public final class SwarmTrackingModule extends AbstractFeatureModule implements 
     private TrackedSwarmService trackedSwarmDao;
     @Autowired
     private JavalinWebContainer javalinWebContainer;
+    @Autowired
+    private BackgroundTaskManager backgroundTaskManager;
+    private ScheduledFuture<?> cleanupTask;
+    @Getter
+    private volatile boolean trackingActive;
+
+    public record TrackingStateChanged(boolean enabled) {
+    }
 
 
     /**
@@ -92,10 +111,50 @@ public final class SwarmTrackingModule extends AbstractFeatureModule implements 
                 .get("/api/modules/swarm-tracking/details", this::handleDetails, Role.USER_READ);
         trackedSwarmDao.resetTable();
         registerScheduledTask(
-                trackedSwarmDao::flushAll,
+                this::flushScheduled,
                 0,
                 getConfig().getLong("data-flush-interval"),
                 TimeUnit.MILLISECONDS);
+        long dataCleanupInterval = getConfig().getLong("data-cleanup-interval", 259200000L);
+        if (dataCleanupInterval > 0) {
+            this.cleanupTask = CommonUtil.getBgCleanupScheduler().scheduleWithFixedDelay(
+                    this::cleanup,
+                    dataCleanupInterval,
+                    dataCleanupInterval,
+                    TimeUnit.MILLISECONDS);
+        }
+        trackingActive = true;
+        Main.getEventBus().post(new TrackingStateChanged(true));
+    }
+
+    private void flushScheduled() {
+        try {
+            trackedSwarmDao.flushAll();
+        } catch (Throwable throwable) {
+            log.error("Failed to flush swarm tracking data", throwable);
+            Sentry.captureException(throwable);
+        }
+    }
+
+    private void cleanup() {
+        try {
+            long dataRetentionTime = getConfig().getLong("data-retention-time", 259200000L);
+            if (dataRetentionTime <= 0) {
+                return;
+            }
+            backgroundTaskManager.addTaskAsync(new FunctionalBackgroundTask(
+                    new TranslationComponent(Lang.MODULE_SWARM_TRACKING_DELETING_EXPIRED_DATA),
+                    (_, _) -> {
+                        log.info(tlUI(Lang.SWARM_TRACKING_SERVICE_CLEANING_UP));
+                        OffsetDateTime beforeAt = OffsetDateTime.now().minus(dataRetentionTime, ChronoUnit.MILLIS);
+                        long deleted = trackedSwarmDao.cleanup(beforeAt);
+                        log.info(tlUI(Lang.SWARM_TRACKING_SERVICE_CLEANED_UP, deleted));
+                    }
+            )).join();
+        } catch (Throwable throwable) {
+            log.error("Unable to complete scheduled tasks", throwable);
+            Sentry.captureException(throwable);
+        }
     }
 
     @ApiOperation(
@@ -129,7 +188,13 @@ public final class SwarmTrackingModule extends AbstractFeatureModule implements 
      */
     @Override
     public void onDisable() {
+        trackingActive = false;
+        Main.getEventBus().post(new TrackingStateChanged(false));
         Main.getEventBus().unregister(this);
+        if (cleanupTask != null) {
+            cleanupTask.cancel(false);
+            cleanupTask = null;
+        }
         try {
             trackedSwarmDao.closeCache();
         } catch (Exception e) {

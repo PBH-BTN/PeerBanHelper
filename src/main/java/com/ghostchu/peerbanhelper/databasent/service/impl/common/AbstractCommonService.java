@@ -14,6 +14,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NotNull;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.function.LongConsumer;
+
 @Slf4j
 public class AbstractCommonService<M extends BaseMapper<T>, T> extends ServiceImpl<M, T> implements CommonService<T> {
     private static final String LAST_LIMIT = "LIMIT 200";
@@ -45,14 +47,22 @@ public class AbstractCommonService<M extends BaseMapper<T>, T> extends ServiceIm
     }
 
     public long splitBatchDelete(@NotNull LambdaQueryWrapper<T> wrapper) {
-        return splitBatchDelete0(wrapper.last(LAST_LIMIT));
+        return splitBatchDelete0(wrapper.last(LAST_LIMIT), null);
+    }
+
+    public long splitBatchDelete(@NotNull LambdaQueryWrapper<T> wrapper, @NotNull LongConsumer onBatchDeleted) {
+        return splitBatchDelete0(wrapper.last(LAST_LIMIT), onBatchDeleted);
     }
 
     public long splitBatchDelete(@NotNull LambdaQueryChainWrapper<T> wrapper) {
-        return splitBatchDelete0(wrapper.last(LAST_LIMIT));
+        return splitBatchDelete0(wrapper.last(LAST_LIMIT), null);
     }
 
     private long splitBatchDelete0(@NotNull Wrapper<T> wrapper) {
+        return splitBatchDelete0(wrapper, null);
+    }
+
+    private long splitBatchDelete0(@NotNull Wrapper<T> wrapper, LongConsumer onBatchDeleted) {
         long deleted = 0;
         int lastDeleted;
         do {
@@ -60,6 +70,9 @@ public class AbstractCommonService<M extends BaseMapper<T>, T> extends ServiceIm
                 var list = baseMapper.selectList(wrapper);
                 return list.isEmpty() ? 0 : baseMapper.deleteByIds(list);
             });
+            if (lastDeleted > 0 && onBatchDeleted != null) {
+                onBatchDeleted.accept(lastDeleted);
+            }
             deleted += lastDeleted;
             log.debug("[SpiltBatchDelete] Deleted {} so far.", deleted);
         } while (lastDeleted > 0);

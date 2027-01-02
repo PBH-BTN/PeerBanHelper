@@ -119,6 +119,8 @@ public final class PBHActiveTorrentsResponse extends DelugeResponse {
             private Long uploadRatePeak;
             @SerializedName("progress_ppm")
             private Long progressPpm;
+            @SerializedName("extensions")
+            private List<String> extensions;
         }
     }
 }

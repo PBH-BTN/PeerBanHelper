@@ -40,15 +40,14 @@ public class TimeUtil {
 
     public static OffsetDateTime getStartOfToday(long time) {
         ZoneId systemZone = ZoneId.systemDefault();
-        ZoneOffset currentOffsetForMyZone = systemZone.getRules().getOffset(Instant.ofEpochMilli(time));
         LocalDate date = Instant.ofEpochMilli(time).atZone(systemZone).toLocalDate();
-        return date.atStartOfDay().atOffset(currentOffsetForMyZone);
+        return date.atStartOfDay(systemZone).toOffsetDateTime();
     }
 
     public static OffsetDateTime getStartOfToday(OffsetDateTime time) {
         ZoneId systemZone = ZoneId.systemDefault();
-        ZoneOffset currentOffsetForMyZone = systemZone.getRules().getOffset(time.toInstant());
-        return time.toLocalDate().atStartOfDay().atOffset(currentOffsetForMyZone);
+        LocalDate date = time.atZoneSameInstant(systemZone).toLocalDate();
+        return date.atStartOfDay(systemZone).toOffsetDateTime();
     }
 
     public static OffsetDateTime getEndOfToday(long time) {

@@ -14,6 +14,7 @@ import java.util.*;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
@@ -51,6 +52,33 @@ public class BanList {
         try {
             lock.writeLock().lock();
             return delegate.put(address.getAddress().toPrefixBlock(), metadata);
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
+    @Nullable
+    public BanMetadata addIfAbsent(@NotNull PeerAddress address, @NotNull BanMetadata metadata) {
+        return addOrReplaceIf(address, metadata, existing -> false);
+    }
+
+    @Nullable
+    public BanMetadata addOrReplaceIf(@NotNull PeerAddress address, @NotNull BanMetadata metadata, @NotNull Predicate<BanMetadata> shouldReplace) {
+        if (address == null || address.getAddress() == null || metadata == null) {
+            log.warn("Ignoring null address or BanMetadata while adding to BanList: address={}, metadata={}", address, metadata);
+            return null;
+        }
+        try {
+            lock.writeLock().lock();
+            var existingNode = delegate.elementsContaining(address.getAddress());
+            if (existingNode != null && existingNode.getValue() != null) {
+                BanMetadata existing = existingNode.getValue();
+                if (!shouldReplace.test(existing)) {
+                    return existing;
+                }
+            }
+            delegate.put(address.getAddress().toPrefixBlock(), metadata);
+            return null;
         } finally {
             lock.writeLock().unlock();
         }
@@ -177,7 +205,7 @@ public class BanList {
             lock.writeLock().lock();
             map.forEach((k, v) -> {
                 if (k == null || v == null) {
-                    log.warn("BanMetadata or IPAddress is null while adding to BanList via addAll, skipping! key={}, value={}", k, v);
+                    log.warn("BanMetadata is null for IPAddress: {} while adding to BanList via addAll, unexpected!", k);
                 } else {
                     delegate.put(k.toPrefixBlock(), v);
                 }

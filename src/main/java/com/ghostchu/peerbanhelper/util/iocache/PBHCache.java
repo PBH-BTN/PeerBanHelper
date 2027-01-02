@@ -15,6 +15,7 @@ import java.util.Queue;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 @Slf4j
@@ -22,6 +23,7 @@ public class PBHCache<K, V> implements RemovalListener<K, V>, AutoCloseable, Cac
     private final Cache<@NotNull K, @NotNull V> delegate;
     private final @Nullable Consumer<Stream<Pair<@NotNull K, @NotNull V>>> removeCallback;
     private final AtomicBoolean receiveNotification = new AtomicBoolean(true);
+    private final Object flushLock = new Object();
     private final Queue<Pair<@NotNull K, @NotNull V>> pendingRemovals = new ConcurrentLinkedQueue<>();
     private final ScheduledFuture<?> cleanupTask;
     private final ScheduledFuture<?> callbackTask;
@@ -51,13 +53,14 @@ public class PBHCache<K, V> implements RemovalListener<K, V>, AutoCloseable, Cac
         }
         builder.removalListener(this);
         this.delegate = builder.build();
-        this.cleanupTask = CommonUtil.getScheduler().scheduleAtFixedRate(delegate::cleanUp, 5, 5, TimeUnit.MINUTES);
-        this.callbackTask = CommonUtil.getScheduler().scheduleAtFixedRate(this::flushPendingRemovals, 1, 1, TimeUnit.SECONDS);
+        this.cleanupTask = CommonUtil.getScheduler().scheduleAtFixedRate(this::cleanupLocked, 5, 5, TimeUnit.MINUTES);
+        this.callbackTask = CommonUtil.getScheduler().scheduleAtFixedRate(this::flushPendingRemovals, 15, 15, TimeUnit.SECONDS);
     }
 
     @Override
     public void onRemoval(@SuppressWarnings("NullableProblems") @NotNull RemovalNotification<K, V> notification) {
         if (!receiveNotification.get()) return;
+        if (notification.getCause() == RemovalCause.REPLACED) return;
         var key = notification.getKey();
         var value = notification.getValue();
         if (key == null) return;
@@ -66,8 +69,31 @@ public class PBHCache<K, V> implements RemovalListener<K, V>, AutoCloseable, Cac
         pendingRemovals.add(Pair.of(key, value));
     }
 
-    private void flushPendingRemovals() {
-        if (removeCallback == null) return;
+    private void cleanupLocked() {
+        synchronized (flushLock) {
+            delegate.cleanUp();
+        }
+    }
+
+    public void flushPendingRemovals() {
+        if (removeCallback == null || pendingRemovals.isEmpty()) return;
+        synchronized (flushLock) {
+            try {
+                flushPendingRemovalsLocked();
+            } catch (Throwable t) {
+                log.error("Failed to process batched cache removal callback", t);
+            }
+        }
+    }
+
+    public void discardIf(@NotNull Predicate<K> keyPredicate) {
+        synchronized (flushLock) {
+            delegate.asMap().keySet().removeIf(keyPredicate);
+            pendingRemovals.removeIf(pair -> keyPredicate.test(pair.getLeft()));
+        }
+    }
+
+    private void flushPendingRemovalsLocked() {
         var batched = new ArrayList<Pair<@NotNull K, @NotNull V>>();
         Pair<@NotNull K, @NotNull V> pair;
         while ((pair = pendingRemovals.poll()) != null) {
@@ -76,8 +102,23 @@ public class PBHCache<K, V> implements RemovalListener<K, V>, AutoCloseable, Cac
         if (batched.isEmpty()) return;
         try {
             removeCallback.accept(batched.stream());
-        } catch (Exception e) {
-            log.error("Failed to process batched cache removal callback", e);
+        } catch (Throwable t) {
+            pendingRemovals.addAll(batched);
+            throw t;
+        }
+    }
+
+    public void flushAll() {
+        if (removeCallback == null) return;
+        synchronized (flushLock) {
+            flushPendingRemovalsLocked();
+            flushCurrentLocked();
+        }
+    }
+
+    public void withFlushLock(@NotNull Runnable action) {
+        synchronized (flushLock) {
+            action.run();
         }
     }
 
@@ -94,9 +135,23 @@ public class PBHCache<K, V> implements RemovalListener<K, V>, AutoCloseable, Cac
                 callbackTask.cancel(false);
             }
         }
-        flushPendingRemovals();
         if (removeCallback == null) return;
-        //noinspection ConstantValue
+        synchronized (flushLock) {
+            try {
+                flushPendingRemovalsLocked();
+            } catch (Throwable pendingFailure) {
+                try {
+                    flushCurrentLocked();
+                } catch (Throwable currentFailure) {
+                    if (currentFailure != pendingFailure) pendingFailure.addSuppressed(currentFailure);
+                }
+                throw pendingFailure;
+            }
+            flushCurrentLocked();
+        }
+    }
+
+    private void flushCurrentLocked() {
         removeCallback.accept(delegate.asMap().entrySet().stream()
                 .filter(entry -> entry.getKey() != null && entry.getValue() != null)
                 .map(entry -> Pair.of(entry.getKey(), entry.getValue())));
@@ -109,6 +164,9 @@ public class PBHCache<K, V> implements RemovalListener<K, V>, AutoCloseable, Cac
 
     @Override
     public V get(K key, Callable<? extends V> loader) throws ExecutionException {
+        if (removeCallback != null && !pendingRemovals.isEmpty() && delegate.getIfPresent(key) == null) {
+            flushPendingRemovals();
+        }
         return delegate.get(key, loader);
     }
 

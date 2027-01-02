@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.ghostchu.peerbanhelper.databasent.dto.ClientAnalyseResult;
+import com.ghostchu.peerbanhelper.databasent.dto.IPAddressSummary;
 import com.ghostchu.peerbanhelper.databasent.dto.IPAddressTimeSeen;
 import com.ghostchu.peerbanhelper.databasent.dto.IPAddressTotalTraffic;
 import com.ghostchu.peerbanhelper.databasent.dto.TorrentCount;
@@ -89,13 +90,14 @@ public class PeerRecordServiceImpl extends AbstractCommonService<PeerRecordMappe
                 peer.getFlags(),
                 timestamp,
                 timestamp,
-                peerGeoIp
+                peerGeoIp,
+                peer.getExtensions()
         ));
         t.setDirty(false);
     }
 
     @Override
-    public long sessionBetween(@NotNull String downloader, @NotNull OffsetDateTime startAt, @NotNull OffsetDateTime endAt) {
+    public long sessionBetween(@Nullable String downloader, @NotNull OffsetDateTime startAt, @NotNull OffsetDateTime endAt) {
         // 从 startAt 到 endAt，每天的开始时间戳
         return baseMapper.sessionBetween(downloader, startAt, endAt);
     }
@@ -139,13 +141,36 @@ public class PeerRecordServiceImpl extends AbstractCommonService<PeerRecordMappe
     }
 
     @Override
+    public IPAddressSummary queryAddressSummary(@NotNull InetAddress inet) {
+        IPAddressSummary summary = baseMapper.queryAddressSummary(inet);
+        if (summary == null) {
+            return new IPAddressSummary(0, -1, -1, zeroOffsetDateTime, zeroOffsetDateTime);
+        }
+        return summary;
+    }
+
+    @Override
     public @NotNull Page<PeerRecordEntity> queryAccessHistoryByIp(@NotNull Page<PeerRecordEntity> page, @NotNull InetAddress ip, @NotNull Orderable orderable) {
         return baseMapper.queryAccessHistoryByIp(page, ip, orderable.generateOrderBy());
     }
 
     @Override
     public @NotNull Page<ClientAnalyseResult> queryClientAnalyse(@NotNull Page<ClientAnalyseResult> page, @NotNull OffsetDateTime startAt, @NotNull OffsetDateTime endAt, @Nullable String downloader, @NotNull String orderBySql) {
-        return baseMapper.queryClientAnalyse(page, startAt, endAt, downloader, orderBySql);
+        if (!page.searchCount()) {
+            return baseMapper.queryClientAnalyse(page, startAt, endAt, downloader, orderBySql);
+        }
+        long total = baseMapper.countClientAnalyse(startAt, endAt, downloader);
+        page.setTotal(total);
+        if (total == 0) {
+            page.setRecords(Collections.emptyList());
+            return page;
+        }
+        page.setSearchCount(false);
+        try {
+            return baseMapper.queryClientAnalyse(page, startAt, endAt, downloader, orderBySql);
+        } finally {
+            page.setSearchCount(true);
+        }
     }
 
     @Override

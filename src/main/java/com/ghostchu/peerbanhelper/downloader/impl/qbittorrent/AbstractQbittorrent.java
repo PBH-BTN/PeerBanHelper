@@ -193,8 +193,7 @@ public abstract class AbstractQbittorrent extends AbstractDownloader {
         try {
             if (ExternalSwitch.parseBoolean("pbh.downloader.qbittorrent.disableSameIpMultiConnection", true)) {
                 formBody.add("json", JsonUtil.getGson().toJson(Map.of(
-                        "enable_multi_connections_from_same_ip", false,
-                        "enable_multi_connections_from_same_peer_id", false
+                        "enable_multi_connections_from_same_ip", false
                 )));
 
             }

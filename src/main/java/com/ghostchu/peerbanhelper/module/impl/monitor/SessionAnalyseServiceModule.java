@@ -14,7 +14,6 @@ import com.ghostchu.peerbanhelper.module.BatchMonitorFeatureModule;
 import com.ghostchu.peerbanhelper.text.Lang;
 import com.ghostchu.peerbanhelper.text.TranslationComponent;
 import com.ghostchu.peerbanhelper.util.CommonUtil;
-import com.ghostchu.peerbanhelper.util.TimeUtil;
 import com.ghostchu.peerbanhelper.util.backgroundtask.BackgroundTaskManager;
 import com.ghostchu.peerbanhelper.util.backgroundtask.FunctionalBackgroundTask;
 import com.ghostchu.simplereloadlib.ReloadResult;
@@ -31,10 +30,13 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 
 @Slf4j
 @Component
 public class SessionAnalyseServiceModule extends AbstractFeatureModule implements Reloadable, BatchMonitorFeatureModule {
+    private static final int FLUSH_BATCH_SIZE = 2000;
+    private final ReentrantLock flushProcessLock = new ReentrantLock();
     @Autowired
     private PeerConnectionMetricsTrackService connectionMetricsTrackDao;
     @Autowired
@@ -46,6 +48,19 @@ public class SessionAnalyseServiceModule extends AbstractFeatureModule implement
     private long dataFlushInterval;
     @Autowired
     private BackgroundTaskManager backgroundTaskManager;
+
+    public SessionAnalyseServiceModule() {
+    }
+
+    SessionAnalyseServiceModule(
+            PeerConnectionMetricsTrackService connectionMetricsTrackDao,
+            PeerConnectionMetricsService connectionMetricDao,
+            TransactionTemplate transactionTemplate
+    ) {
+        this.connectionMetricsTrackDao = connectionMetricsTrackDao;
+        this.connectionMetricDao = connectionMetricDao;
+        this.transactionTemplate = transactionTemplate;
+    }
 
     @Override
     public boolean isConfigurable() {
@@ -79,25 +94,65 @@ public class SessionAnalyseServiceModule extends AbstractFeatureModule implement
         this.cleanupInterval = getConfig().getLong("cleanup-interval");
         this.dataFlushInterval = getConfig().getLong("data-flush-interval");
         CommonUtil.getBgCleanupScheduler().scheduleWithFixedDelay(this::cleanup, 0, this.cleanupInterval, TimeUnit.MILLISECONDS);
-        registerScheduledTask(this::flushData, 0, this.dataFlushInterval, TimeUnit.MILLISECONDS);
+        registerScheduledTask(this::flushDataScheduled, 0, this.dataFlushInterval, TimeUnit.MILLISECONDS);
         Main.getReloadManager().register(this);
     }
 
-    private void flushData() {
-        connectionMetricsTrackDao.flushAll();
-        OffsetDateTime startOfToday = TimeUtil.getStartOfToday(System.currentTimeMillis());
-        flushSessions(new LambdaQueryWrapper<PeerConnectionMetricsTrackEntity>()
-                .ne(PeerConnectionMetricsTrackEntity::getTimeframeAt, startOfToday), true);
-        flushSessions(new LambdaQueryWrapper<PeerConnectionMetricsTrackEntity>()
-                .eq(PeerConnectionMetricsTrackEntity::getTimeframeAt, startOfToday), false);
+    private void flushDataScheduled() {
+        try {
+            flushData();
+        } catch (Throwable throwable) {
+            log.error("Failed to flush session analyse data", throwable);
+            Sentry.captureException(throwable);
+        }
     }
 
-    private void flushSessions(LambdaQueryWrapper<PeerConnectionMetricsTrackEntity> query, boolean overwrite) {
-        transactionTemplate.executeWithoutResult(_ -> {
-            var sessions = connectionMetricsTrackDao.list(query);
-            connectionMetricDao.saveAggregating(connectionMetricDao.aggregating(sessions), overwrite);
-            connectionMetricsTrackDao.deleteEntries(sessions); // Avoid batchDelete, see #1518
-        });
+    void flushData() {
+        flushProcessLock.lock();
+        try {
+            connectionMetricsTrackDao.withFlushLock(() -> {
+                connectionMetricsTrackDao.flushAll();
+                flushSessions(FLUSH_BATCH_SIZE);
+            });
+        } finally {
+            flushProcessLock.unlock();
+        }
+    }
+
+    void flushSessions(int batchSize) {
+        var latest = connectionMetricsTrackDao.getOne(
+                new LambdaQueryWrapper<PeerConnectionMetricsTrackEntity>()
+                        .select(PeerConnectionMetricsTrackEntity::getId)
+                        .orderByDesc(PeerConnectionMetricsTrackEntity::getId)
+                        .last("LIMIT 1")
+        );
+        if (latest == null || latest.getId() == null) {
+            return;
+        }
+        long maxId = latest.getId();
+        long lastId = 0L;
+        while (lastId < maxId) {
+            long currentLastId = lastId;
+            Long nextLastId = transactionTemplate.execute(_ -> {
+                var sessions = connectionMetricsTrackDao.list(
+                        new LambdaQueryWrapper<PeerConnectionMetricsTrackEntity>()
+                                .gt(PeerConnectionMetricsTrackEntity::getId, currentLastId)
+                                .le(PeerConnectionMetricsTrackEntity::getId, maxId)
+                                .orderByAsc(PeerConnectionMetricsTrackEntity::getId)
+                                .last("LIMIT " + batchSize)
+                );
+                if (sessions.isEmpty()) {
+                    return null;
+                }
+                connectionMetricDao.saveAggregating(connectionMetricDao.aggregating(sessions), false);
+                connectionMetricsTrackDao.deleteEntries(sessions); // Avoid batchDelete, see #1518
+                return sessions.getLast().getId();
+            });
+            if (nextLastId == null || nextLastId <= lastId) {
+                break;
+            }
+            lastId = nextLastId;
+        }
     }
 
     private void cleanup() {
