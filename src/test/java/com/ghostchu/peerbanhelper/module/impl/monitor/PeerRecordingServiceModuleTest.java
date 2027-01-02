@@ -14,12 +14,20 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class PeerRecordingServiceModuleTest {
     private PeerRecordingServiceModule recordingTo(List<PeerRecordCachingEntire> writes) throws Exception {
+        return recordingTo(writes, () -> {});
+    }
+
+    private PeerRecordingServiceModule recordingTo(List<PeerRecordCachingEntire> writes, Runnable beforeFirstWrite) throws Exception {
         var module = new PeerRecordingServiceModule();
         var dao = mock(PeerRecordService.class);
         var tx = mock(TransactionTemplate.class);
@@ -35,6 +43,7 @@ class PeerRecordingServiceModuleTest {
         });
         doAnswer(inv -> {
             PeerRecordCachingEntire entry = inv.getArgument(0);
+            if (writes.isEmpty()) beforeFirstWrite.run();
             entry.setDirty(false);
             writes.add(entry);
             return null;
@@ -59,6 +68,49 @@ class PeerRecordingServiceModuleTest {
             assertEquals(2, writes.size());
             assertEquals(1100L, applyOffsets(500L, writes.stream().map(e -> e.getPeer().getUploaded()).toList()));
             assertEquals(900L, applyOffsets(500L, writes.stream().map(e -> e.getPeer().getDownloaded()).toList()));
+        } finally {
+            module.onDisable();
+        }
+    }
+
+    @Test
+    void flushCannotWriteNewSampleAheadOfResetBaseline() throws Exception {
+        var writes = new ArrayList<PeerRecordCachingEntire>();
+        var flushing = new CountDownLatch(1);
+        var resume = new CountDownLatch(1);
+        var module = recordingTo(writes, () -> {
+            flushing.countDown();
+            try {
+                assertTrue(resume.await(5, TimeUnit.SECONDS));
+            } catch (InterruptedException e) {
+                throw new AssertionError(e);
+            }
+        });
+        var downloader = mock(Downloader.class);
+        var torrent = mock(Torrent.class);
+        var task = mock(PipelineTask.class);
+        var peer = mock(Peer.class);
+        when(peer.getPeerAddress()).thenReturn(new PeerAddress("192.0.2.1", 6881, "192.0.2.1"));
+        when(peer.getUploaded()).thenReturn(500L, 0L, 600L);
+        Runnable sample = () -> module.onPeersRetrieved(downloader, torrent, List.of(peer), task);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            sample.run();
+            sample.run();
+            // Pause while 500 is being written from the queue and 0 is still in the cache.
+            var flush = executor.submit(module::flush);
+            assertTrue(flushing.await(5, TimeUnit.SECONDS));
+            var update = executor.submit(sample);
+            try {
+                update.get(300, TimeUnit.MILLISECONDS);
+            } catch (TimeoutException expected) {
+                // A boundary update waits for the in-flight flush.
+            } finally {
+                resume.countDown();
+            }
+            flush.get(5, TimeUnit.SECONDS);
+            update.get(5, TimeUnit.SECONDS);
+            module.flush();
+            assertEquals(List.of(500L, 0L, 600L), writes.stream().map(e -> e.getPeer().getUploaded()).toList());
         } finally {
             module.onDisable();
         }

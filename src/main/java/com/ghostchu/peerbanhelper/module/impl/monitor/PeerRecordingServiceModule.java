@@ -116,8 +116,16 @@ public class PeerRecordingServiceModule extends AbstractFeatureModule implements
                             || peerWrapper.getDownloaded() < previous.record().getPeer().getDownloaded());
                     // The first sample after a cache miss may be below the persisted counters.
                     // Preserve it and both sides of later resets, coalescing ordinary increases.
-                    if (previous != null && (reset || previous.baseline())) diskWriteCache.invalidate(cacheKey);
-                    diskWriteCache.put(cacheKey, new Sample(sample, previous == null || reset));
+                    var next = new Sample(sample, previous == null || reset);
+                    if (previous != null && (reset || previous.baseline())) {
+                        // A flush must not see the replacement after it has already drained the queue.
+                        diskWriteCache.withFlushLock(() -> {
+                            diskWriteCache.invalidate(cacheKey);
+                            diskWriteCache.put(cacheKey, next);
+                        });
+                    } else {
+                        diskWriteCache.put(cacheKey, next);
+                    }
                 });
     }
 
