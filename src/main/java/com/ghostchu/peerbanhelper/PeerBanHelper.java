@@ -84,7 +84,7 @@ public class PeerBanHelper implements Reloadable {
     }
 
     private void reloadConfig() {
-        this.httpdPort = ExternalSwitch.parseInt("pbh.port", Main.getMainConfig().getInt("server.http"));
+        this.httpdPort = ExternalSwitch.PORT.parseInt(Main.getMainConfig().getInt("server.http"));
     }
 
     @Override
@@ -158,7 +158,7 @@ public class PeerBanHelper implements Reloadable {
     }
 
     private void postCompatibilityCheck() {
-        if (ExternalSwitch.parseBoolean("pbh.forceBitnessCheckFail")) {
+        if (ExternalSwitch.FORCE_BITNESS_CHECK_FAIL.parseBoolean()) {
             ExchangeMap.UNSUPPORTED_PLATFORM = true;
             ExchangeMap.GUI_DISPLAY_FLAGS.add(new ExchangeMap.DisplayFlag("unsupported-platform", 10, tlUI(Lang.TITLE_INCOMPATIBLE_PLATFORM)));
             log.warn(tlUI(Lang.INCOMPATIBLE_BITNESS_LOG));
@@ -167,7 +167,7 @@ public class PeerBanHelper implements Reloadable {
                 Main.getGuiManager().createNotification(Level.WARN, tlUI(Lang.INCOMPATIBLE_BITNESS_TITLE), tlUI(Lang.INCOMPATIBLE_BITNESS_DESCRIPTION));
             }
         }
-        if (ExternalSwitch.parseBoolean("pbh.app-v")) {
+        if (ExternalSwitch.APP_V.parseBoolean()) {
             ExchangeMap.GUI_DISPLAY_FLAGS.add(new ExchangeMap.DisplayFlag("app-v", 10, tlUI(Lang.TITLE_APP_V_CONTAINER)));
         }
     }

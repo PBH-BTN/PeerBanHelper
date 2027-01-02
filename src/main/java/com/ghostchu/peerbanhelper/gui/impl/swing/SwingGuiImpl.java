@@ -188,16 +188,16 @@ public final class SwingGuiImpl extends ConsoleGuiImpl implements GuiImpl {
         darkMode = isDark;
         pbhFlatLafTheme = new StandardLafTheme();
         //macos?
-        if (ExternalSwitch.parseBoolean("pbh.gui.macos-theme", true) && System.getProperty("os.name").contains("Mac")) {
+        if (ExternalSwitch.GUI_MACOS_THEME.parseBoolean(true) && System.getProperty("os.name").contains("Mac")) {
             pbhFlatLafTheme = new MacOSLafTheme();
         }
         // Customized?
-        if (ExternalSwitch.parse("pbh.gui.theme-light") != null && ExternalSwitch.parse("pbh.gui.theme-dark") != null) {
+        if (ExternalSwitch.GUI_THEME_LIGHT.parse() != null && ExternalSwitch.GUI_THEME_DARK.parse() != null) {
             pbhFlatLafTheme = new PBHFlatLafTheme() {
                 @Override
                 public void applyDark() {
                     try {
-                        UIManager.setLookAndFeel(ExternalSwitch.parse("pbh.gui.theme-dark"));
+                        UIManager.setLookAndFeel(ExternalSwitch.GUI_THEME_DARK.parse());
                     } catch (ClassNotFoundException | InstantiationException | IllegalAccessException |
                              UnsupportedLookAndFeelException e) {
                         log.error("Failed to apply user customized dark theme", e);
@@ -207,7 +207,7 @@ public final class SwingGuiImpl extends ConsoleGuiImpl implements GuiImpl {
                 @Override
                 public void applyLight() {
                     try {
-                        UIManager.setLookAndFeel(ExternalSwitch.parse("pbh.gui.theme-light"));
+                        UIManager.setLookAndFeel(ExternalSwitch.GUI_THEME_LIGHT.parse());
                     } catch (ClassNotFoundException | InstantiationException | IllegalAccessException |
                              UnsupportedLookAndFeelException e) {
                         log.error("Failed to apply user customized light theme", e);
@@ -300,7 +300,7 @@ public final class SwingGuiImpl extends ConsoleGuiImpl implements GuiImpl {
             autoScroll.set(current + extent == max);
         });
 
-        var maxSize = ExternalSwitch.parseInt("pbh.gui.logs.maxSize", 300);
+        var maxSize = ExternalSwitch.GUI_LOGS_MAX_SIZE.parseInt(300);
 
         JListAppender.allowWriteLogEntryDeque.set(true);
         CommonUtil.getScheduler().scheduleWithFixedDelay(() -> SwingUtilities.invokeLater(() -> {

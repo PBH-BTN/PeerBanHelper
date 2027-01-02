@@ -422,7 +422,7 @@ public final class PBHDownloaderController extends AbstractFeatureModule {
         long activePeers = details.size();
 
         JsonObject config = downloader.saveDownloaderJson();
-        if (ExternalSwitch.parseBoolean("pbh.demoMode")) {
+        if (ExternalSwitch.DEMO_MODE.parseBoolean()) {
             config.addProperty("endpoint", "REDACTED_IN_DEMO_MODE");
             config.addProperty("username", "REDACTED_IN_DEMO_MODE");
             config.addProperty("password", "REDACTED_IN_DEMO_MODE");
@@ -452,7 +452,7 @@ public final class PBHDownloaderController extends AbstractFeatureModule {
             tag = "Downloaders")
     private void handleDownloaderList(@NotNull Context ctx) {
         List<DownloaderWrapperDTO> downloaders = downloaderManager
-                .stream().map(d -> new DownloaderWrapperDTO(d.getId(), d.getName(), ExternalSwitch.parseBoolean("pbh.demoMode") ? "REDACTED_IN_DEMO_MODE" : d.getEndpoint(), d.getType().toLowerCase(), d.isPaused()))
+                .stream().map(d -> new DownloaderWrapperDTO(d.getId(), d.getName(), ExternalSwitch.DEMO_MODE.parseBoolean() ? "REDACTED_IN_DEMO_MODE" : d.getEndpoint(), d.getType().toLowerCase(), d.isPaused()))
                 .toList();
         ctx.json(new StdResp(true, null, downloaders));
     }

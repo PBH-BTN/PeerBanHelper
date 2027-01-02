@@ -40,7 +40,7 @@ public class StunTcpTunnelImpl implements StunTcpTunnel {
     public StunTcpTunnelImpl(PBHPortMapper pbhPortMapper, StunListener stunListener) {
         this.pbhPortMapper = pbhPortMapper;
         this.stunListener = stunListener;
-        this.testHost = ExternalSwitch.parse("pbh.stunTcpTunnel.testHost", "qq.com");
+        this.testHost = ExternalSwitch.STUN_TCP_TUNNEL_TEST_HOST.parseString("qq.com");
     }
 
     @Override
@@ -145,7 +145,7 @@ public class StunTcpTunnelImpl implements StunTcpTunnel {
             lastSuccessHeartbeatAt = System.currentTimeMillis();
             keepAliveConsecutiveFailures = 0;
         } catch (IOException e) {
-            int maxAllowedRetries = ExternalSwitch.parseInt("pbh.stunTcpTunnel.maxKeepAliveFailures", 5);
+            int maxAllowedRetries = ExternalSwitch.STUN_TCP_TUNNEL_MAX_KEEP_ALIVE_FAILURES.parseInt(5);
             keepAliveConsecutiveFailures++;
             log.warn(tlUI(Lang.AUTOSTUN_KEEP_ALIVE_FAILED_RETRYING, keepAliveHost + ":" + keepAlivePort, keepAliveConsecutiveFailures, maxAllowedRetries, e.getMessage()));
             if (keepAliveSocket != null) {

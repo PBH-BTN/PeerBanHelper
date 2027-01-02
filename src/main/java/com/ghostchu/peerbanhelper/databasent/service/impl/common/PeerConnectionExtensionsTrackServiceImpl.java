@@ -30,7 +30,7 @@ public class PeerConnectionExtensionsTrackServiceImpl extends AbstractCommonServ
     private static final int MAX_EXTENSION_LENGTH = 128;
 
     private final PBHCache<@NotNull CacheKey, @NotNull PeerConnectionExtensionsTrackEntity> cache = new PBHCache<>(
-            ExternalSwitch.parseInt("pbh.module.extension-analyse-service-module.cache-size", 8000),
+            ExternalSwitch.MODULE_EXTENSION_ANALYSE_CACHE_SIZE.parseInt(8000),
             null,
             3 * 60 * 1000L,
             false,

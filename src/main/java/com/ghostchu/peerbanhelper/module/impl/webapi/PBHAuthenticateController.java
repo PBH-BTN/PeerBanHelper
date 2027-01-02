@@ -105,7 +105,7 @@ public final class PBHAuthenticateController extends AbstractFeatureModule {
         if (!webContainer.allowAttemptLogin(userIp(ctx), ctx.userAgent())) {
             throw new IPAddressBannedException();
         }
-        if (!ExternalSwitch.parseBoolean("pbh.web.requireLogin", true)) {
+        if (!ExternalSwitch.WEB_REQUIRE_LOGIN.parseBoolean(true)) {
             webContainer.markLoginSuccess(userIp(ctx), ctx.userAgent(), false);
             ctx.sessionAttribute("authenticated", webContainer.getToken());
             ctx.json(new StdResp(true, "DEBUG: Skipping WebUI login", null));

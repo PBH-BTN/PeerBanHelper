@@ -112,7 +112,7 @@ public final class Deluge extends AbstractDownloader {
 
     @Override
     public int getMaxConcurrentPeerRequestSlots() {
-        return ExternalSwitch.parseInt("pbh.downloader.Deluge.maxConcurrentPeerRequestSlots", 32);
+        return ExternalSwitch.DOWNLOADER_DELUGE_MAX_CONCURRENT_PEER_REQUEST_SLOTS.parseInt(32);
     }
 
     @Override

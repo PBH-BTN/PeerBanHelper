@@ -111,7 +111,7 @@ public final class Transmission extends AbstractDownloader {
 
     @Override
     public DownloaderLoginResult login0() {
-        if (ExternalSwitch.parseBoolean("pbh.downloader.transmission.retired", true)) {
+        if (ExternalSwitch.DOWNLOADER_TRANSMISSION_RETIRED.parseBoolean(true)) {
             return new DownloaderLoginResult(DownloaderLoginResult.Status.EXCEPTION, new TranslationComponent(Lang.DOWNLOADER_TR_KNOWN_INCOMPATIBILITY, "Transmission support has been retired due to known incompatibility issues. Please use a different downloader."));
         }
         RqSessionGet get = new RqSessionGet();

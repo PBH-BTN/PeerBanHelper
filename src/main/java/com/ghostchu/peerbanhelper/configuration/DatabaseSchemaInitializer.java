@@ -35,7 +35,7 @@ public class DatabaseSchemaInitializer {
                     .dataSource(databaseDriver.getDataSource())
                     .locations("classpath:db/migration/" + migrationType)
                     .baselineOnMigrate(true)
-                    .validateOnMigrate(ExternalSwitch.parseBoolean("dbnt.flyway.validateOnMigrate", true))
+                    .validateOnMigrate(ExternalSwitch.DBNT_FLYWAY_VALIDATE_ON_MIGRATE.parseBoolean(true))
                     .load();
 
             try {

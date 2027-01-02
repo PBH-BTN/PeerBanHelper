@@ -88,8 +88,8 @@ public final class DownloaderServerImpl implements Reloadable, AutoCloseable, Do
     private boolean globalPaused = false;
     private final AlertManager alertManager;
     private final ExecutorService mainWorkStealingService = Executors.newWorkStealingPool();
-    private final ExecutorService scheduleEnergy = Executors.newWorkStealingPool(Math.clamp(Runtime.getRuntime().availableProcessors(), ExternalSwitch.parseInt("pbh.digestSession.scheduleEnergy.min", 2), ExternalSwitch.parseInt("pbh.digestSession.scheduleEnergy.max", 4)));
-    private final ExecutorService digestEnergyCompute = Executors.newWorkStealingPool(Math.clamp(Runtime.getRuntime().availableProcessors() / 2, ExternalSwitch.parseInt("pbh.digestSession.digestEnergyCompute.min", 2), ExternalSwitch.parseInt("pbh.digestSession.digestEnergyCompute.max", 8)));
+    private final ExecutorService scheduleEnergy = Executors.newWorkStealingPool(Math.clamp(Runtime.getRuntime().availableProcessors(), ExternalSwitch.DIGEST_SESSION_SCHEDULE_ENERGY_MIN.parseInt(2), ExternalSwitch.DIGEST_SESSION_SCHEDULE_ENERGY_MAX.parseInt(4)));
+    private final ExecutorService digestEnergyCompute = Executors.newWorkStealingPool(Math.clamp(Runtime.getRuntime().availableProcessors() / 2, ExternalSwitch.DIGEST_SESSION_DIGEST_ENERGY_COMPUTE_MIN.parseInt(2), ExternalSwitch.DIGEST_SESSION_DIGEST_ENERGY_COMPUTE_MAX.parseInt(8)));
     private final ExecutorService digestEnergyIO = Executors.newVirtualThreadPerTaskExecutor();
 
 

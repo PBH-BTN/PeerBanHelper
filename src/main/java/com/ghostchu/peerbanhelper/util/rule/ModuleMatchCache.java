@@ -22,7 +22,7 @@ import java.util.concurrent.ExecutionException;
 public class ModuleMatchCache {
     public final Cache<String, CheckResult> CACHE_POOL = CacheBuilder
             .newBuilder()
-            .maximumWeight(ExternalSwitch.parseLong("pbh.moduleMatchCache.weight", 5000L))
+            .maximumWeight(ExternalSwitch.MODULE_MATCH_CACHE_WEIGHT.parseLong(5000L))
             .weigher((key, value) -> {
 //                if (value == AbstractRuleFeatureModule.HANDSHAKING_CHECK_RESULT
 //                        || value == AbstractRuleFeatureModule.TEAPOT_CHECK_RESULT
@@ -32,7 +32,7 @@ public class ModuleMatchCache {
                 return 5;
             })
             .softValues()
-            .expireAfterAccess(Duration.ofMillis(ExternalSwitch.parseLong("pbh.modulematchcache.timeout", 600000)))
+            .expireAfterAccess(Duration.ofMillis(ExternalSwitch.MODULE_MATCH_CACHE_TIMEOUT.parseLong(600000)))
             .build();
 
     public ModuleMatchCache() {

@@ -117,7 +117,7 @@ public final class MainConfigUpdateScript {
 
     @UpdateScript(version = 37)
     public void synologyNetworkModeChangeTweaks() {
-        if (!ExternalSwitch.parseBoolean("pbh.pkg.synology", false)) return;
+        if (!ExternalSwitch.PKG_SYNOLOGY.parseBoolean(false)) return;
         var client = conf.getConfigurationSection("client");
         if (client == null) return;
         for (String key : client.getKeys(false)) {

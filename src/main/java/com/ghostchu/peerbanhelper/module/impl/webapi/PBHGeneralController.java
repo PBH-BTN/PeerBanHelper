@@ -274,7 +274,7 @@ public final class PBHGeneralController extends AbstractFeatureModule {
 
     private Map<String, Object> generatePbhData() {
         long compile_time = 0;
-        String release = ExternalSwitch.parse("pbh.release");
+        String release = ExternalSwitch.RELEASE.parse();
         if (release == null) {
             release = "unknown";
         }
@@ -455,7 +455,7 @@ public final class PBHGeneralController extends AbstractFeatureModule {
         switch (context.pathParam("configName")) {
             case "config" -> {
                 yamlConfiguration.load(Main.getMainConfigFile());
-                if (ExternalSwitch.parseBoolean("pbh.demoMode")) {
+                if (ExternalSwitch.DEMO_MODE.parseBoolean()) {
                     yamlConfiguration.set("client", null);
                     yamlConfiguration.set("btn.app-id", "REDACTED_IN_DEMO_MODE");
                     yamlConfiguration.set("btn.app-secret", "REDACTED_IN_DEMO_MODE");

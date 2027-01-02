@@ -21,8 +21,8 @@ public final class BuildMeta {
     private String compileEmail;
 
     public void loadBuildMeta(Properties configuration) {
-        this.version = ExternalSwitch.parse("pbh.buildmeta.maven.version", configuration.getProperty("git.build.version", "0.0.0-undefined"));
-        this.branch = ExternalSwitch.parse("pbh.buildmeta.git.branch", configuration.getProperty("git.branch", "Unknown"));
+        this.version = ExternalSwitch.BUILDMETA_MAVEN_VERSION.parseString(configuration.getProperty("git.build.version", "0.0.0-undefined"));
+        this.branch = ExternalSwitch.BUILDMETA_GIT_BRANCH.parseString(configuration.getProperty("git.branch", "Unknown"));
         this.commit = configuration.getProperty("git.commit.id", "Unknown");
         this.abbrev = configuration.getProperty("git.commit.id.abbrev", "Unknown");
         this.os = System.getProperty("os.name", "Unknown");
@@ -33,7 +33,7 @@ public final class BuildMeta {
     }
 
     public boolean isSnapshotOrBeta() {
-        return "master".equals(branch) || "dev".equals(branch) || "LiveDebug".equalsIgnoreCase(ExternalSwitch.parse("pbh.release"));
+        return "master".equals(branch) || "dev".equals(branch) || "LiveDebug".equalsIgnoreCase(ExternalSwitch.RELEASE.parse());
     }
 
     public String toString() {

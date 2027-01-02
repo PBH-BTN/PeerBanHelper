@@ -91,7 +91,7 @@ public final class BtnAbilityHeartBeat extends AbstractBtnAbility {
                 setLastStatus(true, new TranslationComponent(Lang.BTN_HEARTBEAT_SUCCESS));
                 ServerResponse data = JsonUtil.standard().fromJson(responseBody, ServerResponse.class);
                 if (data != null && data.getExternalIp() != null) {
-                    lastResult = "default -> " + (ExternalSwitch.parseBoolean("pbh.demoMode") ? "<REDACTED>" : data.getExternalIp());
+                    lastResult = "default -> " + (ExternalSwitch.DEMO_MODE.parseBoolean() ? "<REDACTED>" : data.getExternalIp());
                 } else {
                     lastResult = "default -> No External IP returned";
                 }
@@ -149,7 +149,7 @@ public final class BtnAbilityHeartBeat extends AbstractBtnAbility {
         }
         StringBuilder builder = new StringBuilder();
         for (String ip : new LinkedHashSet<>(result.values())) {
-            builder.append(ExternalSwitch.parseBoolean("pbh.demoMode") ? "<REDACTED>" : ip).append("  \n");
+            builder.append(ExternalSwitch.DEMO_MODE.parseBoolean() ? "<REDACTED>" : ip).append("  \n");
         }
         lastResult = builder.toString();
     }

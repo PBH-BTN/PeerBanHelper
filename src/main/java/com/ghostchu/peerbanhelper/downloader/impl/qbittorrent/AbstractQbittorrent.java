@@ -102,7 +102,7 @@ public abstract class AbstractQbittorrent extends AbstractDownloader {
     public int getMaxConcurrentPeerRequestSlots() {
         // qBittorrent Http Server 的 Connection Limit 是 500
         // https://github.com/qbittorrent/qBittorrent/blob/3de2a9f486a77a911fab986daabbe50ce7c85b04/src/base/http/server.cpp#L57
-        return ExternalSwitch.parseInt("pbh.downloader.qBittorrent.maxConcurrentPeerRequestSlots", 128);
+        return ExternalSwitch.DOWNLOADER_QBITTORRENT_MAX_CONCURRENT_PEER_REQUEST_SLOTS.parseInt(128);
     }
 
 
@@ -129,7 +129,7 @@ public abstract class AbstractQbittorrent extends AbstractDownloader {
             try {
                 if (isLoggedIn()) {
                     updateAndApplyMetadataIfRequired();
-                    if (lastSemver.isGreaterThanOrEqualTo(new Semver("5.2.0")) || ExternalSwitch.parseBoolean("pbh.downloader.qBittorrent.bypassVersionCheck", false)) {
+                    if (lastSemver.isGreaterThanOrEqualTo(new Semver("5.2.0")) || ExternalSwitch.DOWNLOADER_QBITTORRENT_BYPASS_VERSION_CHECK.parseBoolean(false)) {
                         return new DownloaderLoginResult(DownloaderLoginResult.Status.SUCCESS, new TranslationComponent(Lang.STATUS_TEXT_OK));
                     } else {
                         return new DownloaderLoginResult(DownloaderLoginResult.Status.REQUIRE_TAKE_ACTIONS, new TranslationComponent(Lang.DOWNLOADER_VERSION_INCOMPATIBLE, lastSemver.toString(), ">= 5.2.0"));
@@ -155,7 +155,7 @@ public abstract class AbstractQbittorrent extends AbstractDownloader {
             try (Response response = httpClient.newCall(request).execute()) {
                 if (response.isSuccessful() && isLoggedIn()) {
                     updateAndApplyMetadataIfRequired();
-                    if (lastSemver.isGreaterThanOrEqualTo(new Semver("4.5.0")) || ExternalSwitch.parseBoolean("pbh.downloader.qBittorrent.bypassVersionCheck", false)) {
+                    if (lastSemver.isGreaterThanOrEqualTo(new Semver("4.5.0")) || ExternalSwitch.DOWNLOADER_QBITTORRENT_BYPASS_VERSION_CHECK.parseBoolean(false)) {
                         return new DownloaderLoginResult(DownloaderLoginResult.Status.SUCCESS, new TranslationComponent(Lang.STATUS_TEXT_OK));
                     } else {
                         return new DownloaderLoginResult(DownloaderLoginResult.Status.REQUIRE_TAKE_ACTIONS, new TranslationComponent(Lang.DOWNLOADER_VERSION_INCOMPATIBLE, lastSemver.toString(), ">= 4.5.0"));
@@ -191,7 +191,7 @@ public abstract class AbstractQbittorrent extends AbstractDownloader {
     public void updatePreferences() {
         FormBody.Builder formBody = new FormBody.Builder();
         try {
-            if (ExternalSwitch.parseBoolean("pbh.downloader.qbittorrent.disableSameIpMultiConnection", true)) {
+            if (ExternalSwitch.DOWNLOADER_QBITTORRENT_DISABLE_SAME_IP_MULTI_CONNECTION.parseBoolean(true)) {
                 formBody.add("json", JsonUtil.getGson().toJson(Map.of(
                         "enable_multi_connections_from_same_ip", false
                 )));
@@ -341,8 +341,8 @@ public abstract class AbstractQbittorrent extends AbstractDownloader {
         if ((lastSemver.isGreaterThanOrEqualTo("5.3.0")
                 || lastSemver.isGreaterThanOrEqualTo("5.3.0-alpha1")
                 || lastSemver.isEqualTo("5.2.0-beta1")
-                || ExternalSwitch.parseBoolean("pbh.downloader.qBittorrent.ignoreRangeBanIpCondition", false))
-                && ExternalSwitch.parseBoolean("pbh.downloader.qBittorrent.enableRangeBanIp", true)) {
+                || ExternalSwitch.DOWNLOADER_QBITTORRENT_IGNORE_RANGE_BAN_IP_CONDITION.parseBoolean(false))
+                && ExternalSwitch.DOWNLOADER_QBITTORRENT_ENABLE_RANGE_BAN_IP.parseBoolean(true)) {
             flags.add(DownloaderFeatureFlag.RANGE_BAN_IP);
         }
         return flags;
