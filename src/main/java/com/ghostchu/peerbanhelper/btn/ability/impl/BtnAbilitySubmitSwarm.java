@@ -103,7 +103,9 @@ public final class BtnAbilitySubmitSwarm extends AbstractBtnAbility {
         super.unload();
     }
 
-    private boolean setMemCursor(long lastTimeSeen, long id) {
+    synchronized boolean setMemCursor(ScheduledFuture<?> current, long lastTimeSeen, long id) {
+        // Keep the identity check and write atomic with respect to setTracking().
+        if (current != submission || current.isCancelled()) return false;
         return metadataDao.set("BtnAbilitySubmitSwarm.cursor", lastTimeSeen + "," + id);
     }
 
@@ -138,7 +140,7 @@ public final class BtnAbilitySubmitSwarm extends AbstractBtnAbility {
                     if (result.getRecords().isEmpty()) break;
                     if (current.isCancelled()) return;
                     var resultPair = createSubmitRequest(result.getRecords());
-                    setMemCursor(resultPair.getLeft(), resultPair.getRight());
+                    if (!setMemCursor(current, resultPair.getLeft(), resultPair.getRight())) return;
                     requests++;
                     size += result.getRecords().size();
                 } while (page.hasNext());

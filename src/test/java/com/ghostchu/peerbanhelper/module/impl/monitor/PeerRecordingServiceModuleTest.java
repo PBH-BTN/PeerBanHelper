@@ -19,12 +19,10 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class PeerRecordingServiceModuleTest {
-    @Test
-    void preservesResetBoundariesAndRefreshesAnUnchangedPeer() throws Exception {
+    private PeerRecordingServiceModule recordingTo(List<PeerRecordCachingEntire> writes) throws Exception {
         var module = new PeerRecordingServiceModule();
         var dao = mock(PeerRecordService.class);
         var tx = mock(TransactionTemplate.class);
-        var writes = new ArrayList<PeerRecordCachingEntire>();
         var daoField = module.getClass().getDeclaredField("peerRecordDao");
         daoField.setAccessible(true);
         daoField.set(module, dao);
@@ -41,6 +39,45 @@ class PeerRecordingServiceModuleTest {
             writes.add(entry);
             return null;
         }).when(dao).flushToDatabase(any());
+        return module;
+    }
+
+    @Test
+    void coldCachePreservesFirstSampleAgainstPersistedOffsets() throws Exception {
+        var writes = new ArrayList<PeerRecordCachingEntire>();
+        var module = recordingTo(writes);
+        var downloader = mock(Downloader.class);
+        var torrent = mock(Torrent.class);
+        var task = mock(PipelineTask.class);
+        var peer = mock(Peer.class);
+        when(peer.getPeerAddress()).thenReturn(new PeerAddress("192.0.2.1", 6881, "192.0.2.1"));
+        when(peer.getUploaded()).thenReturn(0L, 300L, 600L);
+        when(peer.getDownloaded()).thenReturn(10L, 200L, 400L);
+        try {
+            for (int i = 0; i < 3; i++) module.onPeersRetrieved(downloader, torrent, List.of(peer), task);
+            module.flush();
+            assertEquals(2, writes.size());
+            assertEquals(1100L, applyOffsets(500L, writes.stream().map(e -> e.getPeer().getUploaded()).toList()));
+            assertEquals(900L, applyOffsets(500L, writes.stream().map(e -> e.getPeer().getDownloaded()).toList()));
+        } finally {
+            module.onDisable();
+        }
+    }
+
+    private long applyOffsets(long persisted, List<Long> samples) {
+        long total = persisted;
+        long offset = persisted;
+        for (long sample : samples) {
+            total += sample < offset ? sample : sample - offset;
+            offset = sample;
+        }
+        return total;
+    }
+
+    @Test
+    void preservesResetBoundariesAndRefreshesAnUnchangedPeer() throws Exception {
+        var writes = new ArrayList<PeerRecordCachingEntire>();
+        var module = recordingTo(writes);
         var downloader = mock(Downloader.class);
         var torrent = mock(Torrent.class);
         var task = mock(PipelineTask.class);

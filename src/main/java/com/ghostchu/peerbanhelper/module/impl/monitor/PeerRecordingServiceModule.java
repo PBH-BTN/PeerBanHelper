@@ -43,7 +43,7 @@ public class PeerRecordingServiceModule extends AbstractFeatureModule implements
     @Autowired
     private TransactionTemplate transactionTemplate;
 
-    private record Sample(PeerRecordServiceImpl.PeerRecordCachingEntire record, boolean reset) {
+    private record Sample(PeerRecordServiceImpl.PeerRecordCachingEntire record, boolean baseline) {
     }
 
     private final PBHCache<CacheKey, Sample> diskWriteCache = new PBHCache<>(
@@ -114,9 +114,10 @@ public class PeerRecordingServiceModule extends AbstractFeatureModule implements
                             OffsetDateTime.now(), downloader.getId(), torrentWrapper, peerWrapper, true);
                     boolean reset = previous != null && (peerWrapper.getUploaded() < previous.record().getPeer().getUploaded()
                             || peerWrapper.getDownloaded() < previous.record().getPeer().getDownloaded());
-                    // Queue both sides of a reset in order. Otherwise 500 -> 0 -> 600 looks like 500 -> 600.
-                    if (reset || (previous != null && previous.reset())) diskWriteCache.invalidate(cacheKey);
-                    diskWriteCache.put(cacheKey, new Sample(sample, reset));
+                    // The first sample after a cache miss may be below the persisted counters.
+                    // Preserve it and both sides of later resets, coalescing ordinary increases.
+                    if (previous != null && (reset || previous.baseline())) diskWriteCache.invalidate(cacheKey);
+                    diskWriteCache.put(cacheKey, new Sample(sample, previous == null || reset));
                 });
     }
 
