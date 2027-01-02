@@ -112,10 +112,7 @@ public class PBHCache<K, V> implements RemovalListener<K, V>, AutoCloseable, Cac
         if (removeCallback == null) return;
         synchronized (flushLock) {
             flushPendingRemovalsLocked();
-            //noinspection ConstantValue
-            removeCallback.accept(delegate.asMap().entrySet().stream()
-                    .filter(entry -> entry.getKey() != null && entry.getValue() != null)
-                    .map(entry -> Pair.of(entry.getKey(), entry.getValue())));
+            flushCurrentLocked();
         }
     }
 
@@ -140,12 +137,24 @@ public class PBHCache<K, V> implements RemovalListener<K, V>, AutoCloseable, Cac
         }
         if (removeCallback == null) return;
         synchronized (flushLock) {
-            flushPendingRemovalsLocked();
-            //noinspection ConstantValue
-            removeCallback.accept(delegate.asMap().entrySet().stream()
-                    .filter(entry -> entry.getKey() != null && entry.getValue() != null)
-                    .map(entry -> Pair.of(entry.getKey(), entry.getValue())));
+            try {
+                flushPendingRemovalsLocked();
+            } catch (Throwable pendingFailure) {
+                try {
+                    flushCurrentLocked();
+                } catch (Throwable currentFailure) {
+                    if (currentFailure != pendingFailure) pendingFailure.addSuppressed(currentFailure);
+                }
+                throw pendingFailure;
+            }
+            flushCurrentLocked();
         }
+    }
+
+    private void flushCurrentLocked() {
+        removeCallback.accept(delegate.asMap().entrySet().stream()
+                .filter(entry -> entry.getKey() != null && entry.getValue() != null)
+                .map(entry -> Pair.of(entry.getKey(), entry.getValue())));
     }
 
     @Override

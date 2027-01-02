@@ -10,11 +10,13 @@ import com.ghostchu.peerbanhelper.btn.ping.BtnSwarmPeerPing;
 import com.ghostchu.peerbanhelper.databasent.service.MetadataService;
 import com.ghostchu.peerbanhelper.databasent.service.TrackedSwarmService;
 import com.ghostchu.peerbanhelper.databasent.table.tmp.TrackedSwarmEntity;
+import com.ghostchu.peerbanhelper.module.impl.monitor.SwarmTrackingModule;
 import com.ghostchu.peerbanhelper.text.Lang;
 import com.ghostchu.peerbanhelper.text.TranslationComponent;
 import com.ghostchu.peerbanhelper.util.Pair;
 import com.ghostchu.peerbanhelper.util.backgroundtask.FunctionalBackgroundTask;
 import com.ghostchu.peerbanhelper.util.json.JsonUtil;
+import com.google.common.eventbus.Subscribe;
 import com.google.gson.JsonObject;
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.Request;
@@ -30,6 +32,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 
@@ -44,6 +47,7 @@ public final class BtnAbilitySubmitSwarm extends AbstractBtnAbility {
     private final MetadataService metadataDao;
     private final TrackedSwarmService swarmDao;
     private final boolean powCaptcha;
+    private volatile ScheduledFuture<?> submission;
 
     public BtnAbilitySubmitSwarm(BtnNetwork btnNetwork, JsonObject ability, MetadataService metadataDao, TrackedSwarmService swarmDao) {
         this.btnNetwork = btnNetwork;
@@ -71,14 +75,30 @@ public final class BtnAbilitySubmitSwarm extends AbstractBtnAbility {
     }
 
     @Override
-    public void load() {
+    public synchronized void load() {
         Main.getEventBus().register(this);
         setLastStatus(true, new TranslationComponent(Lang.BTN_NO_CONTENT_REPORTED_YET));
-        getScheduler().scheduleWithFixedDelay(this::submit, ThreadLocalRandom.current().nextLong(randomInitialDelay), interval, TimeUnit.MILLISECONDS);
+        setTracking(Main.getApplicationContext().getBean(SwarmTrackingModule.class).isTrackingActive());
+    }
+
+    @Subscribe
+    public void onTrackingChanged(SwarmTrackingModule.TrackingStateChanged event) {
+        setTracking(event.enabled());
+    }
+
+    synchronized void setTracking(boolean enabled) {
+        if (!enabled && submission != null) {
+            submission.cancel(false);
+            submission = null;
+        } else if (enabled && submission == null && !getScheduler().isShutdown()) {
+            submission = getScheduler().scheduleWithFixedDelay(this::submit,
+                    ThreadLocalRandom.current().nextLong(randomInitialDelay), interval, TimeUnit.MILLISECONDS);
+        }
     }
 
     @Override
-    public void unload() {
+    public synchronized void unload() {
+        setTracking(false);
         Main.getEventBus().unregister(this);
         super.unload();
     }
@@ -93,8 +113,11 @@ public final class BtnAbilitySubmitSwarm extends AbstractBtnAbility {
     }
 
     private void submit() {
+        var current = submission;
+        if (current == null) return;
         try {
             btnNetwork.getBackgroundTaskManager().addTaskAsync(new FunctionalBackgroundTask(new TranslationComponent(Lang.BTN_ABILITY_SUBMIT_SWARM_SYNC_SERVER), (task, callback) -> {
+                if (current.isCancelled()) return;
                 log.info(tlUI(Lang.BTN_SUBMITTING_SWARM));
                 swarmDao.flushAll();
 
@@ -113,6 +136,7 @@ public final class BtnAbilitySubmitSwarm extends AbstractBtnAbility {
                             .orderByAsc(TrackedSwarmEntity::getLastTimeSeen, TrackedSwarmEntity::getId)
                     );
                     if (result.getRecords().isEmpty()) break;
+                    if (current.isCancelled()) return;
                     var resultPair = createSubmitRequest(result.getRecords());
                     setMemCursor(resultPair.getLeft(), resultPair.getRight());
                     requests++;

@@ -16,7 +16,6 @@ import com.ghostchu.peerbanhelper.util.Pair;
 import com.ghostchu.peerbanhelper.util.backgroundtask.BackgroundTaskManager;
 import com.ghostchu.peerbanhelper.util.backgroundtask.FunctionalBackgroundTask;
 import com.ghostchu.peerbanhelper.util.iocache.PBHCache;
-import com.ghostchu.peerbanhelper.wrapper.PeerAddress;
 import com.ghostchu.peerbanhelper.wrapper.PeerWrapper;
 import com.ghostchu.peerbanhelper.wrapper.TorrentWrapper;
 import com.ghostchu.simplereloadlib.ReloadResult;
@@ -31,8 +30,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
@@ -46,7 +43,10 @@ public class PeerRecordingServiceModule extends AbstractFeatureModule implements
     @Autowired
     private TransactionTemplate transactionTemplate;
 
-    private final PBHCache<CacheKey, PeerRecordServiceImpl.@NotNull PeerRecordCachingEntire> diskWriteCache = new PBHCache<>(
+    private record Sample(PeerRecordServiceImpl.PeerRecordCachingEntire record, boolean reset) {
+    }
+
+    private final PBHCache<CacheKey, Sample> diskWriteCache = new PBHCache<>(
             ExternalSwitch.parseInt("pbh.module.peerRecordingServiceModule.diskWriteCache.size", 3500),
             ExternalSwitch.parseLong("pbh.module.peerRecordingServiceModule.diskWriteCache.timeout", 180000),
             null,
@@ -68,8 +68,8 @@ public class PeerRecordingServiceModule extends AbstractFeatureModule implements
         peerRecordDao.flushToDatabase(value);
     }
 
-    private void batchFlushDatabase(Stream<Pair<CacheKey, PeerRecordServiceImpl.PeerRecordCachingEntire>> stream) {
-        var dirty = stream.map(Pair::getRight)
+    private void batchFlushDatabase(Stream<Pair<CacheKey, Sample>> stream) {
+        var dirty = stream.map(Pair::getRight).map(Sample::record)
                 .filter(PeerRecordServiceImpl.PeerRecordCachingEntire::isDirty)
                 .toList();
         if (dirty.isEmpty()) return;
@@ -107,23 +107,16 @@ public class PeerRecordingServiceModule extends AbstractFeatureModule implements
                 .forEach(peer -> {
                     TorrentWrapper torrentWrapper = new TorrentWrapper(torrent);
                     PeerWrapper peerWrapper = new PeerWrapper(peer);
-                    CacheKey cacheKey = new CacheKey(downloader.getId(), torrentWrapper.getHash(), peer.getPeerAddress());
-                    try {
-                        var inCache = diskWriteCache.get(cacheKey, () -> new PeerRecordServiceImpl.PeerRecordCachingEntire(
-                                OffsetDateTime.now(), downloader.getId(), torrentWrapper, peerWrapper, true));
-                        boolean torrentChanged = !java.util.Objects.equals(inCache.getTorrent().getName(), torrentWrapper.getName())
-                                || inCache.getTorrent().getSize() != torrentWrapper.getSize()
-                                || inCache.getTorrent().isPrivateTorrent() != torrentWrapper.isPrivateTorrent();
-                        boolean peerChanged = !java.util.Objects.equals(inCache.getPeer(), peerWrapper);
-                        if (torrentChanged || peerChanged) {
-                            inCache.setTimestamp(OffsetDateTime.now());
-                            inCache.setTorrent(torrentWrapper);
-                            inCache.setPeer(peerWrapper);
-                            inCache.setDirty(true);
-                        }
-                    } catch (ExecutionException e) {
-                        log.error("Unable to execute the PeerRecordingService cache loading task", e);
-                    }
+                    var address = peerWrapper.getAddress();
+                    CacheKey cacheKey = new CacheKey(downloader.getId(), torrentWrapper.getHash(), address.getIp(), address.getPort());
+                    var previous = diskWriteCache.getIfPresent(cacheKey);
+                    var sample = new PeerRecordServiceImpl.PeerRecordCachingEntire(
+                            OffsetDateTime.now(), downloader.getId(), torrentWrapper, peerWrapper, true);
+                    boolean reset = previous != null && (peerWrapper.getUploaded() < previous.record().getPeer().getUploaded()
+                            || peerWrapper.getDownloaded() < previous.record().getPeer().getDownloaded());
+                    // Queue both sides of a reset in order. Otherwise 500 -> 0 -> 600 looks like 500 -> 600.
+                    if (reset || (previous != null && previous.reset())) diskWriteCache.invalidate(cacheKey);
+                    diskWriteCache.put(cacheKey, new Sample(sample, reset));
                 });
     }
 
@@ -195,7 +188,7 @@ public class PeerRecordingServiceModule extends AbstractFeatureModule implements
         }
     }
 
-    private record CacheKey(String downloaderId, String torrentHash, PeerAddress peerAddress) {
+    private record CacheKey(String downloaderId, String torrentHash, String ip, int port) {
 
     }
 }
